@@ -1342,19 +1342,18 @@ $('#roomCode').addEventListener('blur', paintCode);
 var NICK_KEY = APP + '.nick';
 /* 早先版本把"访客/房主"当默认名存进了 localStorage，不能让它们继续冒充"用户起的名字" */
 var NICK_BAD = { '访客': 1, '房主': 1, '匿名': 1, '用户': 1 };
+/* 昵称只活在这个标签页里（sessionStorage），不再跨会话钉死。
+   之前存在 localStorage，只要昵称框里动过一次（哪怕敲一个字又删掉），
+   这个名字就永久生效，骰子怎么点下次进门还是它——"随机"直接失效。
+   现在：刷新还是同一个人（续房、聊天记录都对得上），离开房间或关掉重开就换一个。 */
 function lastNick() {
-  var n = '';
-  n = String(LS.get(NICK_KEY, '')).trim().slice(0, 12);
-  if (!n || NICK_BAD[n]) {
-    if (n) LS.del(NICK_KEY);
-    return '';
-  }
-  return n;
+  LS.del(NICK_KEY);        /* 老版本留下的固定名，读到就清，不再生效 */
+  return '';
 }
 function saveNick(n) {
   n = (n || '').trim().slice(0, 12);
-  if (!n || NICK_BAD[n]) { LS.del(NICK_KEY); return; }
-  LS.set(NICK_KEY, n);
+  if (!n || NICK_BAD[n]) return;
+  saveSessNick(n);
 }
 
 /* 随机昵称：两个字的形容词 + 两个字的名词，固定四字，48×48 = 2304 种。
@@ -1449,6 +1448,7 @@ function fillNick(n) {
 $('#btnNickDice').onclick = function () {
   var nn = randomNick($('#nick').value);
   saveSessNick(nn);
+  LS.del(NICK_KEY);      /* 点骰子 = 不要之前那个固定名了，否则下次进门又被它盖掉 */
   fillNick(nn);
   nickEdited = false;
   setGateTip('');
@@ -1550,7 +1550,9 @@ $('#btnCreate').onclick = function () {
   S.intro = loadIntro(code);          /* 同一个房间号沿用本机写过的简介 */
   var raw = ($('#nick').value || '').trim().slice(0, 12);
   S.myName = raw || autoNick('');
-  if (raw && nickEdited) saveNick(raw);   /* 空着让他随机，就别把这个随机名记成"我的昵称" */
+  /* 只有和本次会话的自动名不一样，才算用户自己起的名字；
+     空着、或者只是把自动名敲了一下又改回去，都不落盘 */
+  if (raw && raw !== sessNick()) saveNick(raw);
   roomHoSet(code, hoPick);
   startHost(0);
 };
@@ -1561,7 +1563,7 @@ $('#btnJoin').onclick = function () {
   blurCode();
   var raw = ($('#nick').value || '').trim().slice(0, 12);
   clearInviteURL();
-  doJoin(code, raw || autoNick(''), raw && nickEdited);
+  doJoin(code, raw || autoNick(''), raw && raw !== sessNick());
 };
 
 /* 带邀请链接进来：有记住的昵称就直接连，没有就停在一步之遥 */
@@ -1575,7 +1577,12 @@ $('#btnJoin').onclick = function () {
   }
   /* 没有邀请链接：刷新/重开后回到上次的房间 */
   var last = loadLastRoom();
-  if (!last) return;
+  if (!last) {
+    /* 回到首页且没有可续的房间（离开过 / 房间散了）：这个名字作废，重新抽一个。
+       否则同一个标签页里每次进门都是同一个名字。用户真起过名的（在 localStorage）不动。 */
+    SS.del(NICK_SKEY); $('#nick').value = autoNick('');
+    return;
+  }
   resuming = true;
   /* 没存过昵称就给个随机的，并记下来：刷新后还是同一个人，
      别再退回"访客/房主"这种一看就不是名字的东西 */
@@ -5103,6 +5110,7 @@ function leave() {
     safeDestroy(S.peer);
     clearInviteURL();
     clearLastRoom();
+    SS.del(NICK_SKEY);      /* 离开就是这段关系到此为止，下次进来换个人 */
     location.reload();
   }, handoff ? 600 : 0);
 }

@@ -14,7 +14,7 @@
 | 传输 | PeerJS 1.5.4 / WebRTC DataChannel，帧自带 `from/g/sq/hop` 做去重与防环 |
 | 拓扑 | 房主直连前 3 个成员，其余挂到成员下面，形成树；上行单条，下行多条 |
 | 身份 | 房主固定 `p2pcn-<6位房间号>`，访客为随机 uuid |
-| 本机存储 | IndexedDB 存消息墓碑（每房间 200 条、只存 kind 不存内容），localStorage 存配置与手动昵称，sessionStorage 存本标签页的自动昵称 |
+| 本机存储 | IndexedDB 存消息墓碑（每房间 200 条、只存 kind 不存内容），localStorage 存配置，sessionStorage 存本标签页的昵称（手动填的也在这里，不再跨会话） |
 | 媒体 | 发送前在 Canvas 里压三档（520 / 1024 / 1600），原图只留在发送者本机 |
 
 ## 三处收口（防"改一处漏三处"）

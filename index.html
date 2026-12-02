@@ -1211,14 +1211,15 @@ function updateHeader() {
 
 /* ================= 群公告 ================= */
 /* 公告只存在房主这里：新房号沿用本机上次写的内容，进人时补发一份，不落服务器 */
-var NOTICE_KEY = APP + '.notice';
+/* 公告按房间号分仓：同一个房间（含刷新/重进）沿用，换个房间号就是空的 */
+function noticeKey() { return APP + '.notice.' + (S.code || ''); }
 var NT_MAX = 300;
 var NT_IMG_MAX = 90000;          /* base64 字符上限，约 66KB 图 */
 var NT_IMG = '';                 /* 编辑中的公告图（dataURL） */
 
 function noticeLoad() {
   try {
-    var raw = localStorage.getItem(NOTICE_KEY) || '';
+    var raw = localStorage.getItem(noticeKey()) || '';
     if (!raw) return { text: '', img: '' };
     if (raw.charAt(0) === '{') {
       var o = JSON.parse(raw) || {};
@@ -1229,8 +1230,9 @@ function noticeLoad() {
 }
 function noticeStore(text, img) {
   try {
-    if (!text && !img) localStorage.removeItem(NOTICE_KEY);
-    else localStorage.setItem(NOTICE_KEY, JSON.stringify({ t: text, i: img }));
+    var k = noticeKey();
+    if (!text && !img) localStorage.removeItem(k);
+    else localStorage.setItem(k, JSON.stringify({ t: text, i: img }));
   } catch (e) {}
 }
 

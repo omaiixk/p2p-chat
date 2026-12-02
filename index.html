@@ -14,7 +14,29 @@
 <!-- Android：可安装 + 独立窗口 -->
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="./manifest.webmanifest">
-<title>P2P 闪聊</title>
+<title>P2P 闪聊 · 免注册的网页聊天室，消息不落服务器</title>
+<meta name="description" content="打开网页、建个房间、发条链接就能聊。基于 WebRTC 的点对点网页聊天室，不用注册、不用装 App、消息不存服务器；支持图片、视频、语音、闪照、消息撤回和群公告。">
+<meta name="keywords" content="网页聊天室,在线聊天,P2P聊天,无需注册聊天,闪照,阅后即焚,WebRTC">
+<link rel="canonical" href="https://omaiixk.github.io/p2p-chat/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="P2P 闪聊">
+<meta property="og:title" content="P2P 闪聊 · 免注册的网页聊天室">
+<meta property="og:description" content="建个房间、发条链接就能聊。WebRTC 点对点直连，消息不存服务器，支持闪照与撤回。">
+<meta property="og:url" content="https://omaiixk.github.io/p2p-chat/">
+<meta property="og:image" content="https://omaiixk.github.io/p2p-chat/icon-512.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="P2P 闪聊 · 免注册的网页聊天室">
+<meta name="twitter:description" content="建个房间、发条链接就能聊。WebRTC 点对点直连，消息不存服务器。">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication",
+ "name":"P2P 闪聊","alternateName":"P2P Chat",
+ "url":"https://omaiixk.github.io/p2p-chat/",
+ "applicationCategory":"CommunicationApplication",
+ "operatingSystem":"Web, Android, iOS",
+ "browserRequirements":"需要支持 WebRTC 的现代浏览器",
+ "description":"免注册的网页点对点聊天室：建房间、发链接即可开聊，消息不存服务器，支持图片、视频、语音、闪照与撤回。",
+ "offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"}}
+</script>
 <style>
 :root{
   --bg:#08090c;
@@ -470,6 +492,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     </div>
     <button id="btnRandom" class="link">随机生成一个房间号</button>
     <p class="tip" id="gateTip"></p>
+    <a class="link" href="./about.html">这是什么？· 原理与隐私说明</a>
     <button id="btnSet1" class="link">网络设置（信令 / STUN）</button>
   </div>
 </div>

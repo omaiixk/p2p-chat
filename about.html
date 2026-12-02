@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08090c">
+<meta name="color-scheme" content="dark">
+<title>不用注册的网页聊天室是怎么做的 · P2P 闪聊</title>
+<meta name="description" content="P2P 闪聊的原理与隐私边界：基于 WebRTC 的点对点网页聊天室，建房间发链接即可开聊，消息不存服务器；支持图片、视频、语音、闪照、撤回、群公告与人数上限。附常见问题。">
+<meta name="keywords" content="网页聊天室原理,WebRTC 聊天室,P2P 聊天,不存服务器的聊天,闪照,在线聊天室">
+<link rel="canonical" href="https://omaiixk.github.io/p2p-chat/about.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="P2P 闪聊">
+<meta property="og:title" content="不用注册的网页聊天室是怎么做的">
+<meta property="og:description" content="建房间、发链接就能聊：WebRTC 点对点、消息不落服务器。讲清原理、隐私边界和常见问题。">
+<meta property="og:url" content="https://omaiixk.github.io/p2p-chat/about.html">
+<meta property="og:image" content="https://omaiixk.github.io/p2p-chat/icon-512.png">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<style>
+:root{--bg:#08090c;--surface:#0e1116;--surface2:#171b22;--line:rgba(255,255,255,.075);
+  --txt:#e9edf4;--dim:#78818f;--acc:#34d3b0;--acc-ink:#04140f}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt)}
+body{font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  padding:0 18px calc(56px + env(safe-area-inset-bottom));max-width:760px;margin:0 auto;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+header{display:flex;align-items:center;gap:10px;padding:16px 0 6px}
+header .logo{width:34px;height:34px;border-radius:10px;background:var(--acc);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+header b{font-size:15px;font-weight:600}
+header .sp{flex:1}
+header .cta{background:var(--acc);color:var(--acc-ink);font-weight:600;font-size:13px;
+  padding:8px 14px;border-radius:10px}
+h1{font-size:26px;line-height:1.35;margin:26px 0 10px;letter-spacing:.2px}
+.lead{color:#b6bfcc;font-size:15.5px;margin:0 0 8px}
+h2{font-size:18px;margin:38px 0 10px;padding-top:6px}
+h3{font-size:15px;margin:22px 0 6px}
+p{margin:10px 0;color:#c3cbd7}
+ul,ol{margin:10px 0;padding-left:22px;color:#c3cbd7}
+li{margin:6px 0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:14px 0}
+.card p:first-child{margin-top:0}.card p:last-child{margin-bottom:0}
+code{background:var(--surface2);border-radius:5px;padding:1px 6px;font-size:13px;color:#d8e0ea}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:14px 0}
+.grid div{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.grid b{display:block;font-size:14px;margin-bottom:2px}
+.grid span{color:var(--dim);font-size:13px}
+details{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0}
+summary{cursor:pointer;font-weight:600;font-size:14.5px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"＋";color:var(--acc);margin-right:8px}
+details[open] summary::before{content:"－"}
+details p{margin:10px 0 0;font-size:14px;color:#b6bfcc}
+footer{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}
+.note{color:var(--dim);font-size:13px}
+</style>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"需要注册或安装 App 吗？","acceptedAnswer":{"@type":"Answer","text":"都不需要。用浏览器打开网页，填个昵称、建一个房间，把链接发出去就能聊；手机可以添加到主屏当应用用。"}},
+{"@type":"Question","name":"聊天记录存在哪里？","acceptedAnswer":{"@type":"Answer","text":"不存。没有数据库也没有账号体系，页面一刷新记录就没了，换设备也看不到历史消息。群公告由房主设置，随房间保存。"}},
+{"@type":"Question","name":"消息会经过服务器吗？","acceptedAnswer":{"@type":"Answer","text":"信令服务器只负责帮双方找到彼此（相当于交换联系方式），聊天内容在两个浏览器之间直接传输，服务器不保存。"}},
+{"@type":"Question","name":"一个房间能有多少人？","acceptedAnswer":{"@type":"Answer","text":"由房主设置，含房主 2 到 20 人，默认 8 人。满了之后新来的人会收到提示，等人离开后再试。"}},
+{"@type":"Question","name":"为什么有人进不了房间？","acceptedAnswer":{"@type":"Answer","text":"常见三种原因：房间号被占用或房间已关闭、房主不在线、双方网络都处在严格 NAT 之后无法打洞。最后一种可以在网络设置里填 TURN 服务器解决。"}},
+{"@type":"Question","name":"房间会被搜索引擎搜到吗？","acceptedAnswer":{"@type":"Answer","text":"不会。房间不在任何目录里登记，只有拿到带房间号的链接才能进入。"}},
+{"@type":"Question","name":"闪照和撤回能防截图吗？","acceptedAnswer":{"@type":"Answer","text":"不能完全防。闪照是查看后立即销毁、撤回是删除本地副本，都是约定加技术手段，不是密码学意义上的防复制。"}},
+{"@type":"Question","name":"要花钱吗？","acceptedAnswer":{"@type":"Answer","text":"不要。整套东西是一个纯静态页面，可以直接托管在 GitHub Pages 上免费运行。"}}
+]}
+</script>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true">
+      <circle cx="14" cy="24" r="5.6" fill="none" stroke="#04140f" stroke-width="3.4"/>
+      <circle cx="34" cy="24" r="5.6" fill="none" stroke="#04140f" stroke-width="3.4"/>
+      <path d="M19.6 24h8.8" stroke="#04140f" stroke-width="3.4" stroke-linecap="round"/>
+    </svg>
+  </div>
+  <b>P2P 闪聊</b>
+  <div class="sp"></div>
+  <a class="cta" href="./">去聊天</a>
+</header>
+
+<h1>不用注册的网页聊天室，是怎么跑起来的</h1>
+<p class="lead">建一个房间，把链接发出去，对方点开就能说话。没有账号、没有安装、没有聊天记录留在服务器上。</p>
+
+<h2>它能做什么</h2>
+<div class="grid">
+  <div><b>文字与表情</b><span>Enter 发送，Shift+Enter 换行</span></div>
+  <div><b>图片、视频、语音</b><span>单张可先裁剪、打马赛克再发</span></div>
+  <div><b>多图成组</b><span>一次最多 9 张，自动拼成九宫格</span></div>
+  <div><b>闪照</b><span>看一次，倒计时结束即销毁</span></div>
+  <div><b>消息撤回</b><span>2 分钟内可撤回，留一条灰色痕迹</span></div>
+  <div><b>群公告</b><span>房主置顶说明，可附图，按房间分开存</span></div>
+  <div><b>人数上限</b><span>房主设 2 到 20 人，满了友好提示</span></div>
+  <div><b>成员互助转发</b><span>房主不必给每个人各发一份</span></div>
+</div>
+
+<h2>三步开始</h2>
+<ol>
+  <li>打开首页，填个昵称（可以留空），点「创建房间」，得到一个 6 位房间号。</li>
+  <li>点右上角的分享按钮，把邀请链接发给要聊的人。</li>
+  <li>对方点开链接、填个昵称就进来了；之后刷新页面会自动回到这个房间。</li>
+</ol>
+
+<h2>它是怎么跑起来的</h2>
+
+<h3>1. 浏览器之间直接连</h3>
+<p>用的是 WebRTC 的 DataChannel：双方各自在浏览器里生成加密通道，消息不经过业务服务器中转。牵线这一步由 PeerJS 信令服务器完成，它只知道「谁在线」，拿不到聊天内容。</p>
+
+<h3>2. 房间号就是一个在线身份</h3>
+<p>房主建房时，把 <code>p2pcn-房间号</code> 注册到信令服务器上。同一个号同时只能有一个注册者，所以第二个人拿同样的号建房会被拒绝。房主关掉页面后这个号被回收，房间也就不存在了。房间号不是密码，它是门牌号：谁拿到链接谁能进。</p>
+
+<h3>3. 人多时排成一棵树</h3>
+<p>如果所有消息都由房主分发，房主的上行会随人数线性增长。所以房间会自动排成一棵扇出为 3 的树：房主只发自己的 3 个下级，下级再往下发，8 人房房主的上行从 7 份降到 3 份。树没有环，每条消息到每个人只有一条路径，因此不会重复；每帧带发送方与序号，接收端去重并丢弃过期帧，因此不会乱序；文件分块按编号落位，缺块在收尾时能查出来。</p>
+
+<h3>4. 大文件分块流式传输</h3>
+<p>图片、视频、语音按 12KB 一块切开发送，接收端边收边写，配合背压控制，弱网下也不会把内存吃爆。20MB 以内可以直接发。</p>
+
+<h2>消息都去哪了</h2>
+<div class="card">
+  <p><b>不落库。</b>没有数据库、没有账号体系，服务端只做信令。页面刷新即丢，换设备也看不到历史。</p>
+  <p><b>链路上是加密的。</b>每条连接都走 DTLS，中途的网络设备看不到内容。</p>
+  <p><b>转发者会经手数据。</b>房间是成员之间互相接力的结构，帮忙转发的成员在转发那一刻会经手这条消息，和房主处于同样的位置。介意的话可以在网络设置里关掉「成员互助转发」，回到房主一个人分发的星型结构。</p>
+  <p><b>链接即钥匙。</b>没有口令机制，房间号也不是秘密凭证。不要把链接发到公开场合。</p>
+  <p><b>闪照与撤回是约定。</b>查看后销毁、撤回删除本地副本，能防手滑和误传，防不住刻意截屏录屏。</p>
+</div>
+
+<h2>常见问题</h2>
+<details><summary>需要注册或者安装 App 吗？</summary><p>都不需要。浏览器打开网页就能用，手机上可以「添加到主屏幕」，用起来和 App 差不多。</p></details>
+<details><summary>聊天记录存在哪里？</summary><p>不存。没有数据库，页面一刷新记录就没了；换设备也看不到之前的消息。群公告是例外，它按房间号存在房主本机，同一个房间再次打开还在。</p></details>
+<details><summary>消息会经过服务器吗？</summary><p>信令服务器只负责帮双方找到彼此，相当于交换联系方式。聊天内容在两个浏览器之间直接传输，服务器不保存。</p></details>
+<details><summary>一个房间能有多少人？</summary><p>房主在「网络设置」里设，含房主 2 到 20 人，默认 8 人。满了之后新来的人会立刻收到提示，不用干等。</p></details>
+<details><summary>为什么有人进不了房间？</summary><p>常见三种原因：房间号被占用或房间已经关闭、房主不在线、双方都在严格 NAT 后面打不通洞。最后一种最麻烦，需要在网络设置里填一台 TURN 服务器中转。</p></details>
+<details><summary>房间会被搜索引擎搜到吗？</summary><p>不会。房间不在任何目录里登记，只有拿到带房间号的链接才能进。</p></details>
+<details><summary>闪照和撤回能防截图吗？</summary><p>不能完全防。闪照是查看后立即销毁、撤回是删掉本地副本，属于约定加技术手段，不是密码学意义上的防复制。</p></details>
+<details><summary>要花钱吗？</summary><p>不要。整套东西是一个纯静态页面，托管在 GitHub Pages 上，没有后端成本。</p></details>
+
+<footer>
+  <p>P2P 闪聊 · 纯静态页面，源码在 <a href="https://github.com/omaiixk/p2p-chat" rel="noopener">GitHub</a>。</p>
+  <p class="note">请勿用于违法违规内容的传播。重要的事情别只放在这里，它没有备份，也没有责任人。</p>
+</footer>
+
+</body>
+</html>

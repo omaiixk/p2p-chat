@@ -401,6 +401,12 @@ header{
 .hd-in{animation:hdIn .34s ease}
 #pvFull[hidden]{display:none}
 /* 缩略图右下角的「高清可点」角标 */
+/* 简报里的媒体占位：只说明"这里有过一个"，刻意做得点不开 */
+.msg.ph-only{cursor:default}
+.msg.ph-only .body .ghost{width:148px;height:92px;border:1px dashed rgba(255,255,255,.2);border-radius:13px;
+  background:rgba(255,255,255,.025);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:3px;color:var(--dim2);font-size:11px;letter-spacing:.2px;-webkit-user-select:none;user-select:none}
+.msg.ph-only .body .ghost b{font-size:12.5px;font-weight:600;color:#93a0b1}
 .pic-wrap{position:relative;display:inline-block;line-height:0}
 .pic-wrap .hdflag,.album .cell .hdflag{position:absolute;right:6px;bottom:6px;font-size:10px;line-height:1;
   color:#fff;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.28);
@@ -785,6 +791,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <div class="sgt" id="grpRoom">
       <div class="sgt-h"><b>房间</b><i>仅房主可改</i></div>
       <label>人数上限（含房主，2–20）<input id="cfgMax" type="number" inputmode="numeric" min="2" max="20"></label>
+      <label>新成员进来时带最近几条（0–30，0 = 不带）
+        <input id="cfgBrief" type="number" inputmode="numeric" min="0" max="30">
+      </label>
+      <div class="hint">只带文字和"这里有过一张图"的占位，图片内容、闪照一律不带。</div>
       <div class="row chk"><input type="checkbox" id="cfgRelay"><span><b>成员互助转发</b><i>房主只发几个下级，由成员接力分发，减轻房主上行压力</i></span></div>
       <label>房间简介（最多 40 字）
         <textarea id="cfgIntro" rows="2" maxlength="40" placeholder="一句话说明这个群是干什么的"></textarea>
@@ -949,7 +959,7 @@ function isDesktop() { return window.matchMedia('(pointer:fine)').matches; }
 
 /* ================= 配置 ================= */
 var DEF_CFG = {
-  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 8, relay: true, handover: false,
+  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 8, relay: true, handover: false, brief: 10,
   ice: ['stun:stun.qq.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun.miwifi.com:3478']
 };
 function loadCfg() {
@@ -964,6 +974,7 @@ function loadCfg() {
     max: Math.min(20, Math.max(2, Number(c.max) || DEF_CFG.max)),
     relay: c.relay !== false,
     handover: c.handover === true,
+    brief: Math.min(30, Math.max(0, c.brief === undefined ? DEF_CFG.brief : Number(c.brief) || 0)),
     ice: Array.isArray(c.ice) && c.ice.length ? c.ice : DEF_CFG.ice.slice()
   };
 }
@@ -1007,6 +1018,7 @@ var S = {
   seen: new Map(),           // peerId -> 最后一次收到数据的时间（心跳判活）
   suspects: new Set(),       // 房主视角：静默但没断的成员（不给中继名额）
   max: 8,
+  brief: 10,                 // 进门简报：给新成员带最近几条（0=不带）
   relayOn: true,             // 成员互助转发（中继树）总开关
   hostId: '',                // 房主真实 peer id（访客用）
   up: null,                  // 数据上行连接（房主为 null；访客为房主或上级成员）
@@ -1387,6 +1399,7 @@ function startHost(attempt) {
   attempt = attempt || 0;
   S.closed = false;
   S.max = loadCfg().max;
+  S.brief = loadCfg().brief;
   S.relayOn = loadCfg().relay;
   S.order = []; S.down = new Map(); S.up = null; S.got = new Map();
   S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
@@ -1533,7 +1546,7 @@ function hstr(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31
 function broadcastSnap() {
   if (S.role !== 'host') return;
   fanout({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg, nid: S.noticeHdId, intro: S.intro,
-           max: S.max, relay: S.relayOn, handover: S.handover });
+           max: S.max, relay: S.relayOn, handover: S.handover, brief: S.brief });
 }
 
 /* 交接排序：所有成员按 peerId 哈希排序，第 0 位先动手，后面的依次等待，避免同时抢注 */
@@ -1909,6 +1922,7 @@ function enterApp() {
   syncVH();
   setTimeout(function () { scrollBottom(true); }, 60);
   setTimeout(histRestore, 420);
+  if (S.role !== 'host') setTimeout(requestBrief, 1200);
 }
 
 function updateHeader() {
@@ -2298,6 +2312,7 @@ function onData(d, from) {
       if (typeof d.intro === 'string') { S.intro = d.intro.slice(0, INTRO_MAX); renderIntro(); }
       if (typeof d.handover === 'boolean') S.handover = d.handover;
       if (d.max) S.max = d.max;
+      if (typeof d.brief === 'number') S.brief = Math.min(30, Math.max(0, d.brief));
       /* 新进房间/交接后新人都要能看到当前公告，否则公告只在房主本地 */
       if (typeof d.notice === 'string' && (d.notice || S.notice !== d.notice)) {
         S.notice = String(d.notice || '').slice(0, NT_MAX);
@@ -2366,7 +2381,8 @@ function onData(d, from) {
 var DATA_T = {
   msg: 1, 'file-begin': 1, 'file-chunk': 1, 'file-end': 1,
   'file-abort': 1, 'file-cancel': 1, flash: 1, 'flash-burned': 1, recall: 1, sys: 1,
-  'hd-need': 1, 'hd-nope': 1
+  'hd-need': 1, 'hd-nope': 1,
+  'hist-req': 1, 'hist-batch': 1, 'hist-none': 1
 };
 
 /* 把 onData 的 from 参数还原成连接对象 */
@@ -2500,6 +2516,13 @@ function forward(d, fromConn) {
     });
   }
 
+  /* 简报请求只往上走：路径上每个上级都收到，但只有被点名的那个回应 */
+  if (d.t === 'hist-req') {
+    if (S.role !== 'host' && S.up && S.up.open && S.up !== fromConn) tx(S.up, d);
+    S.stat.fwd++;
+    return;
+  }
+
   /* 带 to 的帧（hd-need / 原图分块）只走一条路：直连目标就只发那条，
      不直连就往上游走、房主再按分支扇出。别让一张原图顺着整棵树跑 */
   if (d.to) {
@@ -2530,6 +2553,9 @@ function deliver(d) {
     case 'file-end': endIncoming(d.fid); break;
     case 'hd-need': onHdNeed(d); break;
     case 'hd-nope': onHdNope(d); break;
+    case 'hist-req': onHistReq(d); break;
+    case 'hist-batch': onHistBatch(d); break;
+    case 'hist-none': onHistNone(d); break;
     case 'file-abort': abortIncoming(d.fid, d.reason); break;
     case 'file-cancel': abortIncoming(d.fid, 'cancel'); break;
     /* 旧版对端可能还在广播「这张烧了」：忽略即可，每人一份各看各的 */
@@ -2613,6 +2639,7 @@ function applyGuestTree(d) {
     attachUp(parentId, S.treeEpoch);
   }
   updateRelayInfo();
+  if (S.role !== 'host') setTimeout(requestBrief, 300);   /* 父节点变了，还没要到就补一次 */
 }
 
 var upTimer = null;
@@ -3039,6 +3066,8 @@ function runJob(job) {
     } else {
       el = placeholderBubble({ from: S.myId, ts: ts, mid: mid, fid: fid, kind: kind });
     }
+    histPut({ id: mid, room: S.code, ts: ts, from: S.myId, name: S.myName,
+              kind: kind, dur: dur, cnt: acnt });
 
     routeSend({
       t: 'file-begin', fid: fid, mid: mid, from: S.myId, ts: ts,
@@ -3263,6 +3292,8 @@ function beginIncoming(d) {
   } else {
     el = placeholderBubble({ from: d.from, ts: d.ts, mid: d.mid, fid: d.fid, kind: d.kind });
   }
+  histPut({ id: d.mid, room: S.code, ts: d.ts, from: d.from,
+            name: S.members.get(d.from) || '', kind: d.kind, dur: d.dur, cnt: d.cnt });
   var total = Math.max(1, d.total || 1);
   S.incoming.set(d.fid, { meta: d, buf: buf, got: 0, el: el, albEl: ael, seen: new Uint8Array(total) });
 }
@@ -4233,14 +4264,22 @@ function histDB() {
   });
 }
 
+/* 落盘白名单：正文只存文字；图片/视频/语音只存"这里有过一个"，不存 fid、不存 blob；
+   闪照更进一步，连时长和 fid 都不记，只记"某人某时发过一张闪照"。 */
+var HIST_MEDIA = { image: 1, video: 1, voice: 1, flash: 1 };
 function histPut(rec) {
   if (!histEnabled() || !rec || !rec.id || !rec.room) return;
-  if (rec.kind !== 'text') return;                 /* 媒体不落盘：体积不可控，也不该替用户留证据 */
+  var k = rec.kind || 'text';
+  if (k !== 'text' && k !== 'recall' && !HIST_MEDIA[k]) return;
+  var o = { id: rec.id, room: rec.room, ts: rec.ts, from: rec.from, name: rec.name || '', kind: k };
+  if (k === 'text') o.text = String(rec.text || '').slice(0, 4000);
+  if (k === 'voice') o.dur = Math.max(0, Math.min(600, Number(rec.dur) || 0));
+  if (k === 'image' || k === 'video') o.cnt = Math.max(1, Math.min(9, Number(rec.cnt) || 1));
   histDB().then(function (db) {
     if (!db) return;
     try {
       var tx = db.transaction(HIST_STORE, 'readwrite');
-      tx.objectStore(HIST_STORE).put(rec);
+      tx.objectStore(HIST_STORE).put(o);
     } catch (e) {}
   });
 }
@@ -4350,14 +4389,179 @@ function histRestore() {
         list.appendChild(t);
         return;
       }
-      var el = bubble(r.from, r.ts, r.id);
+      var el = histNode(r, false);
       el.classList.add('hist');
-      el.querySelector('.body').textContent = r.text;
-      regMsg(r.id, el, r.from, r.ts, 'text', null);
       var rec = S.msgs.get(r.id); if (rec) { rec.text = r.text; rec.hist = true; }
     });
     scrollBottom(true);
   });
+}
+
+/* ================= 进门简报 ================= */
+/* 新成员刚进来时，先向上级要最近几条，不够再找房主兜底。
+   只带文字和媒体墓碑：图片/视频/语音只说明"这里有过一个"，闪照连 fid 都不带。 */
+var BRIEF_MAX = 30;
+var briefItems = [];        // 已收到的条目（按 mid 去重）
+var briefSeen = {};
+var briefAsked = false;     // 第一次请求已发出
+var briefAskedHost = false; // 已向房主兜底过一次
+var briefSrc = '';          // 谁给的（只用来写提示条）
+var briefTimer = null;
+
+function briefCap() {
+  var n = Math.min(BRIEF_MAX, Math.max(0, Number(S.brief) || 0));
+  return n;
+}
+
+/* 出门的东西必须过这张白名单：正文只给文字，媒体只给类型和数量 */
+function briefItem(r) {
+  var k = r.kind || 'text';
+  var o = { id: String(r.id || ''), ts: Number(r.ts) || 0, from: String(r.from || ''),
+            name: String(r.name || '').slice(0, 24), kind: k };
+  if (k === 'text') o.text = String(r.text || '').slice(0, 800);
+  if (k === 'voice') o.dur = Math.max(0, Math.min(600, Number(r.dur) || 0));
+  if (k === 'image' || k === 'video') o.cnt = Math.max(1, Math.min(9, Number(r.cnt) || 1));
+  return o;                                  /* flash：到此为止，fid / ttl / 已读 一律不写 */
+}
+
+function histSendTo(peerId, d) {
+  if (!peerId) return;
+  var c = connOfGuest(peerId);
+  if (c && c.open) {
+    d.from = S.myId; d.g = S.gen || 0; d.sq = ++S.sq; d.hop = 0;
+    markGot(fkey(d));
+    tx(c, d);
+  } else {
+    routeSend(d);
+  }
+}
+
+/* 我这边收到别人的请求：只认"点我的名"，参数还得按我自己房间的上限收一遍 */
+function onHistReq(d) {
+  if (!S.joined || !d || !d.from || d.to !== S.myId) return;
+  var n = Math.min(BRIEF_MAX, Math.max(0, Number(d.n) || 0));
+  var cap = Math.min(n, briefCap());
+  if (!cap) { histSendTo(d.from, { t: 'hist-none', to: d.from, why: 'off' }); return; }
+  histList(S.code, function (rows) {
+    rows = rows || [];
+    var items = rows.slice(-cap).map(briefItem).filter(function (x) { return x.id; });
+    if (!items.length) { histSendTo(d.from, { t: 'hist-none', to: d.from, why: 'empty' }); return; }
+    histSendTo(d.from, { t: 'hist-batch', to: d.from, srcName: S.role === 'host' ? '房主' : '上级',
+                         items: items, full: rows.length >= cap ? 1 : 0 });
+  });
+}
+
+function onHistBatch(d) {
+  if (!d || d.to !== S.myId) return;
+  var items = Array.isArray(d.items) ? d.items : [];
+  var added = 0;
+  items.forEach(function (it) {
+    if (!it || !it.id || briefSeen[it.id]) return;
+    var k = it.kind || 'text';
+    if (k !== 'text' && k !== 'recall' && !HIST_MEDIA[k]) return;
+    briefSeen[it.id] = 1;
+    briefItems.push(it); added++;
+  });
+  if (added && d.srcName) briefSrc = d.srcName;
+  if (added) briefRender();
+  if (!d.full && !briefAskedHost) return briefAskHost();
+  clearTimeout(briefTimer);
+  briefTimer = setTimeout(briefRender, 700);
+}
+
+function onHistNone(d) {
+  if (!d || d.to !== S.myId) return;
+  if (!briefAskedHost) return briefAskHost();
+  briefRender();
+}
+
+function briefAskHost() {
+  if (briefAskedHost) return;
+  briefAskedHost = true;
+  var n = briefCap();
+  if (!n) return;
+  var hid = S.hostId || (APP + '-' + S.code);
+  if (!hid || hid === S.myId) return;
+  routeSend({ t: 'hist-req', to: hid, n: n });
+  clearTimeout(briefTimer);
+  briefTimer = setTimeout(briefRender, 1800);   // 房主也不回就别一直等
+}
+
+function requestBrief() {
+  if (!S.joined || S.role === 'host' || briefAsked) return;
+  var n = briefCap();
+  if (!n) return;
+  var parent = (S.up && S.up.open && S.up.peer) || S.hostId || '';
+  if (!parent || parent === S.myId) return;
+  briefAsked = true;
+  if (parent === S.hostId || parent === APP + '-' + S.code) briefAskedHost = true;
+  routeSend({ t: 'hist-req', to: parent, n: n });
+  clearTimeout(briefTimer);
+  briefTimer = setTimeout(briefRender, 1600);
+}
+
+/* 一条历史条目长什么样：文字照旧，撤回留痕，媒体只给一块点不开的灰格子。
+   isBrief=true 时算"别人给的简报"，刷新后不再回来；本机回填则不加这个类。 */
+function histNode(r, isBrief) {
+  if (r.kind === 'recall') {
+    var t = document.createElement('div');
+    t.className = 'sys hist' + (isBrief ? ' brief' : '');
+    t.dataset.seq = String(++S.seqNo);
+    t.textContent = (r.from === S.myId ? '你' : (r.name || '对方')) + '撤回了一条消息';
+    return t;
+  }
+  if (r.name) histNames.set(r.from, r.name);
+  var el = bubble(r.from, r.ts, r.id);
+  el.classList.add('hist');
+  if (isBrief) el.classList.add('brief');
+  if (r.kind === 'text') {
+    el.querySelector('.body').textContent = r.text || '';
+    regMsg(r.id, el, r.from, r.ts, 'text', null);
+    var rec = S.msgs.get(r.id); if (rec) { rec.text = r.text; rec.brief = true; }
+    return el;
+  }
+  el.classList.add('ph-only');
+  var label = { image: '图片', video: '视频', voice: '语音', flash: '闪照' }[r.kind] || '文件';
+  var extra = '';
+  if (r.kind === 'image' && r.cnt > 1) extra = ' · ' + r.cnt + ' 张';
+  if (r.kind === 'voice' && r.dur) extra = ' · ' + Math.round(r.dur) + '″';
+  el.querySelector('.body').innerHTML =
+    '<div class="ghost"><b>' + esc(label + extra) + '</b><span>' +
+    (r.kind === 'flash' ? '已过期' : '进群前的内容') + '</span></div>';
+  regMsg(r.id, el, r.from, r.ts, r.kind, null);
+  return el;
+}
+
+function briefRender() {
+  clearTimeout(briefTimer);
+  var n = briefCap();
+  lastOwner = null; lastTs = 0;      /* 重画要从头分组，否则每条都会被判成"连续第二条" */
+  var rows = briefItems.slice().sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+  /* 先拆掉上一版简报，再判断谁"已经在屏幕上了"：
+     本机历史回填过的、或别人刚发过来的，都不再重复一遍。顺序不能反，
+     否则重画时会把上一次自己插的节点也算成"已有"，越画越少。 */
+  Array.prototype.forEach.call(document.querySelectorAll('#list .brief'), function (e) { e.remove(); });
+  var onScreen = {};
+  Array.prototype.forEach.call(document.querySelectorAll('#list .msg[data-mid]'), function (e) { onScreen[e.dataset.mid] = 1; });
+  rows = rows.filter(function (r) { return !onScreen[r.id]; });
+  if (n && rows.length > n) rows = rows.slice(-n);
+  if (!rows.length || !n) return;
+
+  var bar = document.createElement('div');
+  bar.className = 'sys hist brief brief-tip';
+  bar.dataset.seq = '0';
+  bar.textContent = '以下是进群前的最近 ' + rows.length + ' 条（由' + (briefSrc || '房间成员') +
+                    '提供，可能不完整，只在这次打开期间显示）';
+
+  var anchorEl = null, kids = list.children;
+  for (var i = 0; i < kids.length; i++) {
+    if (!kids[i].classList.contains('brief')) { anchorEl = kids[i]; break; }
+  }
+  list.insertBefore(bar, anchorEl);
+  rows.forEach(function (r) {
+    list.insertBefore(histNode(r, true), anchorEl);
+  });
+  scrollBottom(true);
 }
 
 /* ================= 设置 ================= */
@@ -4373,6 +4577,7 @@ function openSettings() {
   $('#cfgIntro').value = S.joined ? (S.intro || '') : loadIntro(S.code);
   $('#cfgHist').checked = histEnabled();
   $('#cfgMax').value = (S.joined && !isHost) ? S.max : c.max;
+  $('#cfgBrief').value = (S.joined && !isHost) ? (S.brief || 0) : (c.brief === undefined ? DEF_CFG.brief : c.brief);
   $('#cfgRelay').checked = (S.joined && !isHost) ? !!S.relayOn : c.relay !== false;
   $('#grpRoom').hidden = !isHost;              /* 房间配置只有房主看得见 */
   var hoi = $('#hoInfo');
@@ -4399,6 +4604,9 @@ $('#cfgSave').onclick = function () {
   var maxV = isHost ? Math.min(20, Math.max(2, Number($('#cfgMax').value) || DEF_CFG.max))
                     : (S.joined ? Math.min(20, Math.max(2, S.max || DEF_CFG.max)) : cfgNow.max);
   var relayV = isHost ? $('#cfgRelay').checked : (S.joined ? !!S.relayOn : cfgNow.relay !== false);
+  var briefV = isHost ? Math.min(30, Math.max(0, Number($('#cfgBrief').value) || 0))
+                      : (S.joined ? Math.min(30, Math.max(0, S.brief || 0))
+                                  : Math.min(30, Math.max(0, cfgNow.brief === undefined ? DEF_CFG.brief : cfgNow.brief)));
   saveCfg({
     host: $('#cfgHost').value.trim(),
     port: Number($('#cfgPort').value) || 443,
@@ -4407,6 +4615,7 @@ $('#cfgSave').onclick = function () {
     secure: $('#cfgSecure').checked,
     max: maxV,
     relay: relayV,
+    brief: briefV,
     handover: S.joined ? !!S.handover : hoPick,   /* 只作为下次建房的默认值，改不了当前房间 */
     ice: ice.length ? ice : DEF_CFG.ice.slice()
   });
@@ -4416,6 +4625,7 @@ $('#cfgSave').onclick = function () {
     var relayChanged = !!S.relayOn !== relayV;
     S.max = maxV;
     S.relayOn = relayV;
+    S.brief = briefV;
     var introV = ($('#cfgIntro').value || '').trim().slice(0, INTRO_MAX);
     if (introV !== S.intro) { S.intro = introV; saveIntro(S.code, introV); renderIntro(); }
     broadcastRoster(); broadcastSnap();

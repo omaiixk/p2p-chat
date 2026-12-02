@@ -326,6 +326,10 @@ header{
 .cbtn.send{background:linear-gradient(150deg,#3fdcb8,#1a8f78);border:0;color:var(--acc-ink);box-shadow:0 4px 16px rgba(52,211,176,.26)}
 .cbtn.send .ic{stroke-width:2.3}
 .cbtn.send.off{opacity:.32;box-shadow:none;pointer-events:none}
+/* 交接中：按钮留着但按不动，输入框自己说明情况 */
+.cbtn.send.hold{opacity:.5;box-shadow:none;background:rgba(255,255,255,.1);color:var(--dim)}
+#composer.waiting #input{background:rgba(255,255,255,.035);border-style:dashed}
+#composer.waiting #input::placeholder{color:#8f9bab}
 .cbtn.rec{border-color:rgba(226,100,79,.55);color:var(--danger);background:rgba(226,100,79,.1);animation:pulse 1.3s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 7px rgba(226,100,79,.13)}}
 #recBar{display:none;align-items:center;gap:10px;padding:10px 16px;background:rgba(20,16,16,.95);border-top:1px solid rgba(226,100,79,.2);color:var(--danger);font-size:13px}
@@ -1044,7 +1048,8 @@ var S = {
   snap: null,                // 访客缓存的最新房间快照（交接时恢复公告/上限等）
   gen: 0,                    // 房间代次，每次接管 +1
   hostSince: 0,              // 当前这任房主是什么时候接手的（0=原始房主），用来给旧房主的气泡摘皇冠
-  claiming: false, rejoining: false, hostLostAt: 0, rejoinTimer: null
+  claiming: false, rejoining: false, hostLostAt: 0, rejoinTimer: null,
+  waiting: false,            // 交接期间：能打字，但发不出去
 };
 
 /* ================= 平台识别 ================= */
@@ -1572,6 +1577,7 @@ function startGuest() {
       S.seen.set('host', Date.now());
       conn.send({ t: 'hello', name: S.myName, id: pid });
       S.joined = true;
+      setWait(false);
       S.members.set(pid, S.myName);
       enterApp();
       updateHeader();
@@ -1651,7 +1657,8 @@ function hostLost(force) {
   sysMsg('房主已离开');
   if (!S.handover) { sysMsg('房间已关闭'); return; }
   S.joined = false;
-  sysMsg('正在把房主移交给在线成员…');
+  setWait(true, '房主离开了，正在交接…');
+  sysMsg('正在交接房主…');
   HO.tries = 0;
   HO.canClaim = takeoverRank() === 0;   /* 排第一的先抢注，其余人先等它 */
   stopHandover();
@@ -1702,6 +1709,7 @@ function claimHost() {
     var sn = S.snap || {};
     var prevMyId = S.myId;
     S.role = 'host'; S.myId = pid; S.joined = true;
+    setWait(false);
     S.conns = new Map(); S.seen = new Map(); S.members = new Map();
     S.members.set(pid, S.myName);
     S.up = null; S.down = new Map(); S.order = []; S.got = new Map();
@@ -1734,7 +1742,6 @@ function claimHost() {
     $('#hdCode').textContent = '房间 ' + S.code;
     renderNotice(); updateHeader(); updateRelayInfo();
     sysMsg('你已接管房间，成为新房主');
-    toast('已接管房间');
     /* 接管不重排树：大家各自把断掉的那条上行重新连到房间号就行，
        子树原样保留。只有房主自己的直连（新连进来的）会进 S.down。 */
     S.adoptMode = true;
@@ -1784,12 +1791,13 @@ function rejoinAsGuest() {
       S.seen.set('host', Date.now());
       S.rejoining = false; S.hostLostAt = 0; S.joined = true;
       S.role = 'guest';
+      setWait(false);
       /* 已经以访客身份连上了，就别再抢房间号了 */
       if (HO.claimPeer) { try { HO.claimPeer.destroy(); } catch (e) {} HO.claimPeer = null; }
       S.claiming = false;
       conn.send({ t: 'hello', name: S.myName, id: S.myId });
       updateHeader(); updateRelayInfo();
-      sysMsg('已重新连上房间');
+      sysMsg('交接完成，可以继续聊了');
       stopHandover();
     });
     conn.on('data', function (d) { onData(d, 'host'); });
@@ -2825,7 +2833,7 @@ function scrollBottom(force) {
 
 /* 交接时抢注会来回失败几次，"房主已离开 / 正在移交 / 已重新连上"会连着刷三遍。
    只给这几句做节流，其余系统消息照常。 */
-var SYS_ONCE = { '房主已离开': 1, '正在把房主移交给在线成员…': 1, '已重新连上房间': 1 };
+var SYS_ONCE = { '房主已离开': 1, '正在交接房主…': 1, '交接完成，可以继续聊了': 1 };
 var sysEcho = {};
 function sysMsg(text) {
   if (SYS_ONCE[text]) {
@@ -2940,14 +2948,26 @@ function setFail(el, msg) {
 
 /* ================= 发送文本 ================= */
 var input = $('#input');
+
+/* 交接期间的状态：不是把输入框锁死，而是明确告诉你"现在发不出去"。
+   打完字按发送会得到一句解释，交接一结束自动恢复。 */
+function setWait(on, text) {
+  S.waiting = !!on;
+  var ph = on ? (text || '房主离开了，正在交接…') : '说点什么…';
+  if (input.placeholder !== ph) input.placeholder = ph;
+  var c = $('#composer');
+  if (c) c.classList.toggle('waiting', !!on);
+  syncSend();
+}
 function autosize() {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 148) + 'px';
 }
 function syncSend() {
-  var has = !!input.value.trim();
-  $('#btnSend').classList.toggle('off', !has);
-  $('#composer').classList.toggle('has-text', has);
+  var has = !!input.value.trim(), w = !!S.waiting;
+  $('#btnSend').classList.toggle('off', !has && !w);
+  $('#btnSend').classList.toggle('hold', w);
+  $('#composer').classList.toggle('has-text', has || w);
 }
 
 input.addEventListener('input', function () { autosize(); syncSend(); });
@@ -2959,6 +2979,7 @@ input.addEventListener('keydown', function (e) {
 });
 
 function sendText() {
+  if (S.waiting) return toast('房间正在交接房主，马上就好');
   var v = input.value.trim();
   if (!v) return;
   if (!S.joined) return toast('还没连上');
@@ -4446,6 +4467,52 @@ function histClearRoom(room, cb) {
 
 /* 进房后回填一次：有记录就在最上面插一条说明，别让人以为这是完整历史 */
 var histLoaded = '';
+/* 本机历史一次只画最近 24 条，往上滚再补。200 条一口气建出来，
+   手机上会有肉眼可见的一顿；而且绝大多数时候人只关心最新的几条。 */
+var HIST_PAGE = 24;
+var histRows = [], histDrawn = 0, histBar = null, histIds = null, histBusy = false;
+
+function histBuild(r) {
+  if (r.name) histNames.set(r.from, r.name);
+  if (r.kind === 'recall') {                    /* 撤回的只留痕，不还原文 */
+    var t = document.createElement('div');
+    t.className = 'sys hist';
+    t.dataset.seq = String(++S.seqNo);
+    t.dataset.recallOf = r.id;
+    t.textContent = (r.from === S.myId ? '你' : (r.name || '对方')) + '撤回了一条消息';
+    return t;
+  }
+  var el = histNode(r, false);
+  el.classList.add('hist');
+  var rec = S.msgs.get(r.id); if (rec) { rec.text = r.text; rec.hist = true; }
+  return el;
+}
+
+function histTipText() {
+  if (!histBar) return;
+  histBar.textContent = histDrawn < histRows.length
+    ? '本机记录 · 可能不完整，往上翻看更早'
+    : '本机记录 · 可能不完整';
+}
+
+function histDrawMore(keepScroll) {
+  if (histBusy || !histRows.length || histDrawn >= histRows.length) return 0;
+  histBusy = true;
+  var end = histRows.length - histDrawn;
+  var start = Math.max(0, end - HIST_PAGE);
+  var slice = histRows.slice(start, end);
+  var anchor = histBar ? histBar.nextSibling : list.firstChild;
+  var frag = document.createDocumentFragment();
+  slice.forEach(function (r) { frag.appendChild(histBuild(r)); });
+  var before = list.scrollHeight;
+  list.insertBefore(frag, anchor);
+  histDrawn += slice.length;
+  if (keepScroll) list.scrollTop += list.scrollHeight - before;   /* 补在前面，视线别跳 */
+  histTipText();
+  histBusy = false;
+  return slice.length;
+}
+
 function histRestore() {
   if (!S.code || histLoaded === S.code) return;
   histLoaded = S.code;
@@ -4453,30 +4520,24 @@ function histRestore() {
   histList(S.code, function (rows) {
     if (!rows.length || !S.joined) return;
     if (document.querySelector('#list .msg')) return;      /* 已经有实时消息了，别插到中间 */
-    var bar = document.createElement('div');
-    bar.className = 'sys hist-tip';
-    bar.textContent = '以下是本机保存的最近 ' + rows.length + ' 条（只在这台设备上，可能不完整）';
-    bar.dataset.seq = String(0);
-    list.appendChild(bar);
-    rows.forEach(function (r) {
-      if (r.name) histNames.set(r.from, r.name);
-      if (document.querySelector('.msg[data-mid="' + r.id + '"]')) return;
-      if (r.kind === 'recall') {                 /* 撤回的只留痕，不还原文 */
-        var t = document.createElement('div');
-        t.className = 'sys hist';
-        t.dataset.seq = String(++S.seqNo);
-        t.dataset.recallOf = r.id;
-        t.textContent = (r.from === S.myId ? '你' : (r.name || '对方')) + '撤回了一条消息';
-        list.appendChild(t);
-        return;
-      }
-      var el = histNode(r, false);
-      el.classList.add('hist');
-      var rec = S.msgs.get(r.id); if (rec) { rec.text = r.text; rec.hist = true; }
-    });
+    histRows = rows; histDrawn = 0;
+    histIds = new Set(rows.map(function (r) { return r.id; }));
+    if (histBar) histBar.remove();
+    histBar = document.createElement('div');
+    histBar.className = 'sys hist-tip';
+    histBar.dataset.seq = '0';
+    list.appendChild(histBar);
+    histDrawMore(false);
     scrollBottom(true);
   });
 }
+
+/* 触顶就再补一页 */
+list.addEventListener('scroll', function () {
+  if (!histRows.length || histDrawn >= histRows.length) return;
+  if (list.scrollTop > 40) return;
+  histDrawMore(true);
+});
 
 /* ================= 进门简报 ================= */
 /* 新成员刚进来时，先向上级要最近几条，不够再找房主兜底。
@@ -4623,6 +4684,7 @@ function briefRender() {
      否则重画时会把上一次自己插的节点也算成"已有"，越画越少。 */
   Array.prototype.forEach.call(document.querySelectorAll('#list .brief'), function (e) { e.remove(); });
   var onScreen = {};
+  if (histIds) histIds.forEach(function (id) { onScreen[id] = 1; });   /* 本机有但还没画出来的也算有 */
   Array.prototype.forEach.call(document.querySelectorAll('#list .msg[data-mid]'), function (e) { onScreen[e.dataset.mid] = 1; });
   rows = rows.filter(function (r) { return !onScreen[r.id]; });
   if (n && rows.length > n) rows = rows.slice(-n);
@@ -4631,8 +4693,7 @@ function briefRender() {
   var bar = document.createElement('div');
   bar.className = 'sys hist brief brief-tip';
   bar.dataset.seq = '0';
-  bar.textContent = '以下是进群前的最近 ' + rows.length + ' 条（由' + (briefSrc || '房间成员') +
-                    '提供，可能不完整，只在这次打开期间显示）';
+  bar.textContent = '进群前 ' + rows.length + ' 条 · 可能不完整';
 
   var anchorEl = null, kids = list.children;
   for (var i = 0; i < kids.length; i++) {

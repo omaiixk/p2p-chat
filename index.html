@@ -270,7 +270,13 @@ header{
 .album.n3 .cell{aspect-ratio:auto}
 .album.n3 .cell:first-child{grid-row:span 2}
 .album.n4{grid-template-columns:1fr 1fr}
-.album.n5{grid-template-columns:repeat(3,1fr)}
+/* 5–9 张：12 列栅格 + 每格跨列，行内永远等分，不留空位。
+   排布 5=[2|3] 6=[3|3] 7=[3|4] 8=[4|4] 9=[3|3|3] */
+.album.n5,.album.n6,.album.n7,.album.n8,.album.n9{grid-template-columns:repeat(12,1fr)}
+.album.n5,.album.n6,.album.n7{grid-template-rows:repeat(2,1fr);aspect-ratio:3/2}
+.album.n8{grid-template-rows:repeat(2,1fr);aspect-ratio:2/1}
+.album.n9{grid-template-rows:repeat(3,1fr);aspect-ratio:1}
+.album.n5 .cell,.album.n6 .cell,.album.n7 .cell,.album.n8 .cell,.album.n9 .cell{aspect-ratio:auto}
 .album .cell.loading::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,rgba(255,255,255,.03),rgba(255,255,255,.13),rgba(255,255,255,.03));background-size:200% 100%;animation:shim 1.3s linear infinite}
 @keyframes shim{from{background-position:200% 0}to{background-position:-100% 0}}
 .album .pct{position:absolute;left:0;right:0;bottom:5px;text-align:center;font-size:10.5px;font-weight:600;color:#d8f6ee;text-shadow:0 1px 4px rgba(0,0,0,.85);pointer-events:none;font-variant-numeric:tabular-nums}
@@ -3533,6 +3539,15 @@ function compressImage(file, maxSide, quality) {
 }
 
 /* ================= 相册气泡 ================= */
+/* 12 列里每张占几列：行内等分，5 张上 2 下 3，7 张上 3 下 4，其余均分 */
+function albumSpan(cnt, i) {
+  if (cnt === 5) return i < 2 ? 6 : 4;
+  if (cnt === 6) return 4;
+  if (cnt === 7) return i < 3 ? 4 : 3;
+  if (cnt === 8) return 3;
+  if (cnt === 9) return 4;
+  return 0;                       /* 2/3/4 张走各自的 CSS，不用跨列 */
+}
 function albumEnsure(o) {
   if (S.recalledAlb && S.recalledAlb.has(o.alb)) return null;
   var el = $('.msg[data-alb="' + o.alb + '"]');
@@ -3540,11 +3555,15 @@ function albumEnsure(o) {
   el = bubble(o.from, o.ts, o.mid);
   el.dataset.alb = o.alb;
   var cnt = Math.max(2, Math.min(o.cnt || 2, 9));
-  var cls = cnt === 2 ? 'n2' : cnt === 3 ? 'n3' : cnt === 4 ? 'n4' : 'n5';
+  var cls = 'n' + cnt;
   var body = el.querySelector('.body');
   body.classList.add('pad0');
   var html = '<div class="album ' + cls + '">';
-  for (var i = 0; i < cnt; i++) html += '<div class="cell loading" data-i="' + i + '"><b class="pct">0%</b></div>';
+  for (var i = 0; i < cnt; i++) {
+    var sp = albumSpan(cnt, i);
+    html += '<div class="cell loading" data-i="' + i + '"'
+      + (sp ? ' style="grid-column:span ' + sp + '"' : '') + '><b class="pct">0%</b></div>';
+  }
   body.innerHTML = html + '</div>';
   regMsg(o.mid, el, o.from, o.ts, 'album', null);
   var rec = S.msgs.get(o.mid);

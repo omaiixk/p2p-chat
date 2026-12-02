@@ -106,6 +106,35 @@ header{
 .hbtn .ic{width:20px;height:20px;stroke-width:1.85}
 .hbtn:active{background:var(--surface2);color:var(--txt)}
 
+/* 群公告条 */
+#pin{
+  flex:0 0 auto;margin:8px calc(10px + var(--sar)) 0 calc(10px + var(--sal));
+  border:1px solid rgba(52,211,176,.22);border-radius:14px;
+  background:linear-gradient(180deg,rgba(52,211,176,.10),rgba(52,211,176,.025));
+  overflow:hidden;
+}
+#pin[hidden]{display:none}
+#pin.empty{border-style:dashed;border-color:var(--line2);background:none;cursor:pointer}
+.pin-top{display:flex;align-items:center;gap:6px;padding:8px 10px 2px 12px;min-height:22px}
+.pin-ic{width:14px;height:14px;stroke-width:1.9;color:var(--acc);opacity:.9}
+.pin-top b{font-size:11.5px;font-weight:600;letter-spacing:.4px;color:var(--acc)}
+#pin.empty .pin-top b,#pin.empty .pin-ic{color:var(--dim)}
+.pin-act{margin-left:auto;font-size:11.5px;color:var(--dim);padding:3px 7px;border-radius:8px}
+.pin-act:active{background:rgba(255,255,255,.07)}
+.pin-act.icon-only{margin-left:4px;padding:4px 5px;display:flex}
+.pin-act.icon-only .ic{width:14px;height:14px}
+#pinMore[hidden],.pin-act[hidden]{display:none}
+.pin-body{
+  padding:1px 12px 9px;font-size:13px;line-height:1.5;color:#c7cfda;
+  white-space:pre-wrap;word-break:break-word;
+  max-height:calc(3 * 1.5em + 18px);overflow:hidden;
+}
+#pin.empty .pin-body{color:var(--dim2);padding-bottom:9px}
+#pin.open .pin-body{max-height:40vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#pin.fresh{animation:pinIn .5s cubic-bezier(.22,1,.36,1)}
+@keyframes pinIn{0%{transform:translateY(-6px);opacity:0}60%{opacity:1}100%{transform:none;opacity:1}}
+.nt-count{display:flex;justify-content:flex-end;font-size:11.5px;color:var(--dim2);margin:-4px 2px 4px}
+
 #list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px calc(12px + var(--sar)) 14px calc(12px + var(--sal));overscroll-behavior:contain;position:relative}
 .sys{text-align:center;color:#6c7480;font-size:11.5px;margin:12px 0;user-select:none;letter-spacing:.2px}
 
@@ -374,6 +403,8 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3.6 8.6h5.6V3"/><path d="M4.1 8.5A8.7 8.7 0 1 1 3.6 14.2"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.2 5.4v13.2a.7.7 0 0 0 1.06.6l10.1-6.6a.7.7 0 0 0 0-1.2L9.26 4.8a.7.7 0 0 0-1.06.6z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.6" y="4.6" width="3.8" height="14.8" rx="1.6"/><rect x="13.6" y="4.6" width="3.8" height="14.8" rx="1.6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9.2 3.4h5.6l-.9 5.1 3.1 2.6v2.1H7v-2.1l3.1-2.6z"/><path d="M12 13.2v7.4"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.6 19.4h3.2l9.4-9.4a2.26 2.26 0 0 0-3.2-3.2l-9.4 9.4z"/><path d="M13.2 7.6l3.2 3.2"/></symbol>
 </svg>
 
 <!-- ================= 入口 ================= -->
@@ -410,6 +441,16 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     </div>
     <button class="hbtn" id="btnLeave" aria-label="离开房间"><svg class="ic"><use href="#i-x"/></svg></button>
   </header>
+
+  <div id="pin" hidden>
+    <div class="pin-top">
+      <svg class="ic pin-ic"><use href="#i-pin"/></svg>
+      <b>群公告</b>
+      <button class="pin-act" id="pinMore" hidden>展开</button>
+      <button class="pin-act icon-only" id="pinEdit" aria-label="编辑公告" hidden><svg class="ic"><use href="#i-edit"/></svg></button>
+    </div>
+    <div class="pin-body" id="pinBody"></div>
+  </div>
 
   <div id="list"></div>
 
@@ -464,6 +505,20 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     </label>
     <button class="sbtn" id="cfgSave">保存</button>
     <button class="sbtn ghost" id="cfgClose">关闭</button>
+  </div>
+</div>
+
+<!-- ================= 群公告编辑 ================= -->
+<div class="modal" id="modalNotice">
+  <div class="sheet">
+    <h3>群公告</h3>
+    <label>新进来的人一进门就会看到这段说明
+      <textarea id="ntText" rows="5" maxlength="300" spellcheck="false" placeholder="例如：这个房间是临时用的，只聊正事；晚 12 点散房，别发隐私内容。"></textarea>
+    </label>
+    <div class="nt-count"><span id="ntLeft">0 / 300</span></div>
+    <button class="sbtn" id="ntSave">保存并推送</button>
+    <button class="sbtn ghost" id="ntClear">清空公告</button>
+    <button class="sbtn ghost" id="ntClose">取消</button>
   </div>
 </div>
 
@@ -596,7 +651,7 @@ var S = {
   incoming: new Map(),   // fid -> { meta, buf, got, el }
   flash: new Map(),      // fid -> { blob, ttl, el, mid, timer }
   queue: [], sending: false,
-  joined: false, closed: false,
+  joined: false, closed: false, notice: '',
   pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
   abortFids: new Set(),      // 已撤回、需要中止传输的 fid
   menuMid: null
@@ -724,6 +779,7 @@ function startHost(attempt) {
   p.on('open', function (pid) {
     opened = true; clearTimeout(guard);
     S.role = 'host'; S.myId = pid; S.joined = true;
+    S.notice = noticeLoad();
     S.members.set(pid, S.myName);
     enterApp();
     sysMsg('房间已创建。把房间号 ' + S.code + ' 发给对方');
@@ -816,6 +872,7 @@ function enterApp() {
   $('#gate').style.display = 'none';
   $('#app').classList.add('on');
   $('#hdCode').textContent = '房间 ' + S.code;
+  renderNotice();
   syncVH();
   setTimeout(function () { scrollBottom(true); }, 60);
 }
@@ -826,6 +883,94 @@ function updateHeader() {
   $('#hdInfo').textContent = roleTxt + ' · ' + n + ' 人在线 · 昵称 ' + S.myName;
 }
 
+/* ================= 群公告 ================= */
+/* 公告只存在房主这里：新房号沿用本机上次写的内容，进人时补发一份，不落服务器 */
+var NOTICE_KEY = APP + '.notice';
+function noticeLoad() { try { return localStorage.getItem(NOTICE_KEY) || ''; } catch (e) { return ''; } }
+function noticeStore(v) {
+  try { v ? localStorage.setItem(NOTICE_KEY, v) : localStorage.removeItem(NOTICE_KEY); } catch (e) {}
+}
+
+function renderNotice(fresh) {
+  var pin = $('#pin');
+  if (!pin) return;
+  var body = $('#pinBody'), more = $('#pinMore'), edit = $('#pinEdit');
+  var txt = String(S.notice || '').trim();
+  var isHost = S.role === 'host';
+  edit.hidden = !isHost;
+
+  if (!txt) {
+    if (!isHost) { pin.hidden = true; return; }
+    pin.hidden = false;
+    pin.classList.add('empty');
+    pin.classList.remove('open');
+    more.hidden = true;
+    body.textContent = '点这里写群公告，新进来的人会先看到';
+    return;
+  }
+  pin.hidden = false;
+  pin.classList.remove('empty', 'open');
+  body.textContent = txt;
+  requestAnimationFrame(function () {
+    /* scrollHeight 是全高，跟当前收起/展开无关，用它判断有没有被截断 */
+    var lh = parseFloat(getComputedStyle(body).lineHeight) || 19.5;
+    var cut = body.scrollHeight > lh * 3 + 11;
+    pin.dataset.cut = cut ? '1' : '';
+    more.hidden = !cut;
+    more.textContent = pin.classList.contains('open') ? '收起' : '展开';
+  });
+  if (fresh) { pin.classList.remove('fresh'); void pin.offsetWidth; pin.classList.add('fresh'); }
+}
+
+function togglePin() {
+  var pin = $('#pin');
+  if (pin.hidden || pin.classList.contains('empty')) return;
+  var open = pin.classList.toggle('open');
+  var more = $('#pinMore');
+  if (!more.hidden) more.textContent = open ? '收起' : '展开';
+}
+
+function openNoticeEditor() {
+  if (S.role !== 'host') return toast('只有房主能改公告');
+  var t = $('#ntText');
+  t.value = S.notice || '';
+  ntCount();
+  $('#modalNotice').classList.add('on');
+  setTimeout(function () { try { t.focus(); } catch (e) {} }, 180);
+}
+function ntCount() {
+  var t = $('#ntText');
+  $('#ntLeft').textContent = t.value.length + ' / 300';
+}
+
+$('#pinMore').onclick = function (e) { e.stopPropagation(); togglePin(); };
+$('#pinEdit').onclick = function (e) { e.stopPropagation(); openNoticeEditor(); };
+$('#pin').onclick = function () {
+  if (!S.notice.trim()) { openNoticeEditor(); return; }
+  togglePin();
+};
+$('#ntText').addEventListener('input', ntCount);
+$('#ntClose').onclick = function () { $('#modalNotice').classList.remove('on'); };
+$('#ntSave').onclick = function () {
+  if (S.role !== 'host') return;
+  var v = $('#ntText').value.replace(/^\s+|\s+$/g, '').slice(0, 300);
+  S.notice = v;
+  noticeStore(v);
+  $('#modalNotice').classList.remove('on');
+  renderNotice();
+  fanout({ t: 'notice', text: v });
+  toast(v ? '公告已推送给在线的人' : '公告已清空');
+};
+$('#ntClear').onclick = function () {
+  if (S.role !== 'host') return;
+  S.notice = '';
+  noticeStore('');
+  $('#modalNotice').classList.remove('on');
+  renderNotice();
+  fanout({ t: 'notice', text: '' });
+  toast('公告已清空');
+};
+
 /* ================= 数据分发 ================= */
 function onData(d, from) {
   if (!d || typeof d !== 'object') return;
@@ -834,8 +979,16 @@ function onData(d, from) {
     case 'hello':
       if (S.role !== 'host') return;
       S.members.set(from, String(d.name || '访客').slice(0, 12));
+      var nc = S.conns.get(from);
+      if (nc && nc.open && S.notice) nc.send({ t: 'notice', text: S.notice });
       broadcastRoster();
       sysMsg(S.members.get(from) + ' 加入了');
+      break;
+
+    case 'notice':
+      S.notice = String(d.text || '').slice(0, 300);
+      renderNotice(true);
+      scrollBottom(false);
       break;
 
     case 'roster':

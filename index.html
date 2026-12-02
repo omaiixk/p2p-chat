@@ -258,6 +258,8 @@ header{
 .modal{position:fixed;inset:0;background:rgba(3,5,8,.66);display:none;align-items:flex-end;justify-content:center;z-index:60;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
 .modal.on{display:flex;animation:fadeIn .16s ease}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.modal .hint{font-size:12px;line-height:1.5;color:var(--dim);background:var(--surface2);
+  border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:2px 0 12px;word-break:break-word}
 .sheet{
   width:100%;max-width:520px;background:var(--surface);
   border-radius:24px 24px 0 0;border-top:1px solid var(--line2);
@@ -547,6 +549,8 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     <label>Key<input id="cfgKey" autocomplete="off"></label>
     <div class="row chk"><input type="checkbox" id="cfgSecure"><span>使用 wss / https</span></div>
     <label>房间人数上限（含房主，2–20，仅房主生效）<input id="cfgMax" type="number" inputmode="numeric" min="2" max="20"></label>
+    <div class="row chk"><input type="checkbox" id="cfgRelay"><span>成员互助转发（房主只发几个下级，由成员接力分发；成员之间会直连并互相看到 IP）</span></div>
+    <div class="hint" id="relayInfo"></div>
     <label>ICE 服务器（每行一个，turn 可加账号密码：<code>turn:host:port 用户 密码</code>）
       <textarea id="cfgIce" rows="5" spellcheck="false"></textarea>
     </label>
@@ -641,6 +645,8 @@ var FLASH_TTL = 10;                // 闪照默认查看秒数
 var FLASH_PENDING = 5 * 60 * 1000; // 闪照未打开自动销毁
 var RECALL_WINDOW = 2 * 60 * 1000; // 撤回时限：2 分钟
 var RECALL_KEEP = 10 * 60 * 1000;  // 待补发撤回指令的保留时长
+var RELAY_FANOUT = 3;              // 互助转发：每个中继节点最多挂几个下级
+var DEDUP_MAX = 6000;              // 帧去重表上限（条）
 
 /* ================= 工具 ================= */
 function $(s) { return document.querySelector(s); }
@@ -661,7 +667,7 @@ function isDesktop() { return window.matchMedia('(pointer:fine)').matches; }
 
 /* ================= 配置 ================= */
 var DEF_CFG = {
-  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 8,
+  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 8, relay: true,
   ice: ['stun:stun.qq.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun.miwifi.com:3478']
 };
 function loadCfg() {
@@ -674,6 +680,7 @@ function loadCfg() {
     key: c.key || DEF_CFG.key,
     secure: c.secure !== false,
     max: Math.min(20, Math.max(2, Number(c.max) || DEF_CFG.max)),
+    relay: c.relay !== false,
     ice: Array.isArray(c.ice) && c.ice.length ? c.ice : DEF_CFG.ice.slice()
   };
 }
@@ -709,7 +716,20 @@ var S = {
   pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
   abortFids: new Set(),      // 已撤回、需要中止传输的 fid
   seen: new Map(),           // peerId -> 最后一次收到数据的时间（心跳判活）
+  suspects: new Set(),       // 房主视角：静默但没断的成员（不给中继名额）
   max: 8,
+  relayOn: true,             // 成员互助转发（中继树）总开关
+  hostId: '',                // 房主真实 peer id（访客用）
+  up: null,                  // 数据上行连接（房主为 null；访客为房主或上级成员）
+  down: new Map(),           // 数据下行：peerId -> conn（房主=直属下级，访客=下级成员）
+  kidPlan: [],               // 房主分配给自己的下级名单（访客）
+  treeEpoch: 0,              // 树版本号，每次成员变化 +1
+  order: [],                 // 房主视角：成员加入顺序（树按此顺序稳定分配）
+  sq: 0,                     // 自己产生帧的序号
+  lastSq: new Map(),         // 发送方 -> 已接收的最大帧序号（抗乱序）
+  got: new Map(),            // 帧指纹 -> 时间（去重）
+  txq: new Map(),            // peerId -> 待发帧队列（下行背压）
+  stat: { out: 0, fwd: 0, recv: 0, drop: 0 },
   menuMid: null
 };
 
@@ -911,6 +931,9 @@ function startHost(attempt) {
   attempt = attempt || 0;
   S.closed = false;
   S.max = loadCfg().max;
+  S.relayOn = loadCfg().relay;
+  S.order = []; S.down = new Map(); S.up = null; S.got = new Map();
+  S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
   setGateBusy(true, resuming ? '正在恢复房间 ' + S.code + '…' : '正在创建房间…');
   var id = APP + '-' + S.code;
   var opts = buildPeerOpts();
@@ -977,6 +1000,9 @@ function startHost(attempt) {
 function startGuest() {
   S.closed = false;
   S.max = 0;
+  S.relayOn = loadCfg().relay;
+  S.down = new Map(); S.up = null; S.kidPlan = []; S.got = new Map();
+  S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
   setGateBusy(true, resuming ? '正在回到房间 ' + S.code + '…' : '正在加入…');
   var opts = buildPeerOpts();
   var p;
@@ -995,6 +1021,8 @@ function startGuest() {
 
     conn.on('open', function () {
       clearTimeout(guard);
+      S.up = conn;                       /* 树还没下发前，先按星型走房主 */
+      S.seen.set('host', Date.now());
       conn.send({ t: 'hello', name: S.myName, id: pid });
       S.joined = true;
       S.members.set(pid, S.myName);
@@ -1010,6 +1038,31 @@ function startGuest() {
     conn.on('error', function () {});
   });
 
+  /* 访客也要能被别人连：房主可能把它排成某个成员的下级 */
+  p.on('connection', function (conn) {
+    conn.on('data', function (d) {
+      if (!d || typeof d !== 'object') return;
+      if (d.t === 'attach') {
+        if (!S.relayOn) { try { conn.close(); } catch (e) {} return; }
+        if (d.epoch && S.treeEpoch && d.epoch < S.treeEpoch) { try { conn.close(); } catch (e) {} return; }
+        S.down.set(conn.peer, conn);
+        S.seen.set(conn.peer, Date.now());
+        sendOn(conn, { t: 'attached', id: S.myId, epoch: S.treeEpoch });
+        updateRelayInfo();
+        return;
+      }
+      onData(d, conn.peer);
+    });
+    conn.on('close', function () {
+      if (S.down.get(conn.peer) === conn) {
+        S.down.delete(conn.peer);
+        S.txq.delete(conn.peer);
+        updateRelayInfo();
+      }
+    });
+    conn.on('error', function () {});
+  });
+
   p.on('error', function (e) {
     if (e.type === 'peer-unavailable') {
       clearTimeout(guard);
@@ -1021,26 +1074,92 @@ function startGuest() {
 }
 
 function safeDestroy(p) { try { p && p.destroy(); } catch (e) {} }
+try { window.__p2p = S; } catch (e) {}
 
-/* 房主心跳：10 秒一次 ping，只用来刷新「还活着」的时间戳；
-   不主动踢人（手机上切到后台会让计时器被节流，误踢比迟放更糟），
-   只有在房间满员、有人等着进来时才清理长时间没响应的僵死连接 */
+/* 心跳：每个节点每 8 秒探活一次自己的直连。
+   静默 30 秒 = 可疑（可能是手机切后台被节流，不踢，只把它从中继位置挪开，
+   让它当叶子）；静默 5 分钟才算死，才断开。这样罕见节点掉线不会拖死整棵子树 */
 var hbTimer = null;
-var HB_STALE = 45000;
+var HB_MS = 8000, SUSPECT_MS = 30000, DEAD_MS = 5 * 60 * 1000, UP_STALE_MS = 45000;
+var suspKey = '';
+
+function directConns() {
+  var a = [];
+  if (S.role === 'host') {
+    S.conns.forEach(function (c) { if (c.open) a.push(c); });
+  } else {
+    var hc = S.conns.get('host');
+    if (hc && hc.open) a.push(hc);
+    if (S.up && S.up !== hc && S.up.open) a.push(S.up);
+    S.down.forEach(function (c) { if (c && c.open) a.push(c); });
+  }
+  return a;
+}
+
 function startHeartbeat() {
   if (hbTimer) return;
   hbTimer = setInterval(function () {
-    if (S.role !== 'host' || !S.joined) return;
+    if (!S.joined) return;
     var now = Date.now();
-    S.conns.forEach(function (c, id) {
+    directConns().forEach(function (c) {
       try { c.send({ t: 'ping', ts: now }); } catch (e) {}
     });
-  }, 10000);
+    if (S.role === 'host') hostHealth(); else guestHealth();
+  }, HB_MS);
 }
+
+/* 房主：把静默成员标记为可疑 -> 重排树，让它的下级改挂别人 */
+function hostHealth() {
+  var now = Date.now(), ids = [], dead = [];
+  S.conns.forEach(function (c, id) {
+    if (!S.members.has(id)) return;
+    var age = now - (S.seen.get(id) || 0);
+    if (age > DEAD_MS) dead.push(id);
+    else if (age > SUSPECT_MS) ids.push(id);
+  });
+  if (dead.length) {
+    dead.forEach(function (id) {
+      var c = S.conns.get(id);
+      try { c && c.close(); } catch (e) {}
+      dropConn(id);
+    });
+  }
+  var k = ids.sort().join(',');
+  if (k !== suspKey) { suspKey = k; S.suspects = new Set(ids); applyHostTree(); }
+}
+
+/* 访客：上行（某个成员）不吭声就改走房主，并请房主重排 */
+function guestHealth() {
+  var now = Date.now();
+  if (S.up && S.up !== S.conns.get('host')) {
+    var age = now - (S.seen.get(S.up.peer) || 0);
+    if (age > UP_STALE_MS) {
+      fallbackUp('上级成员没响应，先走房主转发');
+      var hc0 = S.conns.get('host');
+      if (hc0 && hc0.open) sendOn(hc0, { t: 'tree-req' });
+    }
+  }
+  /* 下行静默过久：清掉，别继续往里灌 */
+  S.down.forEach(function (c, id) {
+    if (now - (S.seen.get(id) || 0) > 90000) {
+      try { c.close(); } catch (e) {}
+      S.down.delete(id); S.txq.delete(id);
+    }
+  });
+  /* 上次直连失败的，退避后重试（最多 3 次） */
+  if (S.pendParent && S.retryAt && now >= S.retryAt && (S.retryN || 0) <= 3 &&
+      (!S.up || S.up === S.conns.get('host'))) {
+    S.retryAt = 0;
+    attachUp(S.pendParent, S.treeEpoch);
+  }
+  updateRelayInfo();
+}
+
+/* 名额释放：只在房间满员、有人等着进来时清僵死连接 */
 function sweepStale() {
   var now = Date.now(), n = 0;
   S.conns.forEach(function (c, id) {
-    if (now - (S.seen.get(id) || 0) > HB_STALE) {
+    if (now - (S.seen.get(id) || 0) > 75000) {
       try { c.close(); } catch (e) {}
       dropConn(id); n++;
     }
@@ -1071,7 +1190,9 @@ function kickToGate(msg) {
 function enterApp() {
   resuming = false;
   saveLastRoom(S.code, S.role);
-  if (S.role === 'host') { S.seen = new Map(); startHeartbeat(); }
+  if (S.role === 'host') { S.seen = new Map(); applyHostTree(); }
+  startHeartbeat();
+  updateRelayInfo();
   setGateBusy(false); setGateTip('');
   $('#gate').style.display = 'none';
   $('#app').classList.add('on');
@@ -1271,16 +1392,18 @@ $('#ntClear').onclick = function () {
 /* ================= 数据分发 ================= */
 function onData(d, from) {
   if (!d || typeof d !== 'object') return;
-  if (S.role === 'host') S.seen.set(from, Date.now());
+  S.seen.set(from === 'host' ? 'host' : from, Date.now());
 
   switch (d.t) {
     case 'hello':
       if (S.role !== 'host') return;
       if (!S.conns.has(from)) return;
       S.members.set(from, String(d.name || '访客').slice(0, 12));
+      if (S.order.indexOf(from) < 0) S.order.push(from);
       var nc = S.conns.get(from);
       if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
       broadcastRoster();
+      applyHostTree();                     /* 新人进来：重排中继树并下发 */
       sysMsg(S.members.get(from) + ' 加入了');
       break;
 
@@ -1296,10 +1419,11 @@ function onData(d, from) {
       S.members = new Map((d.members || []).map(function (m) { return [m.id, m.name]; }));
       if (d.max) S.max = d.max;
       updateHeader();
+      updateRelayInfo();
       break;
 
     case 'ping':
-      var hc = S.conns.get(from);
+      var hc = connOfGuest(from);
       if (hc && hc.open) { try { hc.send({ t: 'pong' }); } catch (e) {} }
       break;
 
@@ -1310,68 +1434,319 @@ function onData(d, from) {
       kickToGate('房间已满（上限 ' + (d.max || 8) + ' 人），等有人离开再试');
       break;
 
-    case 'msg':
-      if (S.role === 'host') relay(d, from);
-      renderText(d);
+    /* ---- 中继树：房主下发拓扑 ---- */
+    case 'tree':
+      if (S.role === 'guest') applyGuestTree(d);
       break;
 
-    case 'file-begin':
-      if (S.role === 'host') relay(d, from);
-      beginIncoming(d);
+    /* ---- 上级收到下级的上行握手 ---- */
+    case 'attach':
+      if (S.role === 'host') return;
+      var ac = S.down.get(from) || connOfGuest(from);
+      if (!ac) return;
+      if (d.epoch && S.treeEpoch && d.epoch < S.treeEpoch) { try { ac.close(); } catch (e) {} return; }
+      S.down.set(from, ac);
+      sendOn(ac, { t: 'attached', id: S.myId, epoch: S.treeEpoch });
+      updateRelayInfo();
       break;
 
-    case 'file-chunk':
-      if (S.role === 'host') relay(d, from);
-      pushChunk(d);
+    case 'attached':
       break;
 
-    case 'file-end':
-      if (S.role === 'host') relay(d, from);
-      endIncoming(d.fid);
+    case 'tree-req':
+      if (S.role === 'host') applyHostTree();
       break;
 
-    case 'file-abort':
-      if (S.role === 'host') relay(d, from);
-      abortIncoming(d.fid, d.reason);
-      break;
-
-    case 'flash-burned':
-      if (S.role === 'host') relay(d, from);
-      burnLocal(d.fid, false);
-      break;
-
-    case 'recall':
-      if (S.role === 'host') relay(d, from);
-      onRecall(d);
-      break;
-
-    case 'sys':
-      if (S.role === 'host') relay(d, from);
-      sysMsg(d.text);
-      break;
+    default:
+      if (DATA_T[d.t]) ingest(d, connOfGuest(from));
   }
 }
 
-function relay(d, from) {
-  if (d.t === 'file-chunk') {
-    S.conns.forEach(function (c, id) {
-      if (id === from || !c.open) return;
-      var dc = c.dataChannel;
-      if (dc && dc.bufferedAmount > 8 * 1024 * 1024) {  // 下游拥塞，放弃这条
-        try { c.send({ t: 'file-abort', fid: d.fid, reason: 'congested' }); } catch (e) {}
-        return;
-      }
-      c.send(d);
-    });
+/* ================= 互助转发：中继树 ================= */
+/* 星型 -> 树型：房主只往自己的几个下级发，下级再往下发。
+   树无环 + 帧指纹去重 => 每个成员恰好收到一份，且同一发送方的帧
+   顺序由「唯一路径 + DataChannel 有序」保证。 */
+var DATA_T = {
+  msg: 1, 'file-begin': 1, 'file-chunk': 1, 'file-end': 1,
+  'file-abort': 1, 'file-cancel': 1, flash: 1, 'flash-burned': 1, recall: 1, sys: 1
+};
+
+/* 把 onData 的 from 参数还原成连接对象 */
+function connOfGuest(from) {
+  if (S.role === 'host') return S.conns.get(from) || null;
+  if (from === 'host') return S.conns.get('host') || null;
+  return S.up && S.up.peer === from ? S.up : (S.down.get(from) || null);
+}
+
+function sendOn(conn, d) {
+  if (!conn || !conn.open) return;
+  try { conn.send(d); } catch (e) {}
+}
+
+/* 自己产生的业务帧发往哪些连接：房主发下级，访客发上行 */
+function outLinks() {
+  var a = [];
+  if (S.role === 'host') {
+    S.down.forEach(function (c) { if (c && c.open) a.push(c); });
+  } else if (S.up && S.up.open) a.push(S.up);
+  return a;
+}
+
+/* 帧指纹：chunk 按 fid+seq，其它按 类型+mid/fid+发送方+序号 */
+function fkey(d) {
+  if (d.t === 'file-chunk') return 'c|' + d.fid + '|' + d.seq;
+  return d.t + '|' + (d.mid || d.fid || '') + '|' + (d.from || '') + '|' + (d.sq || 0);
+}
+function markGot(k) {
+  if (S.got.size >= DEDUP_MAX) {
+    var it = S.got.keys(), n = 0, cut = Math.floor(DEDUP_MAX / 4);
+    while (n++ < cut) { var v = it.next(); if (v.done) break; S.got.delete(v.value); }
+  }
+  S.got.set(k, Date.now());
+}
+function seenAlready(k) {
+  if (!S.got.has(k)) return false;
+  S.got.set(k, Date.now());
+  return true;
+}
+
+/* 下行发送：普通帧直接发；chunk 遇到下游拥塞就排进队列，不丢 */
+function tx(conn, d) {
+  if (!conn || !conn.open) return;
+  var dc = conn.dataChannel;
+  if (!dc || d.t !== 'file-chunk' || dc.bufferedAmount < HIGH) { sendOn(conn, d); return; }
+  var q = S.txq.get(conn.peer);
+  if (!q) { q = []; S.txq.set(conn.peer, q); }
+  if (q.length >= 3000) {                       /* 积压过多：这一路放弃，别把整棵子树拖死 */
+    q.length = 0;
+    try { conn.send({ t: 'file-abort', fid: d.fid, reason: 'congested' }); } catch (e) {}
     return;
   }
-  S.conns.forEach(function (c, id) {
-    if (id !== from && c.open) c.send(d);
-  });
+  q.push(d);
+  drain(conn);
+}
+function drain(conn) {
+  var q = S.txq.get(conn.peer);
+  if (!q || !q.length || !conn.open) return;
+  var dc = conn.dataChannel;
+  if (dc && dc.bufferedAmount > LOW) {
+    if (!conn._lowHook) {
+      conn._lowHook = true;
+      try {
+        dc.bufferedAmountLowThreshold = LOW;
+        dc.addEventListener('bufferedamountlow', function () { drain(conn); });
+      } catch (e) {}
+    }
+    return;
+  }
+  var n = 0;
+  while (q.length && n < 80) {
+    var d = q.shift();
+    try { conn.send(d); } catch (e) { q.unshift(d); break; }
+    n++;
+  }
+  if (q.length) setTimeout(function () { drain(conn); }, 24);
 }
 
+/* 发一条自己产生的业务帧（打上序号，并登记指纹防回环） */
+function routeSend(d) {
+  d.from = d.from || S.myId;
+  d.sq = ++S.sq;
+  d.hop = 0;
+  markGot(fkey(d));
+  var outs = outLinks();
+  for (var i = 0; i < outs.length; i++) tx(outs[i], d);
+  S.stat.out++;
+}
+
+/* 收到一条业务帧：去重 -> 抗乱序 -> 转发 -> 本地落地 */
+function ingest(d, fromConn) {
+  if (d.t === 'file-chunk') {                 /* 分块按 fid+seq 落位，天然幂等，不进去重表 */
+    S.stat.recv++;
+    forward(d, fromConn);
+    pushChunk(d);
+    return;
+  }
+  var k = fkey(d);
+  if (seenAlready(k)) { S.stat.drop++; return; }      /* 重复到达：既不渲染也不转发 */
+  markGot(k);
+  if (d.t !== 'file-chunk' && d.sq) {
+    var last = S.lastSq.get(d.from) || 0;
+    if (d.sq <= last) { S.stat.drop++; return; }       /* 旧帧/乱序帧：丢掉 */
+    S.lastSq.set(d.from, d.sq);
+  }
+  S.stat.recv++;
+  forward(d, fromConn);
+  deliver(d);
+}
+
+/* 转发：不原路返回；访客从下级收到时还要顺带给其他下级 */
+function forward(d, fromConn) {
+  d.hop = (d.hop || 0) + 1;
+  if (d.hop > 12) return;                             /* 环保险 */
+  var outs = outLinks(), i;
+  for (i = 0; i < outs.length; i++) {
+    if (fromConn && outs[i] === fromConn) continue;
+    tx(outs[i], d);
+  }
+  if (S.role !== 'host') {
+    S.down.forEach(function (c) {
+      if (c && c.open && c !== fromConn) tx(c, d);
+    });
+  }
+  S.stat.fwd++;
+}
+
+function deliver(d) {
+  switch (d.t) {
+    case 'msg': renderText(d); break;
+    case 'file-begin': beginIncoming(d); break;
+    case 'file-chunk': pushChunk(d); break;
+    case 'file-end': endIncoming(d.fid); break;
+    case 'file-abort': abortIncoming(d.fid, d.reason); break;
+    case 'file-cancel': abortIncoming(d.fid, 'cancel'); break;
+    case 'flash-burned': burnLocal(d.fid, false); break;
+    case 'recall': onRecall(d); break;
+    case 'sys': sysMsg(d.text); break;
+  }
+}
+
+/* ---- 房主：算树并下发 ---- */
+function treeCap(id) {
+  return (S.suspects && S.suspects.has(id)) ? 0 : RELAY_FANOUT;
+}
+function treePlan() {
+  var order = S.order.filter(function (id) { return S.conns.has(id) && S.members.has(id); });
+  var kids = new Map(), parent = new Map();
+  kids.set(S.myId, []);
+  var q = [S.myId], qi = 0;
+  for (var i = 0; i < order.length; i++) {
+    while (qi < q.length && kids.get(q[qi]).length >= treeCap(q[qi])) qi++;
+    var pid = qi < q.length ? q[qi] : S.myId;         /* 极端情况兜底挂回房主 */
+    kids.get(pid).push(order[i]);
+    parent.set(order[i], pid);
+    kids.set(order[i], []);
+    q.push(order[i]);
+  }
+  return { kids: kids, parent: parent, order: order };
+}
+
+function applyHostTree() {
+  if (S.role !== 'host') return;
+  S.treeEpoch++;
+  S.down = new Map();
+  if (!S.relayOn) {
+    S.conns.forEach(function (c, id) { if (S.members.has(id)) S.down.set(id, c); });
+    S.conns.forEach(function (c, id) {
+      if (S.members.has(id)) sendOn(c, { t: 'tree', epoch: S.treeEpoch, host: S.myId, parent: S.myId, kids: [], off: 1 });
+    });
+    updateRelayInfo();
+    return;
+  }
+  var pl = treePlan();
+  (pl.kids.get(S.myId) || []).forEach(function (id) {
+    var c = S.conns.get(id);
+    if (c) S.down.set(id, c);
+  });
+  pl.order.forEach(function (id) {
+    var c = S.conns.get(id);
+    if (c && c.open) sendOn(c, {
+      t: 'tree', epoch: S.treeEpoch, host: S.myId,
+      parent: pl.parent.get(id), kids: pl.kids.get(id) || [], fan: RELAY_FANOUT
+    });
+  });
+  updateRelayInfo();
+}
+
+/* ---- 访客：按房主下发的拓扑改接线路 ---- */
+function applyGuestTree(d) {
+  S.treeEpoch = d.epoch || S.treeEpoch;
+  if (d.host) S.hostId = d.host;
+  var parentId = d.parent || d.host || S.hostId;
+  var kids = Array.isArray(d.kids) ? d.kids.slice() : [];
+  S.kidPlan = kids;
+
+  S.down.forEach(function (c, id) {
+    if (kids.indexOf(id) < 0) { try { c.close(); } catch (e) {} S.down.delete(id); }
+  });
+
+  if (d.off || !S.relayOn || parentId === S.hostId) {
+    detachUp();
+    S.down.forEach(function (c) { try { c.close(); } catch (e) {} });
+    S.down.clear();
+    S.up = S.conns.get('host') || null;
+  } else if (!S.up || S.up === S.conns.get('host') || S.up.peer !== parentId) {
+    detachUp();
+    S.up = S.conns.get('host') || null;      /* 新链路建好之前先临时走房主，别丢消息 */
+    S.retryN = 0; S.retryAt = 0;
+    attachUp(parentId, S.treeEpoch);
+  }
+  updateRelayInfo();
+}
+
+var upTimer = null;
+function attachUp(pid, epoch) {
+  var p = S.peer;
+  if (!p || p.destroyed || !pid) return;
+  var conn;
+  try { conn = p.connect(pid, { reliable: true, serialization: 'binary' }); } catch (e) { fallbackUp(''); return; }
+  S.upPending = conn;
+  S.pendParent = pid; S.retryN = S.retryN || 0;
+  var done = false;
+  function ok() {
+    if (done) return; done = true; clearTimeout(upTimer);
+    S.upPending = null; S.pendParent = null; S.retryN = 0; S.retryAt = 0;
+    S.up = conn;
+    S.seen.set(conn.peer, Date.now());
+    sendOn(conn, { t: 'attach', id: S.myId, name: S.myName, epoch: epoch });
+    updateRelayInfo();
+  }
+  function bad() {
+    if (done) return; done = true; clearTimeout(upTimer);
+    if (S.up === conn) S.up = null;
+    if (S.upPending === conn) S.upPending = null;
+    try { conn.close(); } catch (e) {}
+    S.retryN = (S.retryN || 0) + 1;
+    S.retryAt = Date.now() + Math.min(60000, 12000 * S.retryN);
+    fallbackUp(S.retryN === 1 ? '与成员 ' + (S.members.get(pid) || pid).slice(0, 8) + ' 的直连没建起来，先走房主转发' : '');
+  }
+  upTimer = setTimeout(bad, 15000);
+  conn.on('open', ok);
+  conn.on('data', function (d) { onData(d, conn.peer); });
+  conn.on('close', function () {
+    if (S.up === conn) { S.up = null; fallbackUp('与上级成员的连接断了，改走房主转发'); }
+  });
+  conn.on('error', function () { bad(); });
+}
+function detachUp() {
+  var c = S.up;
+  if (c && c !== S.conns.get('host')) { try { c.close(); } catch (e) {} }
+  S.up = null;
+  if (S.upPending) { try { S.upPending.close(); } catch (e) {} S.upPending = null; }
+}
+function fallbackUp(msg) {
+  var hc = S.conns.get('host');
+  if (hc && hc.open) {
+    S.up = hc;
+    if (msg && !S._fbTip) { S._fbTip = 1; toast(msg); }
+  }
+  updateRelayInfo();
+}
+
+function updateRelayInfo() {
+  var el = $('#relayInfo');
+  if (!el) return;
+  var upTxt;
+  if (S.role === 'host') upTxt = '根节点（房主）';
+  else if (!S.up || S.up === S.conns.get('host')) upTxt = '房主';
+  else upTxt = (S.members.get(S.up.peer) || S.up.peer).slice(0, 8);
+  el.textContent = (S.relayOn ? '' : '（互助转发已关闭）') +
+    '上行：' + upTxt + ' · 下行：' + S.down.size + ' 人 · 已转发 ' + S.stat.fwd + ' 帧';
+}
+
+/* 控制面：房主 -> 所有直连；访客 -> 房主（拓扑/公告/心跳走这里，不参与中继） */
 function fanout(d) {
-  S.conns.forEach(function (c) { if (c.open) c.send(d); });
+  S.conns.forEach(function (c) { if (c.open) sendOn(c, d); });
 }
 
 function broadcastRoster() {
@@ -1388,8 +1763,15 @@ function dropConn(id) {
   var known = S.members.has(id);
   var name = S.members.get(id) || '有人';
   S.conns.delete(id); S.members.delete(id); S.seen.delete(id);
+  S.down.delete(id); S.txq.delete(id);
+  S.order = S.order.filter(function (x) { return x !== id; });
   if (S.joined && known) sysMsg(name + ' 离开了');
-  if (S.role === 'host') broadcastRoster(); else updateHeader();
+  if (S.role === 'host') {
+    broadcastRoster();
+    applyHostTree();                   /* 有人走：把断掉的下级重新挂到别人身上 */
+  } else {
+    updateHeader(); updateRelayInfo();
+  }
 }
 
 /* ================= 渲染 ================= */
@@ -1512,7 +1894,7 @@ function sendText() {
   if (!S.joined) return toast('还没连上');
   input.value = ''; autosize(); syncSend();
   var d = { t: 'msg', mid: uid(), from: S.myId, ts: Date.now(), text: v.slice(0, 4000) };
-  fanout(d);
+  routeSend(d);
   renderText(d);
   buzz(12);
 }
@@ -1641,15 +2023,14 @@ function runJob(job) {
       el = placeholderBubble({ from: S.myId, ts: ts, mid: mid, fid: fid, kind: kind });
     }
 
-    fanout({
+    routeSend({
       t: 'file-begin', fid: fid, mid: mid, from: S.myId, ts: ts,
       kind: kind, name: name, mime: mime, size: size, total: total,
       ttl: kind === 'flash' ? FLASH_TTL : 0, dur: dur,
       alb: alb, idx: idx, cnt: acnt
     });
 
-    var targets = [];
-    S.conns.forEach(function (c) { if (c.open) targets.push(c); });
+    var targets = outLinks();
 
     return blob.arrayBuffer().then(function (buf) {
       var chain = Promise.resolve();
@@ -1664,7 +2045,7 @@ function runJob(job) {
               p = p.then(function () {
                 if (!c.open) return;
                 return waitLow(c.dataChannel).then(function () {
-                  try { c.send({ t: 'file-chunk', fid: fid, seq: seq, data: chunk }); } catch (e) {}
+                  tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk });
                 });
               });
             });
@@ -1681,7 +2062,7 @@ function runJob(job) {
     }).then(function () {
       S.abortFids.delete(fid);
       if (aborted) return;                 // 已被撤回，不再收尾
-      fanout({ t: 'file-end', fid: fid });
+      routeSend({ t: 'file-end', fid: fid });
       // 发送端把内容挂到自己气泡上（闪照不挂，本地即丢弃）
       if (kind === 'flash') {
         var body = el.querySelector('.body');
@@ -1806,16 +2187,22 @@ function beginIncoming(d) {
   } else {
     el = placeholderBubble({ from: d.from, ts: d.ts, mid: d.mid, fid: d.fid, kind: d.kind });
   }
-  S.incoming.set(d.fid, { meta: d, buf: buf, got: 0, el: el, albEl: ael });
+  var total = Math.max(1, d.total || 1);
+  S.incoming.set(d.fid, { meta: d, buf: buf, got: 0, el: el, albEl: ael, seen: new Uint8Array(total) });
 }
 
 function pushChunk(d) {
   var it = S.incoming.get(d.fid);
   if (!it) return;
+  var seq = d.seq | 0;
+  if (seq < 0 || seq >= it.seen.length) return;
+  if (it.seen[seq]) return;                  /* 同一块重复到达：直接丢弃，幂等 */
   var u;
   try { u = new Uint8Array(d.data); } catch (e) { return; }
-  if (it.got + u.length > it.buf.length) return;
-  it.buf.set(u, it.got);
+  var off = seq * CHUNK;
+  if (off + u.length > it.buf.length) return;
+  it.seen[seq] = 1;
+  it.buf.set(u, off);
   it.got += u.length;
   if (it.meta.total > 1) {
     if (it.meta.alb) setSlotProgress(it.el, it.got / it.meta.size);
@@ -2141,7 +2528,7 @@ function burnLocal(fid, notify) {
     S.msgs.delete(mid);
     el.remove();
   }
-  if (notify) fanout({ t: 'flash-burned', fid: fid });
+  if (notify) routeSend({ t: 'flash-burned', fid: fid });
 }
 
 /* ================= 消息撤回 ================= */
@@ -2159,7 +2546,7 @@ function recallMsg(mid) {
   var allOpen = true;
   S.conns.forEach(function (c) { if (!c.open) allOpen = false; });
 
-  fanout(payload);
+  routeSend(payload);
   if (!allOpen) S.pendingRecall.set(mid, payload);  // 有连接不在线，等它连上补发
 
   removeMsg(mid, false);
@@ -2171,6 +2558,7 @@ function flushPending(conn) {
   var now = Date.now();
   S.pendingRecall.forEach(function (p, mid) {
     if (now - p.ts > RECALL_KEEP) { S.pendingRecall.delete(mid); return; }
+    p.sq = ++S.sq;
     try { conn.send(p); } catch (e) {}
   });
 }
@@ -2401,6 +2789,8 @@ function openSettings() {
   $('#cfgSecure').checked = !!c.secure;
   $('#cfgIce').value = c.ice.join('\n');
   $('#cfgMax').value = c.max;
+  $('#cfgRelay').checked = c.relay !== false;
+  updateRelayInfo();
   $('#modalSet').classList.add('on');
 }
 $('#btnSet1').onclick = openSettings;
@@ -2416,6 +2806,7 @@ $('#cfgSave').onclick = function () {
     key: $('#cfgKey').value.trim() || 'peerjs',
     secure: $('#cfgSecure').checked,
     max: Math.min(20, Math.max(2, Number($('#cfgMax').value) || DEF_CFG.max)),
+    relay: $('#cfgRelay').checked,
     ice: ice.length ? ice : DEF_CFG.ice.slice()
   });
   $('#modalSet').classList.remove('on');
@@ -2467,7 +2858,7 @@ $('#btnLeave').onclick = function () {
 };
 function leave() {
   S.closed = true;
-  try { fanout({ t: 'sys', text: '房主已离开，房间关闭' }); } catch (e) {}
+  try { routeSend({ t: 'sys', text: '房主已离开，房间关闭' }); } catch (e) {}
   S.msgs.forEach(function (m) { if (m.url) URL.revokeObjectURL(m.url); });
   S.msgs.clear();
   S.flash.forEach(function (r) { clearTimeout(r.timer); r.blob = null; });

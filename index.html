@@ -40,7 +40,8 @@
 @supports (height:100dvh){:root{--vh:100dvh}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{
-  margin:0;padding:0;height:100%;overflow:hidden;overscroll-behavior:none;
+  margin:0;padding:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;
+  position:fixed;inset:0;              /* 页面不可滚动：键盘弹出时浏览器无处可滚，输入框不会被顶飞 */
   -webkit-text-size-adjust:100%;text-size-adjust:100%;
   touch-action:manipulation;              /* 干掉双击缩放与 300ms 点击延迟 */
   -webkit-user-select:none;user-select:none;
@@ -89,7 +90,7 @@ h1{font-size:23px;margin:0 0 7px;letter-spacing:.4px;font-weight:700}
 .tip{min-height:18px;color:var(--danger);font-size:12.5px;margin:12px 0 0;line-height:1.5}
 
 /* ============ 主界面 ============ */
-#app{position:fixed;left:0;right:0;top:var(--vvt);height:var(--vh);z-index:1;display:none;flex-direction:column}
+#app{position:fixed;left:0;right:0;top:0;height:var(--vh);z-index:1;display:none;flex-direction:column}
 #app.on{display:flex}
 header{
   flex:0 0 auto;display:flex;align-items:center;gap:8px;
@@ -252,12 +253,10 @@ header{
 #toast.on{opacity:1;transform:translate(-50%,0) scale(1)}
 
 /* ============ 移动端细化 ============ */
-/* 媒体元素禁止长按菜单 / 拖拽 */
-.msg img,.pic,.vid,#flashCanvas,#preview img{
-  -webkit-touch-callout:none;-webkit-user-drag:none;user-drag:none;
-}
-/* 气泡文字不参与选中，改由长按菜单「复制」 */
-.msg .body,.msg .meta,.sys,.flashbtn,.voice{user-select:none;-webkit-user-select:none}
+/* 系统长按菜单、文本选中、图片拖拽一律关掉，长按交互全部自定义 */
+html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+input,textarea{-webkit-user-select:text;user-select:text}
+img{-webkit-user-drag:none;user-drag:none}
 .pic,.vid{max-height:min(44vh,340px)}
 
 /* 小屏（iPhone SE / 窄安卓） */
@@ -284,6 +283,32 @@ html.ios #composer{padding-bottom:calc(6px + var(--sab))}
 html.ios #list{padding-bottom:18px}
 /* Android */
 html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
+
+/* ============ 长按气泡菜单（对齐 IM 习惯，替代底部抽屉） ============ */
+#menuMask{position:fixed;inset:0;z-index:70;display:none}
+#menuMask.on{display:block}
+#menu{
+  position:fixed;z-index:71;display:none;padding:5px;min-width:126px;
+  background:#242b35;border:1px solid rgba(255,255,255,.1);border-radius:14px;
+  box-shadow:0 18px 44px rgba(0,0,0,.58),0 2px 8px rgba(0,0,0,.4);
+  transform-origin:var(--ox,50%) var(--oy,100%);
+}
+#menu.on{display:block;animation:menuIn .13s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes menuIn{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:scale(1)}}
+#menu button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 13px;border-radius:10px;font-size:14.5px;color:var(--txt);white-space:nowrap}
+#menu button:active{background:rgba(255,255,255,.08)}
+#menu button.danger{color:var(--danger)}
+#menu button[disabled]{opacity:.4;pointer-events:none}
+#menu .ic{width:17px;height:17px;opacity:.9}
+#menu .arrow{position:absolute;width:11px;height:11px;background:#242b35;transform:rotate(45deg);left:var(--ax,50%);margin-left:-6px}
+#menu:not(.below) .arrow{bottom:-6px;border-right:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
+#menu.below .arrow{top:-6px;border-left:1px solid rgba(255,255,255,.1);border-top:1px solid rgba(255,255,255,.1)}
+
+/* 长按时气泡轻微回弹 + 消息入场动效 */
+.msg .body{transition:transform .12s ease}
+.msg.press .body{transform:scale(.965)}
+@keyframes msgIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+.msg.new{animation:msgIn .18s ease-out}
 </style>
 </head>
 <body>
@@ -367,13 +392,12 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
   </div>
 </div>
 
-<!-- ================= 消息操作表（长按/右键） ================= -->
-<div class="modal" id="sheetMsg">
-  <div class="sheet actions">
-    <button id="copyItem"><svg class="ic"><use href="#i-copy"/></svg>复制文字</button>
-    <button id="recallItem"><svg class="ic"><use href="#i-undo"/></svg>撤回</button>
-    <button id="msgCancel" class="dim"><svg class="ic"><use href="#i-x"/></svg>取消</button>
-  </div>
+<!-- ================= 消息长按气泡菜单 ================= -->
+<div id="menuMask"></div>
+<div id="menu" role="menu">
+  <button data-m="copy"><svg class="ic"><use href="#i-copy"/></svg><span>复制</span></button>
+  <button data-m="recall" class="danger"><svg class="ic"><use href="#i-undo"/></svg><span>撤回</span></button>
+  <i class="arrow"></i>
 </div>
 
 <!-- ================= 设置 ================= -->
@@ -522,30 +546,50 @@ function buzz(p) {
 /* iOS 17+：把音频会话切到媒体通道，静音键拨下也能出声 */
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
 
-/* ================= 视口高度（键盘 / 地址栏 / iOS 视口偏移） ================= */
-function syncVH() {
+/* ================= 视口（键盘 / 地址栏） ================= */
+/* 思路：页面本身做成不可滚动的画布（html,body 固定），键盘只改 --vh。
+   不去碰 offsetTop、也不做位移补偿 —— iOS 的"自动滚动让输入框可见"因为没有可滚区域
+   直接失效，输入框就稳定贴在键盘上沿，不会跳到屏幕外。 */
+var lastH = 0, vvRaf = 0;
+
+function applyViewport() {
   var vv = window.visualViewport;
-  var h = (vv && vv.height) || window.innerHeight;
-  var top = (vv && vv.offsetTop) || 0;
-  rootEl.style.setProperty('--vh', Math.round(h) + 'px');
-  rootEl.style.setProperty('--vvt', Math.round(top) + 'px');
-  if (S.joined && document.activeElement && document.activeElement.id === 'input') scrollBottom(true);
+  var h = Math.round((vv && vv.height) || window.innerHeight || 0);
+  var maxH = window.innerHeight || h;
+  if (h > maxH) h = maxH;        // 地址栏收起时也不超过布局视口
+  if (h < 240) return;           // 键盘动画的中间态，丢掉，避免高度瞬间塌陷
+  if (h === lastH) return;
+  lastH = h;
+  rootEl.style.setProperty('--vh', h + 'px');
+}
+function syncVH() {
+  if (vvRaf) return;
+  vvRaf = requestAnimationFrame(function () { vvRaf = 0; applyViewport(); });
+}
+/* 把可能被浏览器顶出去的那点滚动量归零 */
+function resetScroll() {
+  if (window.pageYOffset) window.scrollTo(0, 0);
+  var de = document.documentElement, b = document.body;
+  if (de && de.scrollTop) de.scrollTop = 0;
+  if (b && b.scrollTop) b.scrollTop = 0;
 }
 window.addEventListener('resize', syncVH);
-window.addEventListener('pageshow', syncVH);
-window.addEventListener('orientationchange', function () { setTimeout(syncVH, 260); });
+window.addEventListener('pageshow', function () { resetScroll(); syncVH(); });
+window.addEventListener('orientationchange', function () { setTimeout(function () { resetScroll(); syncVH(); }, 260); });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', syncVH);
-  window.visualViewport.addEventListener('scroll', syncVH);
+  window.visualViewport.addEventListener('scroll', function () { syncVH(); resetScroll(); });
 }
 /* 键盘动画结束后再校正一次：iOS 约 300ms，安卓 200ms 左右 */
 var kbTimer = null;
 function afterKeyboard() {
+  resetScroll();
   clearTimeout(kbTimer);
   kbTimer = setTimeout(function () {
+    resetScroll();
     syncVH();
     if (S.joined) scrollBottom(true);
-  }, IS_IOS ? 340 : 220);
+  }, IS_IOS ? 320 : 200);
 }
 document.addEventListener('focusin', function (e) {
   if (e.target && e.target.id === 'input') afterKeyboard();
@@ -846,7 +890,7 @@ function bubble(from, ts, mid) {
   lastOwner = from; lastTs = ts;
 
   var el = document.createElement('div');
-  el.className = 'msg ' + (mine ? 'me' : 'other') + (grouped ? ' grp' : '');
+  el.className = 'msg ' + (mine ? 'me' : 'other') + (grouped ? ' grp' : '') + ' new';
   el.dataset.mid = mid;
 
   var who = mine ? '我' : (S.members.get(from) || '对方');
@@ -1511,27 +1555,67 @@ function removeMsg(mid, silent) {
   S.msgs.delete(mid);
 }
 
-/* ---------- 长按 / 右键菜单 ---------- */
+/* ---------- 长按 / 右键：气泡菜单 ---------- */
 var pressTimer = null, pressX = 0, pressY = 0, suppressTap = false;
+var menuEl = $('#menu'), menuMask = $('#menuMask');
 
-function openMsgMenu(mid) {
+function openMsgMenu(mid, rect) {
   var rec = S.msgs.get(mid);
-  if (!rec) return;
-  suppressTap = true;
-  setTimeout(function () { suppressTap = false; }, 500);
-  buzz(8);
+  if (!rec || !rec.el) return;
+
   var mine = rec.owner === S.myId;
   var expired = Date.now() - rec.ts > RECALL_WINDOW;
-  var item = $('#recallItem');
-  item.style.display = mine ? '' : 'none';
-  item.textContent = expired ? '撤回（已超时）' : '撤回';
-  item.classList.toggle('disabled', expired);
-  /* 只有文本消息能复制；同时禁用系统选中后，这里是唯一的复制入口 */
-  var bodyEl = rec.el && rec.el.querySelector('.body');
-  rec._txt = rec.kind === 'text' && bodyEl ? bodyEl.textContent : '';
-  $('#copyItem').style.display = rec._txt ? '' : 'none';
-  S.menuMid = mid;
-  $('#sheetMsg').classList.add('on');
+  var bodyEl = rec.el.querySelector('.body');
+  var txt = rec.kind === 'text' && bodyEl ? bodyEl.textContent : '';
+  rec._txt = txt;
+
+  var copyBtn = menuEl.querySelector('[data-m="copy"]');
+  var recallBtn = menuEl.querySelector('[data-m="recall"]');
+  copyBtn.style.display = txt ? '' : 'none';
+  recallBtn.style.display = mine ? '' : 'none';
+  recallBtn.disabled = expired;
+  recallBtn.querySelector('span').textContent = expired ? '撤回（已超时）' : '撤回';
+  if (!txt && !mine) return;
+
+  var r = rect || bodyEl.getBoundingClientRect();
+
+  suppressTap = true;
+  setTimeout(function () { suppressTap = false; }, 500);
+  buzz(9);
+
+  menuEl.dataset.mid = mid;
+  menuEl.classList.remove('on', 'below');
+  menuEl.style.visibility = 'hidden';
+  menuEl.classList.add('on');
+
+  var mw = menuEl.offsetWidth || 130;
+  var mh = menuEl.offsetHeight || 92;
+  var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+  var gap = 12;
+
+  var above = r.top - mh - gap > 8;
+  var top = above ? r.top - mh - gap : r.bottom + gap;
+  if (top + mh > vh - 8) top = Math.max(8, vh - mh - 8);
+
+  var left = mine ? r.right - mw : r.left;
+  left = Math.max(10, Math.min(left, window.innerWidth - mw - 10));
+
+  if (!above) menuEl.classList.add('below');
+  menuEl.style.top = Math.round(top) + 'px';
+  menuEl.style.left = Math.round(left) + 'px';
+  /* 箭头对准被按的那一侧气泡 */
+  var ax = (mine ? r.right - 22 : r.left + 22) - left;
+  menuEl.style.setProperty('--ax', Math.round(Math.max(14, Math.min(mw - 14, ax))) + 'px');
+  menuEl.style.setProperty('--ox', above ? '50% 100%' : '50% 0%');
+  menuEl.style.visibility = '';
+  menuMask.classList.add('on');
+}
+
+function closeMsgMenu() {
+  if (!menuEl.classList.contains('on')) return;
+  menuEl.classList.remove('on');
+  menuMask.classList.remove('on');
+  menuEl.dataset.mid = '';
 }
 
 function copyText(t) {
@@ -1565,8 +1649,20 @@ list.addEventListener('touchstart', function (e) {
   if (!el || !el.dataset.mid) return;
   pressX = e.touches[0].clientX; pressY = e.touches[0].clientY;
   clearTimeout(pressTimer);
-  pressTimer = setTimeout(function () { openMsgMenu(el.dataset.mid); }, 480);
+  pressTimer = setTimeout(function () {
+    var bodyEl = el.querySelector('.body');
+    /* 轻微回弹，给"按住了"的反馈 */
+    el.classList.add('press');
+    setTimeout(function () { el.classList.remove('press'); }, 150);
+    openMsgMenu(el.dataset.mid, bodyEl ? bodyEl.getBoundingClientRect() : null);
+  }, 430);
 }, { passive: true });
+
+/* 点消息区收起键盘（IM 常规习惯） */
+list.addEventListener('click', function () {
+  var ae = document.activeElement;
+  if (ae && ae.id === 'input') ae.blur();
+});
 
 list.addEventListener('touchmove', function (e) {
   if (!pressTimer) return;
@@ -1576,30 +1672,33 @@ list.addEventListener('touchmove', function (e) {
 
 list.addEventListener('touchend', function () { clearTimeout(pressTimer); pressTimer = null; });
 list.addEventListener('touchcancel', function () { clearTimeout(pressTimer); pressTimer = null; });
+list.addEventListener('scroll', function () { closeMsgMenu(); }, { passive: true });
 
 list.addEventListener('contextmenu', function (e) {
   var el = e.target.closest('.msg');
   if (!el || !el.dataset.mid) return;
   e.preventDefault();
-  openMsgMenu(el.dataset.mid);
+  var bodyEl = el.querySelector('.body');
+  openMsgMenu(el.dataset.mid, bodyEl ? bodyEl.getBoundingClientRect() : null);
 });
 
-$('#sheetMsg').onclick = function (e) {
-  if (e.target === this) this.classList.remove('on');
-};
-$('#msgCancel').onclick = function () { $('#sheetMsg').classList.remove('on'); };
-$('#copyItem').onclick = function () {
-  $('#sheetMsg').classList.remove('on');
-  var rec = S.msgs.get(S.menuMid); S.menuMid = null;
-  if (rec && rec._txt) copyText(rec._txt);
-};
-$('#recallItem').onclick = function () {
-  $('#sheetMsg').classList.remove('on');
-  var mid = S.menuMid; S.menuMid = null;
-  if (!mid) return;
-  if (this.classList.contains('disabled')) return toast('超过 2 分钟，不能撤回');
-  recallMsg(mid);
-};
+menuMask.addEventListener('click', closeMsgMenu);
+menuEl.addEventListener('click', function (e) {
+  var b = e.target.closest('[data-m]');
+  if (!b) return;
+  var mid = menuEl.dataset.mid;
+  var act = b.dataset.m;
+  closeMsgMenu();
+  if (act === 'copy') {
+    var rec = S.msgs.get(mid);
+    if (rec && rec._txt) copyText(rec._txt);
+  } else if (act === 'recall') {
+    if (b.disabled) return toast('超过 2 分钟，不能撤回');
+    recallMsg(mid);
+  }
+});
+window.addEventListener('resize', closeMsgMenu);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', closeMsgMenu);
 
 $('#flashClose').onclick = function () { closeFlash(false); };
 
@@ -1677,8 +1776,13 @@ function leave() {
 }
 
 /* ================= 杂项 ================= */
-document.addEventListener('contextmenu', function (e) {
-  if (e.target.closest('.msg')) e.preventDefault();
+/* 系统右键菜单 / 长按菜单 / 文本选中 / 图片拖拽全部拦掉，交互一律自定义 */
+document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);
+document.addEventListener('dragstart', function (e) { e.preventDefault(); });
+document.addEventListener('selectstart', function (e) {
+  var t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+  e.preventDefault();
 });
 document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
 window.addEventListener('beforeunload', function () {

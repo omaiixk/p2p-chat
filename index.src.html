@@ -368,6 +368,17 @@ header{
 #preview.on{display:flex}
 #preview img{max-width:100%;max-height:100%;object-fit:contain}
 #preview .cl{position:absolute;top:calc(14px + var(--sat));right:calc(16px + var(--sar));width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center}
+#pvTip{position:absolute;left:50%;bottom:calc(34px + var(--sab));transform:translateX(-50%);
+  font-size:12px;line-height:1;color:#dfe6ef;background:rgba(255,255,255,.12);backdrop-filter:blur(8px);
+  padding:8px 14px;border-radius:999px;opacity:0;transition:opacity .18s;pointer-events:none;white-space:nowrap}
+#pvTip.on{opacity:1}
+#pvTip.bad{color:#ffc9c9;background:rgba(255,90,90,.16)}
+/* 缩略图右下角的「高清可点」角标 */
+.pic-wrap{position:relative;display:inline-block;line-height:0}
+.pic-wrap .hdflag,.album .cell .hdflag{position:absolute;right:6px;bottom:6px;font-size:10px;line-height:1;
+  color:#fff;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.28);
+  padding:3px 6px;border-radius:6px;letter-spacing:.5px;pointer-events:none}
+.album .cell{position:relative}
 
 #toast{
   position:fixed;left:50%;bottom:92px;transform:translate(-50%,12px) scale(.97);
@@ -815,6 +826,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 <div id="preview">
   <button class="cl" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
   <img alt="">
+  <div id="pvTip"></div>
 </div>
 
 <!-- ================= 图片编辑：裁剪 / 马赛克 ================= -->
@@ -856,7 +868,9 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 
 /* ================= 常量 ================= */
 var APP = 'p2pcn';                 // 房间号命名空间
-var CHUNK = 12 * 1024;             // 单块 12KB，避开 PeerJS 内部 16300 分片
+var CHUNK = 12 * 1024;
+var THUMB_SIDE = 520, THUMB_Q = 0.62;   /* 先发的那张：单张 20–60KB，秒到 */
+var HD_CACHE_MAX = 24;                  /* 本机替别人缓存的原图张数 */             // 单块 12KB，避开 PeerJS 内部 16300 分片
 var FILE_MAX = 20 * 1024 * 1024;   // 单文件上限 20MB
 var HIGH = 1 << 20;                // 背压高水位 1MB
 var LOW = 256 << 10;               // 背压低水位 256KB
@@ -946,6 +960,10 @@ var S = {
   flash: new Map(),      // fid -> { blob, ttl, el, mid, timer }
   queue: [], sending: false,
   joined: false, closed: false, notice: '', noticeImg: '', intro: '', seqNo: 0,
+  noticeHd: '', noticeHdId: '',        /* 公告原图：只留在房主手里，谁点开给谁 */
+  fulls: new Map(),                    /* fid -> { blob, mime }：我自己发的原图，等着按需给人 */
+  hdCache: new Map(),                  /* fid -> blob：我收过的原图，顺带能替别人应答 */
+  hdWant: new Map(),                   /* fid -> { ts }：我请求过、还没到的原图 */
   pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
   abortFids: new Set(),      // 已撤回、需要中止传输的 fid
   seen: new Map(),           // peerId -> 最后一次收到数据的时间（心跳判活）
@@ -1351,6 +1369,11 @@ function startHost(attempt) {
     S.gen = 1; S.hostLostAt = 0;
     var nt = noticeLoad();
     S.notice = nt.text; S.noticeImg = nt.img;
+    S.noticeHd = nt.hd || ''; S.noticeHdId = nt.id || '';
+    if (S.noticeHd && S.noticeHdId) {
+      var hb = dataUrlToBlob(S.noticeHd);
+      if (hb) S.fulls.set(S.noticeHdId, { blob: hb, mime: hb.type || 'image/jpeg' });
+    }
     S.members.set(pid, S.myName);
     enterApp();
     renderIntro();
@@ -1468,7 +1491,7 @@ function hstr(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31
 /* 房主把房间快照发给所有人，成员缓存下来，接管时用来恢复公告/上限/开关 */
 function broadcastSnap() {
   if (S.role !== 'host') return;
-  fanout({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg, intro: S.intro,
+  fanout({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg, nid: S.noticeHdId, intro: S.intro,
            max: S.max, relay: S.relayOn, handover: S.handover });
 }
 
@@ -1959,8 +1982,9 @@ function introFromURL() {
 /* 公告按房间号分仓：同一个房间（含刷新/重进）沿用，换个房间号就是空的 */
 function noticeKey() { return APP + '.notice.' + (S.code || ''); }
 var NT_MAX = 300;
-var NT_IMG_MAX = 90000;          /* base64 字符上限，约 66KB 图 */
-var NT_IMG = '';                 /* 编辑中的公告图（dataURL） */
+var NT_IMG = '';                 /* 编辑中的公告缩略图（dataURL） */
+var NT_HD = '';                  /* 编辑中的公告原图（dataURL，只给点开的人） */
+var NT_SIDE = 320, NT_SIDE_HD = 960;   /* 缩略 320 够看清是个什么图；原图 960 够放大 */
 
 function noticeLoad() {
   try {
@@ -1968,16 +1992,17 @@ function noticeLoad() {
     if (!raw) return { text: '', img: '' };
     if (raw.charAt(0) === '{') {
       var o = JSON.parse(raw) || {};
-      return { text: String(o.t || ''), img: String(o.i || '') };
+      return { text: String(o.t || ''), img: String(o.i || ''), hd: String(o.h || ''), id: String(o.id || '') };
     }
-    return { text: raw, img: '' };     /* 兼容旧的纯文本格式 */
-  } catch (e) { return { text: '', img: '' }; }
+    return { text: raw, img: '', hd: '', id: '' };     /* 兼容旧的纯文本格式 */
+  } catch (e) { return { text: '', img: '', hd: '', id: '' }; }
 }
-function noticeStore(text, img) {
+/* 高清原图会写得比较大（~100KB base64），存在同一个 key 里，读的时候一次拿全 */
+function noticeStore(text, img, hd, id) {
   try {
     var k = noticeKey();
-    if (!text && !img) localStorage.removeItem(k);
-    else localStorage.setItem(k, JSON.stringify({ t: text, i: img }));
+    if (!text && !img && !hd) localStorage.removeItem(k);
+    else localStorage.setItem(k, JSON.stringify({ t: text, i: img, h: hd || '', id: id || '' }));
   } catch (e) {}
 }
 
@@ -2029,43 +2054,53 @@ function ntEncode(cv, quality) {
   if (url.indexOf('data:image/webp') !== 0) url = cv.toDataURL('image/jpeg', quality);
   return url;
 }
+/* 同一张画布缩两次：thumb 广播用，hd 只给点开的人 */
+function ntRender(src, side, qs) {
+  var sw = src.width || src.naturalWidth || 1, sh = src.height || src.naturalHeight || 1;
+  var s = Math.min(1, side / Math.max(sw, sh));
+  var w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+  var cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  var ctx = cv.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(src, 0, 0, w, h);
+  for (var i = 0; i < qs.length; i++) {
+    var u = ntEncode(cv, qs[i]);
+    if (u && i === qs.length - 1) return u;
+    if (u) return u;
+  }
+  return ntEncode(cv, 0.6);
+}
+function dataUrlToBlob(u) {
+  var m = /^data:([^;]+);base64,([\s\S]*)$/.exec(u || '');
+  if (!m) return null;
+  try {
+    var bin = atob(m[2]);
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: m[1] });
+  } catch (e) { return null; }
+}
+/* 公告原图到齐：顶部缩略换成原图；如果预览正开着这张，原地换掉 */
+function noticeApplyHd(url) {
+  S.noticeHdUrl = url;
+  var th = $('#pinThumb');
+  if (th && !th.hidden) th.src = url;
+  if (pvKey && pvKey === S.noticeHdId) {
+    var im = $('#preview img');
+    if (im) im.src = url;
+    pvTip('已加载原图');
+  }
+}
 function ntCompress(file) {
   return loadBitmap(file).then(function (src) {
-    var sw = src.width || src.naturalWidth || 1, sh = src.height || src.naturalHeight || 1;
-    var side = 560;
-    var s = Math.min(1, side / Math.max(sw, sh));
-    var w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
-    var cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
-    var ctx = cv.getContext('2d');
-    ctx.imageSmoothingQuality = 'high';
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(src, 0, 0, w, h);
+    var thumb = ntRender(src, NT_SIDE, [0.62, 0.5]);
+    var hd = ntRender(src, NT_SIDE_HD, [0.86, 0.72]);
     if (src.close) { try { src.close(); } catch (e) {} }
-
-    var qs = [0.78, 0.62, 0.48, 0.36];
-    var url = '';
-    for (var i = 0; i < qs.length; i++) {
-      url = ntEncode(cv, qs[i]);
-      if (url.length <= NT_IMG_MAX) return url;
-    }
-    /* 还不够小就缩尺寸再来一轮 */
-    for (var round = 1; round <= 2; round++) {
-      var k = round === 1 ? 0.75 : 0.6;
-      var w2 = Math.max(80, Math.round(w * k)), h2 = Math.max(80, Math.round(h * k));
-      var c2 = document.createElement('canvas');
-      c2.width = w2; c2.height = h2;
-      var x2 = c2.getContext('2d');
-      x2.imageSmoothingQuality = 'high';
-      x2.fillStyle = '#fff'; x2.fillRect(0, 0, w2, h2);
-      x2.drawImage(cv, 0, 0, w2, h2);
-      url = ntEncode(c2, 0.7);
-      if (url.length <= NT_IMG_MAX) return url;
-    }
-    return url;
+    return { thumb: thumb, hd: hd };
   });
 }
-
 function ntImgUI() {
   var prev = $('#ntImgPrev'), del = $('#ntDelImg'), pick = $('#ntPick');
   prev.hidden = !NT_IMG;
@@ -2079,6 +2114,7 @@ function openNoticeEditor() {
   var t = $('#ntText');
   t.value = S.notice || '';
   NT_IMG = S.noticeImg || '';
+  NT_HD = S.noticeHd || '';
   ntCount(); ntImgUI();
   $('#modalNotice').classList.add('on');
   setTimeout(function () { try { t.focus(); } catch (e) {} }, 180);
@@ -2092,7 +2128,7 @@ $('#pinMore').onclick = function (e) { e.stopPropagation(); togglePin(); };
 $('#pinEdit').onclick = function (e) { e.stopPropagation(); openNoticeEditor(); };
 $('#pinThumb').onclick = function (e) {
   e.stopPropagation();
-  if (this.src) openPreview(this.src);
+  if (this.src) openPreview(this.src, { nt: true, fid: S.noticeHdId });
 };
 $('#pin').onclick = function () {
   if (!S.notice.trim() && !S.noticeImg) { openNoticeEditor(); return; }
@@ -2105,14 +2141,14 @@ $('#ntFile').onchange = function (e) {
   this.value = '';
   if (!f) return;
   toast('正在处理图片…');
-  ntCompress(f).then(function (url) {
-    if (!url) return toast('图片处理失败');
-    NT_IMG = url;
+  ntCompress(f).then(function (o) {
+    if (!o || !o.thumb) return toast('图片处理失败');
+    NT_IMG = o.thumb; NT_HD = o.hd;
     ntImgUI();
-    toast('图片已就绪（' + Math.round(url.length / 1024) + 'KB）');
+    toast('缩略图 ' + Math.round(o.thumb.length / 1024) + 'KB · 原图点开才传');
   }).catch(function (err) { toast('图片处理失败'); });
 };
-$('#ntDelImg').onclick = function () { NT_IMG = ''; ntImgUI(); };
+$('#ntDelImg').onclick = function () { NT_IMG = ''; NT_HD = ''; ntImgUI(); };
 
 $('#ntClose').onclick = function () { $('#modalNotice').classList.remove('on'); };
 $('#ntSave').onclick = function () {
@@ -2120,20 +2156,30 @@ $('#ntSave').onclick = function () {
   var v = $('#ntText').value.replace(/^\s+|\s+$/g, '').slice(0, NT_MAX);
   S.notice = v;
   S.noticeImg = NT_IMG;
-  noticeStore(v, NT_IMG);
+  S.noticeHd = NT_HD;
+  /* 一张公告图一个 id：换了图就换 id，老的原图自然作废，不会串到上一张 */
+  if (NT_HD && NT_IMG) {
+    if (!S.noticeHdId || !S.fulls.has(S.noticeHdId)) S.noticeHdId = 'nt-' + S.code + '-' + Date.now();
+    var b = dataUrlToBlob(NT_HD);
+    if (b) S.fulls.set(S.noticeHdId, { blob: b, mime: b.type || 'image/jpeg' });
+  } else {
+    S.noticeHdId = '';
+  }
+  noticeStore(v, NT_IMG, NT_HD, S.noticeHdId);
   $('#modalNotice').classList.remove('on');
   renderNotice();
-  fanout({ t: 'notice', text: v, img: NT_IMG });
+  fanout({ t: 'notice', text: v, img: NT_IMG, nid: S.noticeHdId });
   broadcastSnap();
-  toast(!v && !NT_IMG ? '公告已清空' : '公告已推送给在线的人');
+  toast(!v && !NT_IMG ? '公告已清空' : '公告已推送（原图点开才发）');
 };
 $('#ntClear').onclick = function () {
   if (S.role !== 'host') return;
-  S.notice = ''; S.noticeImg = ''; NT_IMG = '';
-  noticeStore('', '');
+  if (S.noticeHdId) S.fulls.delete(S.noticeHdId);
+  S.notice = ''; S.noticeImg = ''; S.noticeHd = ''; S.noticeHdId = ''; NT_IMG = ''; NT_HD = '';
+  noticeStore('', '', '', '');
   $('#modalNotice').classList.remove('on');
   renderNotice();
-  fanout({ t: 'notice', text: '', img: '' });
+  fanout({ t: 'notice', text: '', img: '', nid: '' });
   broadcastSnap();
   toast('公告已清空');
 };
@@ -2171,7 +2217,7 @@ function onData(d, from) {
       var nc = S.conns.get(from);
       if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
       if (nc && nc.open) nc.send({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
-        intro: S.intro, max: S.max, relay: S.relayOn, handover: S.handover });
+        nid: S.noticeHdId, intro: S.intro, max: S.max, relay: S.relayOn, handover: S.handover });
       broadcastRoster();
       /* 接管后的 12 秒内不重排：回来的人本来就是树上的老人，各自只重建一条上行，
          这时候重排会让所有人再断一次（这才是"卡"的来源）。人齐了再统一归位。 */
@@ -2186,6 +2232,8 @@ function onData(d, from) {
       S.notice = String(d.text || '').slice(0, NT_MAX);
       S.noticeImg = String(d.img || '').slice(0, 400000);
       if (S.noticeImg.indexOf('data:image/') !== 0) S.noticeImg = '';
+      S.noticeHdId = String(d.nid || '');
+      S.hdWant.delete(S.noticeHdId);
       renderNotice(true);
       scrollBottom(false);
       break;
@@ -2202,8 +2250,9 @@ function onData(d, from) {
 
     case 'snap':
       if (!hostCtl(from)) return;
-      S.snap = { gen: d.gen, notice: d.notice, noticeImg: d.noticeImg,
+      S.snap = { gen: d.gen, notice: d.notice, noticeImg: d.noticeImg, nid: d.nid,
                  intro: d.intro, max: d.max, relay: d.relay, handover: d.handover };
+      if (typeof d.nid === 'string') S.noticeHdId = d.nid;
       if (typeof d.intro === 'string') { S.intro = d.intro.slice(0, INTRO_MAX); renderIntro(); }
       if (typeof d.handover === 'boolean') S.handover = d.handover;
       if (d.max) S.max = d.max;
@@ -2274,7 +2323,8 @@ function onData(d, from) {
    顺序由「唯一路径 + DataChannel 有序」保证。 */
 var DATA_T = {
   msg: 1, 'file-begin': 1, 'file-chunk': 1, 'file-end': 1,
-  'file-abort': 1, 'file-cancel': 1, flash: 1, 'flash-burned': 1, recall: 1, sys: 1
+  'file-abort': 1, 'file-cancel': 1, flash: 1, 'flash-burned': 1, recall: 1, sys: 1,
+  'hd-need': 1
 };
 
 /* 把 onData 的 from 参数还原成连接对象 */
@@ -2416,6 +2466,7 @@ function deliver(d) {
     case 'file-begin': beginIncoming(d); break;
     case 'file-chunk': pushChunk(d); break;
     case 'file-end': endIncoming(d.fid); break;
+    case 'hd-need': onHdNeed(d); break;
     case 'file-abort': abortIncoming(d.fid, d.reason); break;
     case 'file-cancel': abortIncoming(d.fid, 'cancel'); break;
     /* 旧版对端可能还在广播「这张烧了」：忽略即可，每人一份各看各的 */
@@ -2835,16 +2886,31 @@ function runJob(job) {
   var name = job.file.name || kind, dur = job.extra.dur || 0;
   var aborted = false;
 
-  var prep = (kind === 'image' || kind === 'flash')
-    ? compressImage(job.file, kind === 'flash' ? 1440 : (alb ? 1280 : 1600), alb ? 0.78 : 0.82)
-    : Promise.resolve(blob);
+  /* 图片走两级：先把缩略图发出去（几十 KB，几乎立刻到），原图只留在发送者手里，
+     谁点开谁再来要。群聊里最贵的从来不是"看得清"，是"每条消息都把原图推给所有人"。 */
+  var prep;
+  if (kind === 'image') {
+    prep = compressImage(job.file, alb ? 1280 : 1600, alb ? 0.78 : 0.82).then(function (full) {
+      return compressImage(job.file, THUMB_SIDE, THUMB_Q).then(function (thumb) {
+        S.fulls.set(fid, { blob: full, mime: full.type || 'image/jpeg' });
+        trimHdCache(S.fulls, 40);
+        return { send: thumb || full, full: full };
+      });
+    });
+  } else if (kind === 'flash') {
+    prep = compressImage(job.file, 1440, 0.82).then(function (b) { return { send: b, full: b }; });
+  } else {
+    prep = Promise.resolve({ send: blob, full: null });
+  }
 
-  return prep.then(function (b) {
-    blob = b || blob;
+  return prep.then(function (pick) {
+    var fullBlob = pick.full;
+    blob = pick.send || blob;
     mime = blob.type || mime;
     if ((kind === 'image' || kind === 'flash') && blob.size > 5 * 1024 * 1024)
       throw new Error('图片压缩后仍超过 5MB');
     if (blob.size > FILE_MAX) throw new Error('超过 20MB');
+    var hasHd = kind === 'image' && !!fullBlob ? 1 : 0;
 
     var size = blob.size;
     var total = Math.max(1, Math.ceil(size / CHUNK));
@@ -2862,7 +2928,7 @@ function runJob(job) {
       t: 'file-begin', fid: fid, mid: mid, from: S.myId, ts: ts,
       kind: kind, name: name, mime: mime, size: size, total: total,
       ttl: kind === 'flash' ? FLASH_TTL : 0, dur: dur,
-      alb: alb, idx: idx, cnt: acnt
+      alb: alb, idx: idx, cnt: acnt, hasHd: hasHd
     });
 
     var targets = outLinks();
@@ -2913,15 +2979,17 @@ function runJob(job) {
         return;
       }
       if (alb) {
-        var au = URL.createObjectURL(blob);
+        var au = URL.createObjectURL(fullBlob || blob);
         var ar = S.msgs.get(mid);
         if (ar) { ar.urls = ar.urls || []; ar.urls.push(au); }
-        fillSlot(slot, au);
-        blob = null;
+        fillSlot(slot, au, fid);
+        blob = null; fullBlob = null;
         return;
       }
-      attachMedia(el, kind, blob, mime, dur);
-      blob = null;
+      attachMedia(el, kind, fullBlob || blob, mime, dur);
+      var selfRec = S.msgs.get(mid);
+      if (selfRec && hasHd) { selfRec.hasHd = 1; selfRec.fullUrl = selfRec.url; }   /* 自己发的：本地就是原图 */
+      blob = null; fullBlob = null;
     });
   });
 }
@@ -2992,14 +3060,21 @@ function albumEnsure(o) {
   return el;
 }
 function albumSlot(el, i) { return el ? el.querySelector('.cell[data-i="' + i + '"]') : null; }
-function fillSlot(cell, url) {
+function fillSlot(cell, url, fid, hasHd) {
   if (!cell) return;
   cell.classList.remove('loading', 'err');
+  if (fid) { cell.dataset.fid = fid; cell.dataset.thumb = url; }
+  if (hasHd) cell.dataset.hd = '1';
   var p = cell.querySelector('.pct'); if (p) p.remove();
   var img = document.createElement('img');
   img.loading = 'lazy'; img.src = url;
-  img.onclick = function (e) { e.stopPropagation(); openPreview(url); };
+  img.onclick = function (e) {
+    e.stopPropagation();
+    var box = cell.closest('.msg');
+    openPreview(url, { fid: cell.dataset.fid, mid: box ? box.dataset.mid : '', hd: cell.dataset.hd === '1' });
+  };
   cell.appendChild(img);
+  if (hasHd && !cell.querySelector('.hdflag')) cell.insertAdjacentHTML('beforeend', '<span class="hdflag">HD</span>');
 }
 function failSlot(cell, msg) {
   if (!cell) return;
@@ -3013,6 +3088,15 @@ function failSlot(cell, msg) {
 function beginIncoming(d) {
   if (d.size > FILE_MAX) {
     abortLocal(d.fid);
+    return;
+  }
+  /* 原图按需传：只有被点名的那一端才收下来，中间节点转发完就丢 */
+  if (d.hd) {
+    if (d.to && d.to !== S.myId) return;
+    if (S.incoming.has(d.fid)) return;
+    var hbuf;
+    try { hbuf = new Uint8Array(d.size); } catch (e) { return; }
+    S.incoming.set(d.fid, { meta: d, buf: hbuf, got: 0, el: null, seen: new Uint8Array(Math.max(1, d.total || 1)) });
     return;
   }
   if ($('.msg[data-fid="' + d.fid + '"]')) return;
@@ -3046,7 +3130,7 @@ function pushChunk(d) {
   it.seen[seq] = 1;
   it.buf.set(u, off);
   it.got += u.length;
-  if (it.meta.total > 1) {
+  if (it.meta.total > 1 && it.el) {
     if (it.meta.alb) setSlotProgress(it.el, it.got / it.meta.size);
     else setProgress(it.el, it.got / it.meta.size);
   }
@@ -3057,6 +3141,16 @@ function endIncoming(fid) {
   if (!it) return;
   S.incoming.delete(fid);
   var meta = it.meta, el = it.el;
+
+  if (meta.hd) {
+    if (it.got !== meta.size) { it.buf = null; toast('原图接收不完整'); return; }
+    var hb;
+    try { hb = new Blob([it.buf], { type: meta.mime || 'image/jpeg' }); } catch (e) { it.buf = null; return; }
+    it.buf = null;
+    applyHd(meta, hb);
+    return;
+  }
+
   if (!el) { if (it.buf) it.buf = null; return; }
 
   if (it.got !== meta.size) {
@@ -3071,7 +3165,7 @@ function endIncoming(fid) {
     var au = URL.createObjectURL(blob);
     var arec = S.msgs.get(meta.mid);
     if (arec) { arec.urls = arec.urls || []; arec.urls.push(au); }
-    fillSlot(el, au);
+    fillSlot(el, au, fid, meta.hasHd);
     scrollBottom(false);
     return;
   }
@@ -3091,7 +3185,7 @@ function endIncoming(fid) {
     body.querySelector('button').onclick = function () { openFlash(fid); };
     return;
   }
-  attachMedia(el, meta.kind, blob, meta.mime, meta.dur || 0);
+  attachMedia(el, meta.kind, blob, meta.mime, meta.dur || 0, meta);
 }
 
 function abortIncoming(fid, reason) {
@@ -3112,12 +3206,14 @@ function abortLocal(fid) {
   if (el) setFail(el, '文件过大');
 }
 
-function attachMedia(el, kind, blob, mime, dur) {
+function attachMedia(el, kind, blob, mime, dur, meta) {
   var url = URL.createObjectURL(blob);
   var mid = el.dataset.mid;
   var rec = S.msgs.get(mid) || { el: el };
   rec.el = el;
   rec.url = url;
+  if (meta && meta.hasHd) rec.hasHd = 1;
+  if (meta && meta.fid) rec.fid = rec.fid || meta.fid;
   S.msgs.set(mid, rec);
   var body = el.querySelector('.body');
   body.innerHTML = '';
@@ -3126,8 +3222,12 @@ function attachMedia(el, kind, blob, mime, dur) {
     body.classList.add('pad0');
     var img = document.createElement('img');
     img.className = 'pic'; img.loading = 'lazy'; img.src = url;
-    img.onclick = function () { openPreview(url); };
-    body.appendChild(img);
+    img.onclick = function () { openPreview(rec.fullUrl || url, { fid: el.dataset.fid, mid: mid }); };
+    var wrap = document.createElement('div');
+    wrap.className = 'pic-wrap';
+    wrap.appendChild(img);
+    if (meta && meta.hasHd) wrap.insertAdjacentHTML('beforeend', '<span class="hdflag">HD</span>');
+    body.appendChild(wrap);
   } else if (kind === 'video') {
     body.classList.add('pad0');
     var v = document.createElement('video');
@@ -3402,6 +3502,7 @@ function removeMsg(mid, silent) {
   var rec = S.msgs.get(mid);
   if (!rec) return;
 
+  if (rec.fid) S.fulls.delete(rec.fid);
   if (rec.fid) {
     var it = S.incoming.get(rec.fid);
     if (it) { it.buf = null; S.incoming.delete(rec.fid); }
@@ -3627,16 +3728,160 @@ window.addEventListener('focus', function () {
 });
 
 /* ================= 图片预览 ================= */
-function openPreview(url) {
-  var p = $('#preview');
-  p.querySelector('img').src = url;
+/* 预览器：先显示手里这张（缩略），原图到位了原地换掉，不重开、不闪 */
+var pvKey = '', pvTipTimer = null;
+function pvTip(text, bad) {
+  var t = $('#pvTip');
+  if (!t) return;
+  t.textContent = text || '';
+  t.className = (text ? 'on' : '') + (bad ? ' bad' : '');
+  clearTimeout(pvTipTimer);
+  if (text && !bad) pvTipTimer = setTimeout(function () { t.className = ''; }, 2400);
+}
+function openPreview(url, opt) {
+  opt = opt || {};
+  var p = $('#preview'), im = p.querySelector('img');
+  pvKey = opt.fid || '';
+  var rec = opt.mid ? S.msgs.get(opt.mid) : null;
+  if (rec && rec.fullUrl) { im.src = rec.fullUrl; pvTip('已是最清晰'); }
+  else { im.src = url; }
   p.classList.add('on');
+  if (opt.nt) {
+    var bid = S.noticeHdId, ownB = bid ? S.fulls.get(bid) : null;
+    if (ownB) { im.src = URL.createObjectURL(ownB.blob); pvTip('已是最清晰'); return; }
+    if (bid) { pvTip('高清加载中…'); requestHd(bid, '', S.hostId || (APP + '-' + S.code)); }
+    return;
+  }
+  if (opt.fid) {
+    var hasHd = (rec && rec.hasHd) || opt.hd;
+    if (hasHd && !(rec && rec.fullUrl)) {
+      pvTip('高清加载中…');
+      requestHd(opt.fid, opt.mid, rec ? rec.owner : '');
+    }
+  }
 }
 $('#preview').onclick = function (e) {
   if (e.target.tagName === 'IMG') return;
   this.classList.remove('on');
   this.querySelector('img').src = '';
+  pvKey = ''; pvTip('');
 };
+
+/* ================= 原图按需拉取 ================= */
+/* 缩略图先到，原图留在发送者手里。谁点开谁发一条 hd-need，
+   只有被点名的那个节点会应答，中间节点只转发、不落地。 */
+function requestHd(fid, mid, to) {
+  if (!fid) return;
+  var own = S.fulls.get(fid);
+  if (own) { applyHd({ ofid: fid }, own.blob); return; }   /* 图本来就是我这台机器上的，不用求人 */
+  if (!to) return;
+  if (S.hdWant.has(fid)) return;
+  if (mid) {
+    var rec = S.msgs.get(mid);
+    if (rec && rec.fullUrl) return;
+  }
+  S.hdWant.set(fid, { ts: Date.now() });
+  routeSend({ t: 'hd-need', fid: fid, mid: mid || '', to: to });
+  setTimeout(function () {
+    var w = S.hdWant.get(fid);
+    if (!w) return;
+    S.hdWant.delete(fid);
+    if (pvKey === fid) pvTip('原图没取到（对方可能已离线）', true);
+  }, 20000);
+}
+
+function onHdNeed(d) {
+  if (!d.to || d.to !== S.myId || !d.fid) return;
+  var own = S.fulls.get(d.fid);
+  var blob = own ? own.blob : S.hdCache.get(d.fid);
+  if (!blob) return;
+  setTimeout(function () { sendFull(d.fid, blob, d.mid, d.from || ''); }, 100 + Math.random() * 240);
+}
+
+function sendFull(ofid, blob, mid, to) {
+  var fid = ofid + '#hd';
+  if (S.incoming.has(fid)) return;                 /* 已经在传给谁了，别重开一条 */
+  var total = Math.max(1, Math.ceil(blob.size / CHUNK));
+  routeSend({
+    t: 'file-begin', fid: fid, ofid: ofid, mid: mid || '', to: to || '', hd: true,
+    kind: 'image', name: 'hd', mime: blob.type || 'image/jpeg',
+    size: blob.size, total: total, from: S.myId, ts: Date.now()
+  });
+  blob.arrayBuffer().then(function (buf) {
+    var chain = Promise.resolve();
+    for (var seq = 0; seq < total; seq++) {
+      (function (seq) {
+        chain = chain.then(function () {
+          var start = seq * CHUNK;
+          var chunk = buf.slice(start, Math.min(start + CHUNK, blob.size));
+          var outs = outLinks();
+          var p = Promise.resolve();
+          outs.forEach(function (c) {
+            p = p.then(function () {
+              if (!c.open) return;
+              return waitLow(c.dataChannel).then(function () {
+                tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk });
+              });
+            });
+          });
+          return p;
+        });
+      })(seq);
+    }
+    return chain;
+  }).then(function () { routeSend({ t: 'file-end', fid: fid }); });
+}
+
+function trimHdCache(map, max) {
+  while (map.size > max) {
+    var k = map.keys().next().value;
+    if (k === undefined) break;
+    map.delete(k);
+  }
+}
+function hdCachePut(fid, blob) {
+  if (S.hdCache.has(fid)) S.hdCache.delete(fid);
+  S.hdCache.set(fid, blob);
+  trimHdCache(S.hdCache, HD_CACHE_MAX);
+}
+
+/* 原图到齐：换掉气泡里的图、换掉预览里的图，并把这份留在本机好替别人应答 */
+function applyHd(meta, blob) {
+  var ofid = meta.ofid || '';
+  S.hdWant.delete(ofid);
+  if (meta.nt || String(ofid).indexOf('nt-') === 0) {
+    var nu = URL.createObjectURL(blob);
+    noticeApplyHd(nu);
+    return;
+  }
+  hdCachePut(ofid, blob);
+  var url = URL.createObjectURL(blob);
+  var cell = document.querySelector('.cell[data-fid="' + ofid + '"]');
+  if (cell) {
+    var ci = cell.querySelector('img');
+    if (ci) ci.src = url; else fillSlot(cell, url, ofid);
+    cell.dataset.thumb = url;
+    cell.removeAttribute('data-hd');
+    var cf = cell.querySelector('.hdflag');
+    if (cf) cf.remove();
+  }
+  S.msgs.forEach(function (rec) {
+    if (rec.fid === ofid) {
+      if (rec.url) { try { URL.revokeObjectURL(rec.url); } catch (e) {} }
+      rec.url = url;
+      rec.fullUrl = url;
+      var im = rec.el && rec.el.querySelector('.body img.pic');
+      if (im) im.src = url;
+      var fl = rec.el && rec.el.querySelector('.hdflag');
+      if (fl) fl.remove();
+    }
+  });
+  if (pvKey === ofid) {
+    var pim = $('#preview img');
+    if (pim) pim.src = url;
+    pvTip('已加载原图');
+  }
+}
 
 /* ================= 设置 ================= */
 function openSettings() {
@@ -3775,6 +4020,7 @@ function leave() {
   } catch (e) {}
   S.flash.forEach(function (r) { clearTimeout(r.timer); r.blob = null; });
   S.flash.clear();
+  S.fulls.clear(); S.hdCache.clear(); S.hdWant.clear();
   /* 移交时留半秒把 bye 发出去，再断开信令 */
   setTimeout(function () {
     S.msgs.forEach(function (m) { if (m.url) URL.revokeObjectURL(m.url); });

@@ -120,6 +120,7 @@ header{
 .sheet.actions button{display:flex;align-items:center;gap:14px;width:100%;padding:15px 14px;border-radius:12px;font-size:15px;text-align:left}
 .sheet.actions button:active{background:var(--panel2)}
 .sheet.actions .ic{width:26px;text-align:center;font-size:18px}
+.sheet.actions button.disabled{opacity:.42}
 
 /* 闪照层 */
 #flashLayer{position:fixed;inset:0;background:#000;display:none;z-index:80;align-items:center;justify-content:center;flex-direction:column;transition:filter .15s}
@@ -197,6 +198,14 @@ header{
   </div>
 </div>
 
+<!-- ================= 消息操作表（长按/右键） ================= -->
+<div class="modal" id="sheetMsg">
+  <div class="sheet actions">
+    <button id="recallItem"><span class="ic">↺</span>撤回</button>
+    <button id="msgCancel" style="color:#8b93a3"><span class="ic">✕</span>取消</button>
+  </div>
+</div>
+
 <!-- ================= 设置 ================= -->
 <div class="modal" id="modalSet">
   <div class="sheet">
@@ -253,6 +262,8 @@ var HIGH = 1 << 20;                // 背压高水位 1MB
 var LOW = 256 << 10;               // 背压低水位 256KB
 var FLASH_TTL = 10;                // 闪照默认查看秒数
 var FLASH_PENDING = 5 * 60 * 1000; // 闪照未打开自动销毁
+var RECALL_WINDOW = 2 * 60 * 1000; // 撤回时限：2 分钟
+var RECALL_KEEP = 10 * 60 * 1000;  // 待补发撤回指令的保留时长
 
 /* ================= 工具 ================= */
 function $(s) { return document.querySelector(s); }
@@ -313,7 +324,10 @@ var S = {
   incoming: new Map(),   // fid -> { meta, buf, got, el }
   flash: new Map(),      // fid -> { blob, ttl, el, mid, timer }
   queue: [], sending: false,
-  joined: false, closed: false
+  joined: false, closed: false,
+  pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
+  abortFids: new Set(),      // 已撤回、需要中止传输的 fid
+  menuMid: null
 };
 
 /* ================= 视口高度（iOS 键盘） ================= */
@@ -404,7 +418,10 @@ function startHost(attempt) {
   });
 
   p.on('connection', function (conn) {
-    conn.on('open', function () { S.conns.set(conn.peer, conn); });
+    conn.on('open', function () {
+      S.conns.set(conn.peer, conn);
+      flushPending(conn);
+    });
     conn.on('data', function (d) { onData(d, conn.peer); });
     conn.on('close', function () { dropConn(conn.peer); });
     conn.on('error', function () {});
@@ -442,6 +459,7 @@ function startGuest() {
       S.members.set(pid, S.myName);
       enterApp();
       updateHeader();
+      flushPending(conn);
     });
     conn.on('data', function (d) { onData(d, 'host'); });
     conn.on('close', function () {
@@ -526,6 +544,11 @@ function onData(d, from) {
       burnLocal(d.fid, false);
       break;
 
+    case 'recall':
+      if (S.role === 'host') relay(d, from);
+      onRecall(d);
+      break;
+
     case 'sys':
       if (S.role === 'host') relay(d, from);
       sysMsg(d.text);
@@ -607,6 +630,7 @@ function renderText(d) {
   if ($('.msg[data-mid="' + d.mid + '"]')) return;
   var el = bubble(d.from, d.ts, d.mid);
   el.querySelector('.body').textContent = d.text;
+  regMsg(d.mid, el, d.from, d.ts, 'text', null);
   scrollBottom();
 }
 
@@ -616,7 +640,15 @@ function placeholderBubble(o) {
   var label = { image: '图片', video: '视频', voice: '语音', flash: '闪照' }[o.kind] || '文件';
   var body = el.querySelector('.body');
   body.innerHTML = '<div class="ph"><span>' + esc(label) + ' 传输中</span><b>0%</b></div>';
+  regMsg(o.mid, el, o.from, o.ts, o.kind, o.fid);
   return el;
+}
+
+/* 统一登记消息，撤回时按 mid 定位 */
+function regMsg(mid, el, owner, ts, kind, fid) {
+  var rec = S.msgs.get(mid) || {};
+  rec.el = el; rec.owner = owner; rec.ts = ts; rec.kind = kind; rec.fid = fid || null;
+  S.msgs.set(mid, rec);
 }
 
 function setProgress(el, pct) {
@@ -718,6 +750,7 @@ function runJob(job) {
   var fid = uid(), mid = uid(), ts = Date.now();
   var kind = job.kind, blob = job.file, mime = job.file.type || 'application/octet-stream';
   var name = job.file.name || kind, dur = job.extra.dur || 0;
+  var aborted = false;
 
   var prep = (kind === 'image' || kind === 'flash')
     ? compressImage(job.file, kind === 'flash' ? 1440 : 1600, 0.82)
@@ -748,6 +781,7 @@ function runJob(job) {
       for (var seq = 0; seq < total; seq++) {
         (function (seq) {
           chain = chain.then(function () {
+            if (S.abortFids.has(fid)) { aborted = true; return; }
             var start = seq * CHUNK;
             var chunk = buf.slice(start, Math.min(start + CHUNK, size));
             var p = Promise.resolve();
@@ -767,6 +801,8 @@ function runJob(job) {
       }
       return chain;
     }).then(function () {
+      S.abortFids.delete(fid);
+      if (aborted) return;                 // 已被撤回，不再收尾
       fanout({ t: 'file-end', fid: fid });
       // 发送端把内容挂到自己气泡上（闪照不挂，本地即丢弃）
       if (kind === 'flash') {
@@ -892,7 +928,11 @@ function abortLocal(fid) {
 
 function attachMedia(el, kind, blob, mime, dur) {
   var url = URL.createObjectURL(blob);
-  S.msgs.set(el.dataset.mid, { el: el, url: url });
+  var mid = el.dataset.mid;
+  var rec = S.msgs.get(mid) || { el: el };
+  rec.el = el;
+  rec.url = url;
+  S.msgs.set(mid, rec);
   var body = el.querySelector('.body');
   body.innerHTML = '';
 
@@ -908,7 +948,9 @@ function attachMedia(el, kind, blob, mime, dur) {
     v.className = 'vid'; v.src = url; v.controls = true; v.playsInline = true; v.preload = 'metadata';
     body.appendChild(v);
   } else if (kind === 'voice') {
-    body.appendChild(voicePlayer(url, dur));
+    var vp = voicePlayer(url, dur);
+    rec.audio = vp._audio;
+    body.appendChild(vp);
   } else {
     body.textContent = '[文件]';
   }
@@ -947,6 +989,7 @@ function voicePlayer(url, dur) {
       wrap.querySelector('.vdur').textContent = fmtDur(audio.duration * 1000);
     }
   };
+  wrap._audio = audio;
   return wrap;
 }
 
@@ -1081,19 +1124,22 @@ function drawWatermark(ctx, w, h) {
   ctx.restore();
 }
 
-function closeFlash(expired) {
-  if (!flashFid) return;
-  var fid = flashFid;
+function closeFlashSilent() {
   flashFid = null;
   clearInterval(flashIv); flashIv = null;
-
   var layer = $('#flashLayer');
   layer.classList.remove('on');
+  layer.classList.remove('hide');
   var c = $('#flashCanvas');
   var ctx = c.getContext('2d');
   ctx.clearRect(0, 0, c.width, c.height);
   c.width = 0; c.height = 0;
+}
 
+function closeFlash(expired) {
+  if (!flashFid) return;
+  var fid = flashFid;
+  closeFlashSilent();
   burnLocal(fid, true);
   if (expired) toast('闪照已销毁');
 }
@@ -1117,6 +1163,135 @@ function burnLocal(fid, notify) {
   }
   if (notify) fanout({ t: 'flash-burned', fid: fid });
 }
+
+/* ================= 消息撤回 ================= */
+function recallMsg(mid) {
+  var rec = S.msgs.get(mid);
+  if (!rec) return;
+  if (rec.owner !== S.myId) return toast('只能撤回自己的消息');
+  if (Date.now() - rec.ts > RECALL_WINDOW) return toast('超过 2 分钟，不能撤回');
+
+  var payload = { t: 'recall', mid: mid, from: S.myId, ts: Date.now() };
+
+  if (rec.fid) S.abortFids.add(rec.fid);   // 中止仍在传输的文件
+
+  var allOpen = true;
+  S.conns.forEach(function (c) { if (!c.open) allOpen = false; });
+
+  fanout(payload);
+  if (!allOpen) S.pendingRecall.set(mid, payload);  // 有连接不在线，等它连上补发
+
+  removeMsg(mid, false);
+}
+
+/* 新连接建立时补发未送达的撤回指令 */
+function flushPending(conn) {
+  if (!S.pendingRecall.size) return;
+  var now = Date.now();
+  S.pendingRecall.forEach(function (p, mid) {
+    if (now - p.ts > RECALL_KEEP) { S.pendingRecall.delete(mid); return; }
+    try { conn.send(p); } catch (e) {}
+  });
+}
+
+function onRecall(d) {
+  var rec = S.msgs.get(d.mid);
+  if (!rec) return;                      // 已经不在了，幂等
+  if (rec.owner !== d.from) return;      // 非原作者发的撤回，忽略
+  removeMsg(d.mid, false);
+}
+
+function removeMsg(mid, silent) {
+  var rec = S.msgs.get(mid);
+  if (!rec) return;
+
+  if (rec.fid) {
+    var it = S.incoming.get(rec.fid);
+    if (it) { it.buf = null; S.incoming.delete(rec.fid); }
+    var fr = S.flash.get(rec.fid);
+    if (fr) {
+      clearTimeout(fr.timer);
+      fr.blob = null;
+      S.flash.delete(rec.fid);
+      if (flashFid === rec.fid) closeFlashSilent();
+    }
+  }
+  if (rec.audio) { try { rec.audio.pause(); } catch (e) {} }
+  if (rec.url) { try { URL.revokeObjectURL(rec.url); } catch (e) {} }
+
+  var el = rec.el;
+  if (el && el.parentNode) {
+    if (silent) {
+      el.remove();
+    } else {
+      var tip = document.createElement('div');
+      tip.className = 'sys';
+      tip.textContent = (rec.owner === S.myId ? '你' : (S.members.get(rec.owner) || '对方')) + '撤回了一条消息';
+      el.parentNode.replaceChild(tip, el);
+    }
+  }
+  S.msgs.delete(mid);
+}
+
+/* ---------- 长按 / 右键菜单 ---------- */
+var pressTimer = null, pressX = 0, pressY = 0, suppressTap = false;
+
+function openMsgMenu(mid) {
+  var rec = S.msgs.get(mid);
+  if (!rec || rec.owner !== S.myId) return;   // 只能撤自己的
+  suppressTap = true;
+  setTimeout(function () { suppressTap = false; }, 500);
+  var expired = Date.now() - rec.ts > RECALL_WINDOW;
+  var item = $('#recallItem');
+  item.textContent = expired ? '撤回（已超时）' : '撤回';
+  item.classList.toggle('disabled', expired);
+  S.menuMid = mid;
+  $('#sheetMsg').classList.add('on');
+}
+
+/* 长按触发菜单后，吞掉随之而来的那一次点击（否则会误开图片预览） */
+list.addEventListener('click', function (e) {
+  if (!suppressTap) return;
+  suppressTap = false;
+  e.stopPropagation();
+  e.preventDefault();
+}, true);
+
+list.addEventListener('touchstart', function (e) {
+  var el = e.target.closest('.msg');
+  if (!el || !el.dataset.mid) return;
+  pressX = e.touches[0].clientX; pressY = e.touches[0].clientY;
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(function () { openMsgMenu(el.dataset.mid); }, 480);
+}, { passive: true });
+
+list.addEventListener('touchmove', function (e) {
+  if (!pressTimer) return;
+  var dx = e.touches[0].clientX - pressX, dy = e.touches[0].clientY - pressY;
+  if (Math.sqrt(dx * dx + dy * dy) > 12) { clearTimeout(pressTimer); pressTimer = null; }
+}, { passive: true });
+
+list.addEventListener('touchend', function () { clearTimeout(pressTimer); pressTimer = null; });
+list.addEventListener('touchcancel', function () { clearTimeout(pressTimer); pressTimer = null; });
+
+list.addEventListener('contextmenu', function (e) {
+  var el = e.target.closest('.msg');
+  if (!el || !el.dataset.mid) return;
+  e.preventDefault();
+  openMsgMenu(el.dataset.mid);
+});
+
+$('#sheetMsg').onclick = function (e) {
+  if (e.target === this) this.classList.remove('on');
+};
+$('#msgCancel').onclick = function () { $('#sheetMsg').classList.remove('on'); };
+$('#recallItem').onclick = function () {
+  $('#sheetMsg').classList.remove('on');
+  var mid = S.menuMid; S.menuMid = null;
+  if (!mid) return;
+  if (this.classList.contains('disabled')) return toast('超过 2 分钟，不能撤回');
+  recallMsg(mid);
+};
 
 $('#flashClose').onclick = function () { closeFlash(false); };
 

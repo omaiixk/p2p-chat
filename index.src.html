@@ -309,6 +309,7 @@ header{
 
 /* ============ 输入区（微信形态：左语音 · 中圆角框 · 右发送/+ 互斥） ============ */
 #composer{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal));background:rgba(14,17,22,.94);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line)}
+#composer.scrolling{backdrop-filter:none;-webkit-backdrop-filter:none;background:#0e1116}
 .cin{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 /* 输入框上方的"正在回复"条 */
 .reply-bar{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 10px;border-radius:9px;
@@ -379,6 +380,11 @@ header{
 }
 @keyframes slideUp{from{transform:translateY(22px);opacity:.6}to{transform:translateY(0);opacity:1}}
 .sheet::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.16);margin:-4px auto 16px}
+/* 公告抽屉：横条换成能拽的把手，和设置面板同一套手感 */
+.sheet.nt::before{content:none}
+.sheet.nt{padding-top:0}
+.sheet.nt .set-grab{margin-top:4px}
+.sheet.nt h3{margin-top:4px}
 /* 设置面板：头尾钉住，只有中间滚；上下滑把手可以把整张收起 */
 .sheet.set{display:flex;flex-direction:column;padding:0;overflow:hidden;transition:transform .18s ease,opacity .18s ease}
 .sheet.set::before{content:none}
@@ -929,7 +935,8 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 <!-- ================= 群公告编辑 ================= -->
 <input type="file" id="ntFile" accept="image/*" hidden>
 <div class="modal" id="modalNotice">
-  <div class="sheet">
+  <div class="sheet nt">
+    <div class="set-grab" id="ntGrab"><i></i></div>
     <h3>群公告</h3>
     <label>新进来的人一进门就会看到这段说明
       <textarea id="ntText" rows="5" maxlength="300" spellcheck="false" placeholder="例如：这个房间是临时用的，只聊正事；晚 12 点散房，别发隐私内容。"></textarea>
@@ -1302,7 +1309,10 @@ function applyViewport() {
   var maxH = window.innerHeight || h;
   if (h > maxH) h = maxH;        // 地址栏收起时也不超过布局视口
   if (h < 240) return;           // 键盘动画的中间态，丢掉，避免高度瞬间塌陷
+  /* 键盘开合是几十上百像素的跳变；滑动的时候 visualViewport 会有一两个像素的抖动，
+     每次都改 --vh 就是整页重排，看着像"卡卡的抖"。留 6px 容差。 */
   if (h === lastH) return;
+  if (lastH && Math.abs(h - lastH) < 6) return;
   lastH = h;
   rootEl.style.setProperty('--vh', h + 'px');
 }
@@ -2543,6 +2553,39 @@ $('#ntFile').onchange = function (e) {
 $('#ntDelImg').onclick = function () { NT_IMG = ''; NT_HD = ''; ntImgUI(); };
 
 $('#ntClose').onclick = function () { $('#modalNotice').classList.remove('on'); };
+/* 手机端：从顶部横条往下拽，整张跟着走，松手过 84px 就收起。和设置面板同一套手感，
+   只是这里没有分段滚动区，所以只认那一条把手。 */
+(function () {
+  var modal = $('#modalNotice'), sh = modal.querySelector('.sheet'), grab = $('#ntGrab');
+  if (!grab) return;
+  var py = 0, dy = 0, drag = false;
+  grab.addEventListener('pointerdown', function (e) {
+    drag = true; py = e.clientY; dy = 0;
+    sh.style.animation = 'none';
+    sh.style.transition = 'none';
+    try { grab.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  grab.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    dy = Math.max(0, e.clientY - py);
+    if (dy > 0) {
+      sh.style.transform = 'translateY(' + dy + 'px)';
+      sh.style.opacity = String(Math.max(.55, 1 - dy / 500));
+    }
+  });
+  function done() {
+    if (!drag) return;
+    drag = false;
+    sh.style.transition = '';
+    sh.style.animation = '';
+    sh.style.transform = '';
+    sh.style.opacity = '';
+    if (dy > 84) modal.classList.remove('on');
+    dy = 0;
+  }
+  grab.addEventListener('pointerup', done);
+  grab.addEventListener('pointercancel', done);
+})();
 $('#ntSave').onclick = function () {
   if (S.role !== 'host') return;
   var v = $('#ntText').value.replace(/^\s+|\s+$/g, '').slice(0, NT_MAX);
@@ -3100,7 +3143,7 @@ function dropConn(id) {
 }
 
 /* ================= 渲染 ================= */
-var list = $('#list');
+var list = $('#list'), comp = $('#composer'), scTimer = 0;
 var lastOwner = null, lastTs = 0;
 
 function scrollBottom(force) {
@@ -4307,7 +4350,14 @@ list.addEventListener('touchmove', function (e) {
 
 list.addEventListener('touchend', function () { clearTimeout(pressTimer); pressTimer = null; });
 list.addEventListener('touchcancel', function () { clearTimeout(pressTimer); pressTimer = null; });
-list.addEventListener('scroll', function () { closeMsgMenu(); }, { passive: true });
+list.addEventListener('scroll', function () {
+  closeMsgMenu();
+  /* 输入栏的 backdrop-filter 要拿它背后的内容实时算模糊，滚动时等于每帧一次高斯模糊。
+     滚动期间先关掉，停手 220ms 再恢复，视觉上几乎看不出差别，帧率差不少。 */
+  comp.classList.add('scrolling');
+  clearTimeout(scTimer);
+  scTimer = setTimeout(function () { comp.classList.remove('scrolling'); }, 220);
+}, { passive: true });
 
 list.addEventListener('contextmenu', function (e) {
   var el = e.target.closest('.msg');

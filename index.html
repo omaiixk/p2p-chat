@@ -112,6 +112,7 @@ h1{font-size:23px;margin:0 0 7px;letter-spacing:.4px;font-weight:700}
 .link[hidden]{display:none}
 #gate.invite .sub{color:var(--acc);margin-bottom:22px}
 .tip{min-height:18px;color:var(--danger);font-size:12.5px;margin:12px 0 0;line-height:1.5}
+.tip.info{color:var(--dim)}
 
 /* ============ 主界面 ============ */
 #app{position:fixed;left:0;right:0;top:0;height:var(--vh);z-index:1;display:none;flex-direction:column}
@@ -185,6 +186,7 @@ header{
   border:1px solid var(--line);border-radius:10px;padding:9px 11px;
 }
 .hopick{width:100%;margin:2px 0 4px}
+.hopick[hidden]{display:none!important}
 .hopick .hrow{display:flex;gap:4px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px}
 .hopick .hrow button{
   flex:1;border:0;background:transparent;color:var(--dim);font-size:12.5px;font-weight:600;
@@ -515,12 +517,12 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     <p class="sub">无需注册 · 不经服务器 · 阅后即焚</p>
     <input id="nick" maxlength="12" placeholder="你的昵称（可留空）" autocomplete="off">
     <input id="roomCode" inputmode="numeric" maxlength="6" placeholder="6 位房间号" autocomplete="off">
-    <div class="hopick">
+    <div class="hopick" id="hoPickWrap" hidden>
       <div class="hrow" id="hoPick">
         <button type="button" data-ho="0" class="on">房主离线即解散</button>
         <button type="button" data-ho="1">自动移交房主</button>
       </div>
-      <div class="hint">创建时选一次，之后不能改（想换只能散房重建）</div>
+      <div class="hint">创建后不能改（想换只能散房重建）</div>
     </div>
     <div class="gbtns">
       <button id="btnCreate" class="primary">创建房间</button>
@@ -866,7 +868,11 @@ document.addEventListener('focusout', function (e) {
 syncVH();
 
 /* ================= 入口 ================= */
-function setGateTip(t) { $('#gateTip').textContent = t || ''; }
+function setGateTip(t, info) {
+  var el = $('#gateTip');
+  el.textContent = t || '';
+  el.classList.toggle('info', !!t && info === true);
+}
 function setGateBusy(on, text) {
   $('#btnCreate').disabled = on; $('#btnJoin').disabled = on;
   $('#btnCreate').style.opacity = on ? .5 : 1; $('#btnJoin').style.opacity = on ? .5 : 1;
@@ -956,9 +962,27 @@ var hoPick = false;
   paint();
 })();
 
+/* 房主离线策略的展开/收起：只在点「创建房间」后出现，加入房间时永远是收起的 */
+function hoStageOpen() { return !$('#hoPickWrap').hidden; }
+function openHoStage() {
+  $('#hoPickWrap').hidden = false;
+  $('#btnCreate').textContent = '确认创建房间';
+}
+function closeHoStage() {
+  $('#hoPickWrap').hidden = true;
+  $('#btnCreate').textContent = '创建房间';
+}
+
 $('#btnCreate').onclick = function () {
   var code = ($('#roomCode').value || '').replace(/\D/g, '');
   if (code.length !== 6) { setGateTip('房间号必须是 6 位数字'); return; }
+  /* 房主离线策略只在"创建"这一支里出现：加入的人完全看不到这一步 */
+  if (!hoStageOpen()) {
+    openHoStage();
+    setGateTip('选好后点「确认创建房间」。这项建完就不能改。', true);
+    try { $('#hoPickWrap').scrollIntoView({ block: 'nearest' }); } catch (e) {}
+    return;
+  }
   clearInviteURL();
   S.code = code; S.myName = ($('#nick').value || '').trim().slice(0, 12) || '房主';
   saveNick(S.myName);
@@ -967,6 +991,7 @@ $('#btnCreate').onclick = function () {
 };
 
 $('#btnJoin').onclick = function () {
+  if (hoStageOpen()) closeHoStage();
   var code = ($('#roomCode').value || '').replace(/\D/g, '');
   if (code.length !== 6) { setGateTip('房间号必须是 6 位数字'); return; }
   doJoin(code, ($('#nick').value || '').trim().slice(0, 12) || '访客');
@@ -1505,6 +1530,7 @@ function kickToGate(msg) {
   $('#app').classList.remove('on');
   var g = $('#gate'); g.style.display = 'flex'; g.classList.remove('invite');
   $('#btnCreate').hidden = false; $('#btnRandom').hidden = false;
+  closeHoStage();
   $('#btnJoin').classList.remove('primary');
   $('#btnJoin').textContent = '加入房间';
   $('#roomCode').readOnly = false;
@@ -3211,8 +3237,8 @@ function openSettings() {
       ? '本房间：房主离线后自动移交房主（创建时确定，不可修改）'
       : '本房间：房主离线后房间解散（创建时确定，不可修改）';
   } else {
-    hoi.textContent = (hoPick ? '新房默认：房主离线后自动移交房主' : '新房默认：房主离线后房间解散')
-      + '（在首页创建前可切换，房间建好后不能改）';
+    hoi.textContent = (hoPick ? '新建房间默认：房主离线后自动移交房主' : '新建房间默认：房主离线后房间解散')
+      + '（在首页点「创建房间」时选择，建好后不能改）';
   }
   updateRelayInfo();
   $('#modalSet').classList.add('on');

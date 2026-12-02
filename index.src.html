@@ -437,14 +437,19 @@ header{
 #flashLayer.show #flashHint{opacity:1}
 
 /* ============ 预览 ============ */
-#preview{position:fixed;inset:0;background:rgba(0,0,0,.96);display:none;z-index:70;align-items:center;justify-content:center}
+#preview{position:fixed;inset:0;background:#000;display:none;z-index:70;align-items:center;justify-content:center;overflow:hidden}
 #preview.on{display:flex}
-.pv-stage{position:relative;width:100%;height:100%;overflow:hidden}
-/* 两层同尺寸叠放：换图时只在清晰度上过渡，容器和位置一动不动 */
-.pv-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
-  opacity:0;transition:opacity .3s ease;will-change:opacity}
-.pv-stage img.on{opacity:1}
-.pv-stage img.pv-ghost{z-index:2}
+.pv-stage{position:relative;width:100%;height:100%;overflow:hidden;touch-action:none}
+/* 一整条横向轨道，一张一屏；跟手时直接推 transform，松手才上过渡 */
+.pv-track{position:absolute;inset:0;display:flex;height:100%;will-change:transform}
+.pv-track.anim{transition:transform .32s cubic-bezier(.22,.7,.3,1)}
+.pv-slide{position:relative;flex:0 0 100%;width:100%;height:100%;overflow:hidden}
+/* 每页两层：底层常显，上层只在换清晰度时淡入 */
+.pv-slide img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
+  will-change:transform;transform-origin:50% 50%;-webkit-user-drag:none;user-select:none;
+  -webkit-user-select:none;-webkit-touch-callout:none}
+.pv-slide img.pv-ghost{z-index:2;opacity:0;transition:opacity .28s ease;pointer-events:none}
+.pv-slide img.pv-ghost.on{opacity:1}
 #preview .cl{position:absolute;top:calc(14px + var(--sat));right:calc(16px + var(--sar));width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center;z-index:6}
 #pvTip{position:absolute;left:50%;bottom:calc(34px + var(--sab));transform:translateX(-50%);
   font-size:12px;line-height:1;color:#dfe6ef;background:rgba(255,255,255,.12);backdrop-filter:blur(8px);
@@ -462,12 +467,22 @@ header{
 .hd-in{animation:hdIn .34s ease}
 #pvFull[hidden]{display:none}
 /* 预览里的左右切换：相册有第二张才出现 */
-.pv-nav{position:absolute;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;
-  display:flex;align-items:center;justify-content:center;font-size:24px;line-height:1;color:#fff;
-  background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.2);z-index:6;padding:0 0 3px}
-.pv-nav.prev{left:12px}
-.pv-nav.next{right:12px}
+.pv-nav{position:absolute;top:50%;width:54px;height:92px;margin-top:-46px;border:0;padding:0;
+  background:none;display:flex;align-items:center;justify-content:center;z-index:6;color:#fff;
+  /* 双层投影：白箭头压在亮色照片上也能看清，又不用加一个圆底 */
+  filter:drop-shadow(0 0 1px rgba(0,0,0,.85)) drop-shadow(0 0 7px rgba(0,0,0,.55));
+  transition:opacity .18s,transform .18s;-webkit-tap-highlight-color:transparent}
+.pv-nav::before{content:"";width:11px;height:11px;border-left:2px solid rgba(255,255,255,.92);
+  border-bottom:2px solid rgba(255,255,255,.92);border-radius:1px}
+.pv-nav.prev{left:7px}
+.pv-nav.next{right:7px}
+.pv-nav.prev::before{transform:rotate(45deg);margin-left:5px}
+.pv-nav.next::before{transform:rotate(-135deg);margin-right:5px}
+.pv-nav:active{opacity:.55}
 .pv-nav[hidden]{display:none}
+/* 手指一动就把箭头和计数让开，松手再回来 */
+#preview.drag .pv-nav,#preview.drag #pvCount{opacity:0}
+#pvCount{transition:opacity .16s}
 #pvCount{position:absolute;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);
   font-size:12px;letter-spacing:.6px;color:rgba(255,255,255,.82);z-index:6;pointer-events:none;
   text-shadow:0 1px 4px rgba(0,0,0,.6);font-variant-numeric:tabular-nums}
@@ -987,7 +1002,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 
 <!-- ================= 图片预览 ================= -->
 <div id="preview">
-  <div class="pv-stage"><img class="pv-img" alt=""><img class="pv-img pv-ghost" alt=""></div>
+  <div class="pv-stage"><div class="pv-track" id="pvTrack"></div></div>
   <button class="cl" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
   <button id="pvPrev" class="pv-nav prev" type="button" hidden aria-label="上一张">‹</button>
   <button id="pvNext" class="pv-nav next" type="button" hidden aria-label="下一张">›</button>
@@ -4517,16 +4532,29 @@ var pvKey = '', pvTier = 0, pvTipTimer = null;
 var pvList = [], pvIdx = 0, pvSwiped = 0;   /* 列表：相册里连着的几张，单图就只有一项 */
 var pvFid = '', pvMid = '', pvTo = '', pvCanFull = false, pvIsNotice = false;
 
-/* 预览换图：双层交叉淡入，容器尺寸不变，只有清晰度在变 */
+/* ===== 预览换图：每页两层，换清晰度时只在这页里淡入，位置一动不动 ===== */
+var pvAnimT = null;
+/* 手势与缩放状态：s=缩放，tx/ty=以容器中心为原点的位移 */
+var pg = { s:1, tx:0, ty:0, ptrs:{}, mode:'', sx:0, sy:0, lx:0, lt:0, v:0,
+           s0:1, tx0:0, ty0:0, d0:1, mx0:0, my0:0, tapT:0, tapX:0, tapY:0,
+           moved:0, startT:0 };
+
+function pvCnt(o) { var n = 0, k; for (k in o) if (Object.prototype.hasOwnProperty.call(o, k)) n++; return n; }
+function pvFirstPtr() { for (var k in pg.ptrs) if (Object.prototype.hasOwnProperty.call(pg.ptrs, k)) return pg.ptrs[k]; return null; }
+function pvSlideEl(i) { return document.querySelector('#pvTrack .pv-slide[data-i="' + i + '"]'); }
+function pvStageW() { var st = $('#preview .pv-stage'); return (st && st.clientWidth) || window.innerWidth; }
+
 function pvSetSrc(url, fade) {
-  var st = $('#preview .pv-stage');
-  if (!st) return;
-  var a = st.querySelector('img.pv-img'), b = st.querySelector('img.pv-ghost');
+  var sl = pvSlideEl(pvIdx);
+  if (!sl) return;
+  var a = sl.querySelector('img.pv-img'), b = sl.querySelector('img.pv-ghost');
+  if (!a || !b) return;
   if (!url) {
     a.classList.remove('on'); b.classList.remove('on');
     a.removeAttribute('src'); b.removeAttribute('src');
     return;
   }
+  if (a.getAttribute('src') === url) return;
   if (!fade) {
     a.src = url; a.classList.add('on');
     b.classList.remove('on'); b.removeAttribute('src');
@@ -4535,10 +4563,11 @@ function pvSetSrc(url, fade) {
   b.onload = function () {
     b.onload = b.onerror = null;
     b.classList.add('on');
+    b.style.transform = a.style.transform;
     setTimeout(function () {
       a.src = b.src; a.classList.add('on');
       b.classList.remove('on');
-      setTimeout(function () { b.removeAttribute('src'); }, 340);
+      setTimeout(function () { b.removeAttribute('src'); }, 300);
     }, 300);
   };
   b.onerror = function () {
@@ -4576,7 +4605,9 @@ function pvClose() {
   var p = $('#preview');
   if (!p) return;
   p.classList.remove('on');
-  pvSetSrc('', false);
+  var tr = $('#pvTrack');
+  if (tr) { tr.classList.remove('anim'); tr.style.transform = 'translate3d(0,0,0)'; tr.innerHTML = ''; }
+  pgReset();
   pvKey = ''; pvTier = 0; pvFid = ''; pvCanFull = false; pvIsNotice = false;
   pvList = []; pvIdx = 0;
   pvSyncNav(); pvSyncFullBtn(); pvTip('');
@@ -4603,6 +4634,20 @@ function pvItemAt(i) {
     tier: Number(c.dataset.tier || 0)
   };
 }
+/* 一次把所有页铺进轨道：相邻页的气泡/缩略图早就在内存里，翻页不用等加载 */
+function pvBuildSlides() {
+  var tr = $('#pvTrack');
+  if (!tr) return;
+  var h = '';
+  for (var i = 0; i < pvList.length; i++) {
+    var it = pvItemAt(i) || {};
+    h += '<div class="pv-slide" data-i="' + i + '">' +
+      '<img class="pv-img" alt="" draggable="false"' + (it.url ? ' src="' + esc(it.url) + '"' : '') + '>' +
+      '<img class="pv-img pv-ghost" alt="" draggable="false">' +
+      '</div>';
+  }
+  tr.innerHTML = h;
+}
 function openPreview(url, opt) {
   opt = opt || {};
   pvIsNotice = !!opt.nt;
@@ -4612,6 +4657,9 @@ function openPreview(url, opt) {
     pvIdx = 0;
   }
   $('#preview').classList.add('on');
+  pgReset();
+  pvBuildSlides();
+  pvMoveTo(pvIdx, false);
   pvGo(pvIdx, true);
 }
 function pvGo(i, first) {
@@ -4625,6 +4673,7 @@ function pvGo(i, first) {
   pvTo = (rec && rec.owner) ? rec.owner : '';
   pvTier = it.tier || (rec && rec.hdTier) || 0;
   pvCanFull = !!(it.full || (rec && rec.hasFull));
+  pgReset();
   pvSetSrc((rec && rec.fullUrl) || it.url, !first);
   pvSyncNav();
 
@@ -4645,6 +4694,81 @@ function pvGo(i, first) {
     requestHd(pvFid, pvMid, pvTo, 'mid');
   } else pvTip('');
 }
+/* 轨道位置：只有这里会改 translateX，跟手和落位都走它 */
+function pvMoveTo(i, anim) {
+  var tr = $('#pvTrack');
+  if (!tr) return;
+  var W = pvStageW();
+  if (anim) {
+    tr.classList.add('anim');
+    clearTimeout(pvAnimT);
+    pvAnimT = setTimeout(function () { tr.classList.remove('anim'); }, 360);
+  } else {
+    tr.classList.remove('anim');
+  }
+  tr.style.transform = 'translate3d(' + (-i * W) + 'px,0,0)';
+}
+/* 跟手时的实时位置：到头了给一点阻尼，让人知道没得翻了 */
+function pvTrackRaw(X, dx) {
+  var tr = $('#pvTrack');
+  if (!tr) return;
+  var W = pvStageW();
+  if ((pvIdx === 0 && dx > 0) || (pvIdx === pvList.length - 1 && dx < 0)) X = -pvIdx * W + dx * 0.3;
+  tr.classList.remove('anim');
+  tr.style.transform = 'translate3d(' + X + 'px,0,0)';
+}
+/* contain 之后图片真正占多大，用来算放大后的平移边界 */
+function pvContentBox() {
+  var st = $('#preview .pv-stage'), sl = pvSlideEl(pvIdx);
+  var im = sl && sl.querySelector('img.pv-img');
+  var W = (st && st.clientWidth) || window.innerWidth;
+  var H = (st && st.clientHeight) || window.innerHeight;
+  var nw = (im && im.naturalWidth) || W, nh = (im && im.naturalHeight) || H;
+  var k = Math.min(W / nw, H / nh);
+  return { W: W, H: H, cw: nw * k, ch: nh * k };
+}
+function pgClamp() {
+  var b = pvContentBox();
+  var mx = Math.max(0, (b.cw * pg.s - b.W) / 2);
+  var my = Math.max(0, (b.ch * pg.s - b.H) / 2);
+  pg.tx = Math.min(mx, Math.max(-mx, pg.tx));
+  pg.ty = Math.min(my, Math.max(-my, pg.ty));
+}
+function pgReset() {
+  pg.s = 1; pg.tx = 0; pg.ty = 0; pg.mode = ''; pg.ptrs = {};
+  var sl = pvSlideEl(pvIdx);
+  if (sl) {
+    Array.prototype.forEach.call(sl.querySelectorAll('img'), function (im) {
+      im.style.transition = 'none'; im.style.transform = '';
+    });
+  }
+}
+function pvZoom(anim) {
+  var sl = pvSlideEl(pvIdx);
+  if (!sl) return;
+  var tf = 'translate3d(' + pg.tx + 'px,' + pg.ty + 'px,0) scale(' + pg.s + ')';
+  Array.prototype.forEach.call(sl.querySelectorAll('img'), function (im) {
+    im.style.transition = anim ? 'transform .22s cubic-bezier(.2,.7,.3,1)' : 'none';
+    im.style.transform = tf;
+  });
+}
+/* 双击：点哪儿放大哪儿，再双击退回整张 */
+function pvToggleZoom(e) {
+  var st = $('#preview .pv-stage');
+  if (!st) return;
+  var r = st.getBoundingClientRect();
+  var px = e.clientX - (r.left + r.width / 2);
+  var py = e.clientY - (r.top + r.height / 2);
+  if (pg.s > 1.4) { pg.s = 1; pg.tx = 0; pg.ty = 0; }
+  else {
+    var ns = 2.5 / pg.s;
+    pg.tx = px - (px - pg.tx) * ns;
+    pg.ty = py - (py - pg.ty) * ns;
+    pg.s = 2.5;
+    pgClamp();
+  }
+  pvZoom(true);
+}
 /* 上一张 / 下一张：到头就停，不循环 */
 function pvStep(d) {
   var n = pvList.length;
@@ -4652,6 +4776,7 @@ function pvStep(d) {
   var i = pvIdx + d;
   if (i < 0 || i >= n) return;
   pvSwiped = Date.now();
+  pvMoveTo(i, true);
   pvGo(i, false);
 }
 function pvSyncNav() {
@@ -4662,9 +4787,11 @@ function pvSyncNav() {
   if (c) c.textContent = n > 1 ? (pvIdx + 1) + ' / ' + n : '';
 }
 /* 图片盒子是满屏的（object-fit 只在里面留黑边），所以"点图不关"必须按内容区判断，
-   否则点黑边也关不掉。 */
+   否则点黑边也关不掉。放大状态下一律算在图上，免得挪一挪就把预览关了。 */
 function pvHitImage(e) {
-  var im = document.querySelector('#preview img.pv-img.on');
+  if (pg.s > 1.02) return true;
+  var sl = pvSlideEl(pvIdx);
+  var im = sl && sl.querySelector('img.pv-img');
   if (!im || !im.naturalWidth || !im.naturalHeight) return false;
   var r = im.getBoundingClientRect();
   var k = Math.min(r.width / im.naturalWidth, r.height / im.naturalHeight);
@@ -4678,25 +4805,142 @@ $('#preview').onclick = function (e) {
   if (e.target.closest('.cl')) { pvClose(); return; }
   if (e.target.closest('#pvPrev')) { pvStep(-1); return; }
   if (e.target.closest('#pvNext')) { pvStep(1); return; }
-  if (Date.now() - pvSwiped < 400) return;    /* 刚滑过，别把这一次当成点黑边关掉 */
-  if (pvHitImage(e)) return;
-  pvClose();
 };
-/* 左右滑：横向位移够了才认，竖着滑和点图都不算 */
-var pvX0 = 0, pvY0 = 0, pvT0 = 0, pvTrack = false;
+$('#preview').addEventListener('dragstart', function (e) { e.preventDefault(); });
+
+/* 单指横滑跟手翻页；放大后单指平移；双指捏合；双击缩放 */
 $('#preview').addEventListener('pointerdown', function (e) {
   if (e.target.closest('.cl, #pvFull, #pvPrev, #pvNext')) return;
-  pvTrack = true; pvX0 = e.clientX; pvY0 = e.clientY; pvT0 = Date.now();
+  var st = $('#preview .pv-stage');
+  if (!st) return;
+  var r = st.getBoundingClientRect();
+  pg.ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
+  pg.moved = 0;
+  var n = pvCnt(pg.ptrs);
+  if (n === 1) {
+    pg.mode = pg.s > 1.005 ? 'pan' : '';
+    pg.sx = e.clientX; pg.sy = e.clientY;
+    pg.tx0 = pg.tx; pg.ty0 = pg.ty;
+    pg.lx = e.clientX; pg.lt = e.timeStamp || Date.now(); pg.v = 0;
+    pg.startT = e.timeStamp || Date.now();
+    try { e.target.setPointerCapture && e.target.setPointerCapture(e.pointerId); } catch (err) {}
+  } else if (n === 2) {
+    var ids = []; for (var k in pg.ptrs) if (Object.prototype.hasOwnProperty.call(pg.ptrs, k)) ids.push(k);
+    var A = pg.ptrs[ids[0]], B = pg.ptrs[ids[1]];
+    pg.d0 = Math.sqrt(Math.pow(A.x - B.x, 2) + Math.pow(A.y - B.y, 2)) || 1;
+    pg.s0 = pg.s; pg.tx0 = pg.tx; pg.ty0 = pg.ty;
+    pg.mx0 = (A.x + B.x) / 2 - (r.left + r.width / 2);
+    pg.my0 = (A.y + B.y) / 2 - (r.top + r.height / 2);
+    pg.mode = 'pinch';
+  }
 });
-$('#preview').addEventListener('pointerup', function (e) {
-  if (!pvTrack) return;
-  pvTrack = false;
-  if (Date.now() - pvT0 > 800) return;
-  var dx = e.clientX - pvX0, dy = e.clientY - pvY0;
-  if (Math.abs(dx) < 46 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
-  pvStep(dx < 0 ? 1 : -1);
+$('#preview').addEventListener('pointermove', function (e) {
+  var p = pg.ptrs[e.pointerId];
+  if (!p) return;
+  p.x = e.clientX; p.y = e.clientY;
+  var st = $('#preview .pv-stage');
+  if (!st) return;
+  var r = st.getBoundingClientRect();
+
+  if (pvCnt(pg.ptrs) >= 2) {
+    var ids = []; for (var k in pg.ptrs) if (Object.prototype.hasOwnProperty.call(pg.ptrs, k)) ids.push(k);
+    var A = pg.ptrs[ids[0]], B = pg.ptrs[ids[1]];
+    var d = Math.sqrt(Math.pow(A.x - B.x, 2) + Math.pow(A.y - B.y, 2)) || 1;
+    var s = Math.min(4, Math.max(1, pg.s0 * d / pg.d0));
+    var mx = (A.x + B.x) / 2 - (r.left + r.width / 2);
+    var my = (A.y + B.y) / 2 - (r.top + r.height / 2);
+    /* 让两指中点下的那块画面跟着手指走，而不是围绕画面中心缩放 */
+    pg.tx = mx - (pg.mx0 - pg.tx0) / pg.s0 * s;
+    pg.ty = my - (pg.my0 - pg.ty0) / pg.s0 * s;
+    pg.s = s;
+    pgClamp(); pvZoom(false);
+    return;
+  }
+  if (pg.mode === 'pinch') {
+    pg.mode = pg.s > 1.005 ? 'pan' : '';
+    var f = pvFirstPtr(); pg.sx = f ? f.x : e.clientX; pg.sy = f ? f.y : e.clientY;
+    pg.tx0 = pg.tx; pg.ty0 = pg.ty; pg.moved = 1;
+    return;
+  }
+  var dx = e.clientX - pg.sx, dy = e.clientY - pg.sy;
+  if (!pg.mode) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    if (pg.s > 1.005) pg.mode = 'pan';
+    else if (Math.abs(dx) > Math.abs(dy) * 1.1) pg.mode = 'swipe';
+    else pg.mode = 'vnone';
+  }
+  if (pg.mode === 'vnone') return;
+  if (!pg.moved) $('#preview').classList.add('drag');
+  pg.moved = 1;
+  var now = e.timeStamp || Date.now();
+  pg.v = now > pg.lt ? (e.clientX - pg.lx) / (now - pg.lt) : pg.v;
+  pg.lx = e.clientX; pg.lt = now;
+
+  if (pg.mode === 'pan') {
+    pg.tx = pg.tx0 + dx; pg.ty = pg.ty0 + dy;
+    pgClamp(); pvZoom(false);
+  } else if (pg.mode === 'swipe') {
+    pvTrackRaw(-pvIdx * pvStageW() + dx, dx);
+  }
 });
-$('#preview').addEventListener('pointercancel', function () { pvTrack = false; });
+function pvRelease(e) {
+  var p = pg.ptrs[e.pointerId];
+  if (!p) return;
+  $('#preview').classList.remove('drag');
+  delete pg.ptrs[e.pointerId];
+  var n = pvCnt(pg.ptrs);
+  if (n === 1) {
+    var f = pvFirstPtr();
+    pg.mode = pg.s > 1.005 ? 'pan' : '';
+    pg.sx = f.x; pg.sy = f.y;
+    pg.tx0 = pg.tx; pg.ty0 = pg.ty; pg.moved = 1;
+    return;
+  }
+  if (n > 1) return;
+  if (pg.mode === 'pinch') {
+    if (pg.s <= 1.02) { pg.s = 1; pg.tx = 0; pg.ty = 0; pvZoom(true); }
+    else { pgClamp(); pvZoom(true); }
+    pg.mode = '';
+    return;
+  }
+  var dx = e.clientX - pg.sx;
+  if (pg.mode === 'swipe') {
+    var W = pvStageW(), d = 0;
+    if (dx < -W * 0.2 || pg.v < -0.45) d = 1;
+    else if (dx > W * 0.2 || pg.v > 0.45) d = -1;
+    var ni = pvIdx + d;
+    if (d && ni >= 0 && ni < pvList.length) pvStep(d);
+    else pvMoveTo(pvIdx, true);
+    pg.mode = '';
+    return;
+  }
+  if (pg.mode === 'pan' && pg.moved) {
+    if (pg.s <= 1.02) { pg.s = 1; pg.tx = 0; pg.ty = 0; pvZoom(true); }
+    else { pgClamp(); pvZoom(true); }
+    pg.mode = '';
+    return;
+  }
+  var quick = (e.timeStamp || Date.now()) - pg.startT < 400;
+  if (!pg.moved && quick) {
+    if (!pvHitImage(e)) { pvClose(); pg.mode = ''; return; }
+    var t = Date.now();
+    if (t - pg.tapT < 300 && Math.abs(e.clientX - pg.tapX) < 44 && Math.abs(e.clientY - pg.tapY) < 44) {
+      pg.tapT = 0; pvToggleZoom(e); pg.mode = '';
+      return;
+    }
+    pg.tapT = t; pg.tapX = e.clientX; pg.tapY = e.clientY;
+  }
+  pg.mode = '';
+}
+$('#preview').addEventListener('pointerup', pvRelease);
+$('#preview').addEventListener('pointercancel', function (e) {
+  delete pg.ptrs[e.pointerId];
+  if (!pvCnt(pg.ptrs)) { pg.mode = ''; }
+});
+window.addEventListener('resize', function () {
+  var p = $('#preview');
+  if (p && p.classList.contains('on')) pvMoveTo(pvIdx, false);
+});
 document.addEventListener('keydown', function (e) {
   if (!$('#preview').classList.contains('on')) return;
   if (e.key === 'ArrowLeft') { e.preventDefault(); pvStep(-1); }

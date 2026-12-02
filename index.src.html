@@ -5791,7 +5791,8 @@ window.addEventListener('beforeunload', function () {
    1) 线上不往 window 挂任何内部句柄，所有状态只在闭包里；
    2) 拦掉 F12 / Ctrl+Shift+I·J·C / Ctrl+U 这些常规入口；
    3) 尺寸差检测到开发者工具停靠打开，就锁住聊天区（模糊 + 断交互）并提示，关掉自动恢复；
-   4) 控制台留一条警告，针对"把代码粘进控制台"的自我攻击。 */
+   4) 控制台留一条警告，针对"把代码粘进控制台"的自我攻击；
+   5) 真在房里被人停住断点调试，不锁也不提示，直接把这个站的站点数据清干净再抹掉页面。 */
 var GUARD = { on: false };
 
 function guardApply(on) {
@@ -5811,6 +5812,48 @@ function guardApply(on) {
     if (flashFid) { try { closeFlashSilent(); } catch (e) {} }
   }
 }
+
+/* 确认有人在调试：把本站在这个浏览器里留下的东西全清掉，然后抹页面、关窗。
+   顺序有讲究 —— 先关掉 IndexedDB 的连接，否则 deleteDatabase 会一直 blocked；
+   先广播一条标志，同域的其它标签收到 storage 事件后各自也清（数据是同源共享的，
+   只清一个标签，别的标签内存里还留着，等于没清干净）。 */
+var PURGE = { done: false };
+function guardPurge() {
+  if (PURGE.done) return;
+  PURGE.done = true;
+  try { localStorage.setItem(APP + '.purge', String(Date.now())); } catch (e) {}
+  try { if (histDBCache) histDBCache.close(); } catch (e) {}
+  try { sessionStorage.clear(); } catch (e) {}
+  try {
+    var ks = [], i;
+    for (i = 0; i < localStorage.length; i++) ks.push(localStorage.key(i));
+    for (i = 0; i < ks.length; i++) if (String(ks[i]).indexOf(APP) === 0) localStorage.removeItem(ks[i]);
+  } catch (e) {}
+  try { indexedDB.deleteDatabase(HIST_DB); } catch (e) {}
+  try {
+    if (window.caches && caches.keys) caches.keys().then(function (ls) {
+      for (var i = 0; i < ls.length; i++) caches.delete(ls[i]);
+    });
+  } catch (e) {}
+  try {
+    var cs = document.cookie ? document.cookie.split(';') : [];
+    for (var j = 0; j < cs.length; j++) {
+      var nm = cs[j].split('=')[0].trim();
+      if (nm) document.cookie = nm + '=;expires=' + new Date(0).toUTCString() + ';path=/';
+    }
+  } catch (e) {}
+  /* 抹掉画面：换成一个空页，再试关窗。普通标签页 window.close() 多半被浏览器拒绝，
+     about:blank 是兜底 —— 至少当前页面上什么都不剩了。 */
+  setTimeout(function () {
+    try { location.replace('about:blank'); } catch (e) {}
+    setTimeout(function () { try { window.close(); } catch (e) {} }, 40);
+  }, 90);
+}
+
+/* 别的标签清完后会写这个键，这边收到就跟着清 */
+window.addEventListener('storage', function (e) {
+  if (e && e.key === APP + '.purge') guardPurge();
+});
 
 (function () {
   /* @devguard 由 build.js 注入：dev 构建在这里短路，不启动 debugger 探测 */
@@ -5847,9 +5890,12 @@ function guardApply(on) {
     /* 还没进房时只看 debugger：国产浏览器/隐私扩展有时会包一层构造器，
        在首页误判等于把人挡在门外，进了房再严格。 */
     if (!S.role) { hookHits = 0; guardApply(devOpen()); return; }
+    /* 切到后台的标签会被浏览器节流，debugger 计时会失真，这时候不采样 */
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
     hookHits = apiHooked() ? hookHits + 1 : 0;
-    /* 钩子要求连续两次命中才锁：避免某个扩展瞬间改写造成的误判 */
-    guardApply(devOpen() || hookHits >= 2);
+    /* 进房之后就是不可逆的清理了，条件比"锁屏"更紧：钩子连续三次命中（约 9 秒）才算 */
+    if (devOpen() || hookHits >= 3) { guardPurge(); return; }
+    guardApply(false);
   }
   setInterval(tick, 3000);
 

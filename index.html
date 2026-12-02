@@ -631,6 +631,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .plabel{font-size:11.5px;color:var(--dim2);letter-spacing:.7px;margin-bottom:7px}
 .pacode{display:flex;align-items:center;gap:10px;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:11px 12px 11px 16px}
 .pacode input{flex:1;min-width:0;width:100%;background:none;border:0;outline:none;font:inherit;
+  margin:0;height:auto;line-height:1.3;
   font-size:24px;font-weight:600;letter-spacing:.26em;padding-left:.26em;font-variant-numeric:tabular-nums;
   color:var(--txt);caret-color:var(--acc)}
 .pacode input::placeholder{color:var(--dim2);font-size:15px;letter-spacing:0;font-weight:400}
@@ -1361,6 +1362,7 @@ function gateMode(m) {
   g.classList.remove('invite');
   g.classList.toggle('mc', m === 'create');
   g.classList.toggle('mj', m === 'join');
+  if (m === 'create') { hoPick = DEF_CFG.handover; paintHo(); }
   if (m === 'create' && !/^\d{6}$/.test($('#newCode').value || '')) rollCode();
   if (m === 'join') setTimeout(function () { try { $('#roomCode').focus(); } catch (e) {} }, 70);
   setGateTip('');
@@ -1609,19 +1611,19 @@ function doJoin(code, name, keep) {
 }
 
 /* 创建房间时二选一：房主离线后是解散还是移交（创建后锁定，只能散房重建再选） */
-var hoPick = false;
+var hoPick = DEF_CFG.handover;   /* 每次打开建房面板都回到这个值，不记住上一回的选择 */
+function paintHo() {
+  var bs = document.querySelectorAll('#hoPick button');
+  for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', (bs[i].getAttribute('data-ho') === '1') === hoPick);
+}
 (function () {
-  hoPick = loadCfg().handover === true;
-  function paint() {
-    var bs = document.querySelectorAll('#hoPick button');
-    for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', (bs[i].getAttribute('data-ho') === '1') === hoPick);
-  }
+  hoPick = DEF_CFG.handover;
+  paintHo();
   $('#hoPick').onclick = function (e) {
     var b = e.target.closest('button[data-ho]'); if (!b) return;
     hoPick = b.getAttribute('data-ho') === '1';
-    paint();
+    paintHo();
   };
-  paint();
 })();
 
 $('#btnCreate').onclick = function () {

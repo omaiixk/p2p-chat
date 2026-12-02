@@ -335,6 +335,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
   transform:translate(-50%,-50%);z-index:2;
 }
 .ed-bar{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:10px 12px 16px}
+#edReset,#edUndo,.ed-sizes{flex:0 0 auto}
 .ed-tip{flex:1;min-width:0;font-size:12px;color:var(--dim);opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ed-sizes{display:flex;gap:3px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px}
 .ed-sizes button{padding:8px 15px;border-radius:9px;font-size:13px;color:var(--dim);transition:.15s}
@@ -1990,13 +1991,16 @@ function edApplyCrop() {
 function edDab(x, y) {
   var cv = ED.cv, ctx = ED.ctx, tmp = ED.tmp, tctx = ED.tctx;
   if (!cv || !ctx) return;
-  var r = Math.max(6, ED.brush);
+  /* 笔刷按屏幕直径算，换算回原图像素，保证不同尺寸照片手感一致 */
+  var r = (ED.brush / 2) / (ED.scale || 1);
+  r = Math.max(4, Math.min(r, Math.min(cv.width, cv.height) / 4));
   var x0 = Math.max(0, Math.round(x - r)), y0 = Math.max(0, Math.round(y - r));
   var x1 = Math.min(cv.width, Math.round(x + r)), y1 = Math.min(cv.height, Math.round(y + r));
   var w = x1 - x0, h = y1 - y0;
   if (w <= 2 || h <= 2) return;
 
-  var block = Math.max(6, Math.round(r / 2.2));
+  /* 马赛克颗粒按图片尺寸定，避免小图刷不花、大图刷成糊 */
+  var block = Math.max(10, Math.min(30, Math.round(Math.min(cv.width, cv.height) / 38)));
   var bw = Math.max(1, Math.round(w / block)), bh = Math.max(1, Math.round(h / block));
   tmp.width = bw; tmp.height = bh;
   tctx.imageSmoothingEnabled = true;
@@ -2020,7 +2024,7 @@ function edDabAt(e) {
   if (ED.lastPt) {
     var dx = x - ED.lastPt.x, dy = y - ED.lastPt.y;
     var d = Math.sqrt(dx * dx + dy * dy);
-    var step = Math.max(4, ED.brush * 0.55);
+    var step = Math.max(3, (ED.brush / 2) / (ED.scale || 1) * 0.6);
     var n = Math.min(80, Math.floor(d / step));
     for (var i = 1; i <= n; i++) edDab(ED.lastPt.x + dx * i / n, ED.lastPt.y + dy * i / n);
     if (!n) edDab(x, y);
@@ -2032,7 +2036,7 @@ function edDabAt(e) {
 
 function edShowBrush(e) {
   var r = edStage.getBoundingClientRect();
-  var d = Math.max(12, ED.brush * 2 * (ED.scale || 1));
+  var d = Math.max(12, ED.brush);
   edBrushEl.style.display = 'block';
   edBrushEl.style.width = d + 'px';
   edBrushEl.style.height = d + 'px';

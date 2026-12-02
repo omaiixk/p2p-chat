@@ -381,17 +381,17 @@ header{
   opacity:0;transition:opacity .3s ease;will-change:opacity}
 .pv-stage img.on{opacity:1}
 .pv-stage img.pv-ghost{z-index:2}
-#preview .cl{position:absolute;top:calc(14px + var(--sat));right:calc(16px + var(--sar));width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center}
+#preview .cl{position:absolute;top:calc(14px + var(--sat));right:calc(16px + var(--sar));width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center;z-index:6}
 #pvTip{position:absolute;left:50%;bottom:calc(34px + var(--sab));transform:translateX(-50%);
   font-size:12px;line-height:1;color:#dfe6ef;background:rgba(255,255,255,.12);backdrop-filter:blur(8px);
-  padding:8px 14px;border-radius:999px;opacity:0;transition:opacity .18s;pointer-events:none;white-space:nowrap}
+  padding:8px 14px;border-radius:999px;opacity:0;transition:opacity .18s;pointer-events:none;white-space:nowrap;z-index:6}
 #pvTip.on{opacity:1}
 #pvTip.bad{color:#ffc9c9;background:rgba(255,90,90,.16)}
 /* 预览底部：中清看够了，想看真·原图时按这个 */
 #pvFull{position:absolute;left:50%;bottom:calc(74px + var(--sab));transform:translateX(-50%);
   padding:10px 20px;border-radius:999px;font-size:13px;color:#fff;
   background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.24);
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .12s}
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .12s;z-index:6}
 #pvFull:active{transform:translateX(-50%) scale(.95)}
 /* 消息里的图换清晰档时轻轻化一下，避免"啪"地换一张 */
 @keyframes hdIn{from{opacity:.35}to{opacity:1}}
@@ -3985,8 +3985,22 @@ function openPreview(url, opt) {
     requestHd(pvFid, pvMid, pvTo, 'mid');
   }
 }
+/* 图片盒子是满屏的（object-fit 只在里面留黑边），所以"点图不关"必须按内容区判断，
+   否则点黑边也关不掉。 */
+function pvHitImage(e) {
+  var im = document.querySelector('#preview img.pv-img.on');
+  if (!im || !im.naturalWidth || !im.naturalHeight) return false;
+  var r = im.getBoundingClientRect();
+  var k = Math.min(r.width / im.naturalWidth, r.height / im.naturalHeight);
+  var w = im.naturalWidth * k, h = im.naturalHeight * k;
+  var x = e.clientX - (r.left + (r.width - w) / 2);
+  var y = e.clientY - (r.top + (r.height - h) / 2);
+  return x >= 0 && y >= 0 && x <= w && y <= h;
+}
 $('#preview').onclick = function (e) {
-  if (e.target.tagName === 'IMG') return;
+  if (e.target.closest('#pvFull')) return;
+  if (e.target.closest('.cl')) { pvClose(); return; }
+  if (pvHitImage(e)) return;
   pvClose();
 };
 $('#pvFull').onclick = function (e) {

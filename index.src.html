@@ -414,7 +414,7 @@ header{
 .sheet.qr{padding-top:0;align-items:center;text-align:center}
 .sheet.qr::before{content:none}
 .sheet.qr h3{margin:6px 0 16px}
-.qr-wrap{width:min(236px,62vw);margin:2px auto 16px;padding:12px;border-radius:20px;background:#fff;
+.qr-wrap{width:236px;max-width:62vw;margin:0 auto 16px;padding:12px;border-radius:20px;background:#fff;
   line-height:0;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 #qrCanvas{width:100%;height:auto;display:block}
 #qrCanvas[hidden]{display:none}
@@ -1914,6 +1914,7 @@ function takeoverRank() {
 var HO = { timer: null, tries: 0, canClaim: false, claimPeer: null, claimTries: 0, deadline: 0 };
 var HO_MAX_CLAIM = 3;      /* 每个节点最多抢 3 次 */
 var HO_CLAIM_MS = 24000;   /* 24 秒还没人抢到，就谁也别抢了，专心重连 */
+var HO_FIRST_MS = 150;     /* 判定房主没了以后，第一拍几乎立刻打出去 */
 
 function stopHandover() {
   if (HO.timer) { clearTimeout(HO.timer); HO.timer = null; }
@@ -1935,7 +1936,7 @@ function hostLost(force) {
       if (S.closed || S.role !== 'guest' || !S.joined) return;
       S.hostLostAt = 0;
       hostLost(true);
-    }, 6000);
+    }, 2500);
     return;
   }
   S.hostLostAt = Date.now();
@@ -1945,29 +1946,44 @@ function hostLost(force) {
   S.joined = false;
   setWait(true, TR('房主走了，正在换人…'));
   sysMsg('正在换房主…');
-  HO.canClaim = takeoverRank() === 0;   /* 排第一的先抢注，其余人先等它 */
   stopHandover();
   HO.deadline = Date.now() + HO_CLAIM_MS;
-  HO.timer = setTimeout(handoverStep, 500);
+  HO.timer = setTimeout(handoverStep, HO_FIRST_MS);
 }
 
 /* 交接调度：抢注 + 重连并行，谁先抢到谁当房主。
-   选人的依据只有一条——上位后要重建几条下行：
-   抢到的人要销毁自己的旧 peer，挂在它下面的每个下级都得重新连一次，
-   再往下不受影响（下级的下级连的是上级的固定 id，不随这次换人而断）。
-   所以"直接下级数"就是真实成本，分三档放开，不是一次全上：
-     第 1 拍  只要 0 个下级的（纯粹叶子，重建 0 条）
-     第 2–3 拍 放宽到 ≤2 个下级
-     第 4 拍起 谁都能上
+   两个闸门，按拍逐步放宽：
+   1) 代价闸（cost）：抢到的人要销毁自己的旧 peer，挂在它下面的每个下级都得
+      重新连一次，再往下不受影响（下级的下级连的是上级的固定 id，不随这次
+      换人而断）。所以"直接下级数"就是真实成本。
+   2) 名次闸（rank）：所有人按 peerId 哈希排一个固定顺序，同一拍只放前几名
+      去撞房间号。19 个人同时抢同一个 id，PeerServer 只认一个，剩下 18 个
+      白跑一轮信令，会把真正成功的那个一起拖慢——人越多越明显。
+     第 1 拍：rank ≤1 且 cost ≤2
+     第 2 拍：rank ≤3 且 cost ≤4
+     第 3 拍起：不限，谁都能上
    每个节点最多抢 HO_MAX_CLAIM 次；抢失败不再等于永久出局。 */
-var HANDOVER_GAP = 1500;
+var HANDOVER_GAP = 400;
 function handoverStep() {
   if (S.closed || S.role === 'host' || S.joined) { stopHandover(); return; }
   HO.tries++;
   var cost = S.down ? S.down.size : 0;                 /* 上位后要重建的下行条数 */
-  var cap = HO.tries === 1 ? 0 : (HO.tries <= 3 ? 2 : 99);
+  /* 第一拍就放到 ≤2：小分支顶上最多重连两条，代价跟"多等一拍"差不多，
+     但常见房间的房主直连人大多在这一档，能省掉两三秒的空等。 */
+  var cap = HO.tries === 1 ? 0 : (HO.tries <= 2 ? 4 : 99);
+  var rankCap = HO.tries === 1 ? 2 : (HO.tries === 2 ? 5 : 1e9);
+  var rank = takeoverRank();
   var inTime = !HO.deadline || Date.now() < HO.deadline;
-  if (inTime && cost <= cap && HO.claimTries < HO_MAX_CLAIM) claimHost();
+  /* 第一拍只放排序最靠前的那个叶子去抢，其余人这一拍一个信令都不发。
+     N-1 个人同时去撞"还空着的房间号"，全都会拿到 peer-unavailable，
+     这些白跑的请求会把唯一那个抢注请求挤慢，人越多越明显。 */
+  if (HO.tries === 1) {
+    if (inTime && rank === 0 && cost === 0) claimHost();
+    if (HO.timer) clearTimeout(HO.timer);
+    HO.timer = setTimeout(handoverStep, 600);
+    return;
+  }
+  if (inTime && rank <= rankCap && cost <= cap && HO.claimTries < HO_MAX_CLAIM) claimHost();
   rejoinAsGuest();
   if (HO.timer) clearTimeout(HO.timer);
   HO.timer = setTimeout(handoverStep, HANDOVER_GAP);
@@ -1982,15 +1998,17 @@ function claimHost() {
   var p = new Peer(APP + '-' + S.code, buildPeerOpts());
   HO.claimPeer = p;
   var done = false;
-  var fail = function () {
+  var fail = function (taken) {
     if (done) return; done = true;
     S.claiming = false;
-    HO.claimTries++;                   /* 记一次失败，下一拍还能再来，不再一票否决 */
+    /* 号被别人占了（unavailable-id）说明新房主已经上线：留一次兜底就够了，
+       别每一拍都去撞一遍，那只会让自己的重连晚几百毫秒。 */
+    HO.claimTries = taken ? 2 : HO.claimTries + 1;
     if (HO.claimPeer === p) HO.claimPeer = null;
     try { p.destroy(); } catch (e) {}
     rejoinAsGuest();
   };
-  var guard = setTimeout(fail, 3200);
+  var guard = setTimeout(fail, 1200);
   p.on('open', function (pid) {
     if (done) return; done = true; clearTimeout(guard);
     S.claiming = false; S.closed = false;
@@ -2049,9 +2067,19 @@ function claimHost() {
     broadcastRoster(); broadcastSnap();
   });
   p.on('error', function (e) {
-    if (e && e.type === 'unavailable-id') { fail(); return; }
-    fail();
+    fail(!!(e && e.type === 'unavailable-id'));
   });
+}
+
+/* 移交期间的重连不等调度拍子：一次连不上，150ms 后再来。
+   拍子间隔是给"抢注"留的节奏，重连没必要跟着慢慢走。 */
+function rejoinSoon() {
+  if (S.rejoinTick) return;
+  S.rejoinTick = setTimeout(function () {
+    S.rejoinTick = null;
+    if (S.closed || S.joined || S.role === 'host' || !S.code) return;
+    rejoinAsGuest();
+  }, 150);
 }
 
 /* 重新以访客身份连回房间（移交期间反复重试） */
@@ -2076,7 +2104,8 @@ function rejoinAsGuest() {
       if (done) return; done = true;
       S.rejoining = false;
       try { conn.close(); } catch (e) {}
-    }, 3000);
+      rejoinSoon();
+    }, 800);
     conn.on('open', function () {
       if (done) return; done = true; clearTimeout(guard);
       S.conns.set('host', conn);
@@ -2102,6 +2131,7 @@ function rejoinAsGuest() {
       if (done) return; done = true; clearTimeout(guard);
       S.rejoining = false;
       try { conn.close(); } catch (e) {}
+      rejoinSoon();
     });
   };
 
@@ -2115,7 +2145,7 @@ function rejoinAsGuest() {
   safeDestroy(S.peer);
   var np = new Peer(undefined, buildPeerOpts());
   S.peer = np;
-  var bootGuard = setTimeout(function () { S.rejoining = false; try { np.destroy(); } catch (e) {} }, 7000);
+  var bootGuard = setTimeout(function () { S.rejoining = false; try { np.destroy(); } catch (e) {} rejoinSoon(); }, 7000);
   np.on('open', function (pid) {
     clearTimeout(bootGuard);
     S.myId = pid;
@@ -2123,7 +2153,7 @@ function rejoinAsGuest() {
     wireGuestDown(np);
     tryAttach(np);
   });
-  np.on('error', function () { clearTimeout(bootGuard); S.rejoining = false; });
+  np.on('error', function () { clearTimeout(bootGuard); S.rejoining = false; rejoinSoon(); });
 }
 
 /* 访客也能被别人连（房主可能把它排成某个成员的下级） */
@@ -2158,7 +2188,7 @@ function wireGuestDown(p) {
    静默 30 秒 = 可疑（可能是手机切后台被节流，不踢，只把它从中继位置挪开，
    让它当叶子）；静默 5 分钟才算死，才断开。这样罕见节点掉线不会拖死整棵子树 */
 var hbTimer = null;
-var HB_MS = 5000, SUSPECT_MS = 30000, DEAD_MS = 5 * 60 * 1000, UP_STALE_MS = 45000, HOST_QUIET_MS = 9000;
+var HB_MS = 4000, SUSPECT_MS = 30000, DEAD_MS = 5 * 60 * 1000, UP_STALE_MS = 45000, HOST_QUIET_MS = 7000;
 var suspKey = '';
 
 function directConns() {
@@ -2209,7 +2239,7 @@ function hostHealth() {
 /* 访客：上行（某个成员）不吭声就改走房主，并请房主重排 */
 function guestHealth() {
   var now = Date.now();
-  /* 房主 16 秒没有任何帧 = 判为掉线，触发移交（若对方只是被后台节流，
+  /* 房主 7 秒没有任何帧 = 判为掉线，触发移交（若对方只是被后台节流，
      抢注会因房间号占用失败而自动退回，属于可自愈的误判） */
   if (S.joined && S.role === 'guest' && !S.hostLostAt &&
       now - (S.seen.get('host') || 0) > HOST_QUIET_MS) {

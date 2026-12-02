@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
 
+Disallow: /index.src.html
+Disallow: /_probe/
+
 Sitemap: https://omaiixk.github.io/p2p-chat/sitemap.xml

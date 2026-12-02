@@ -46,6 +46,26 @@ icon-180.png            iOS 主屏图标
 .nojekyll               关闭 GitHub Pages 的 Jekyll 处理
 ```
 
+## 开发构建与发布构建
+
+源码是 `index.src.html`（里面只有两个占位注释 `@devtools` / `@devguard`，**没有任何钩子代码**），发布产物由 `build.js` 生成：
+
+```bash
+node build.js          # → index.html        发布用，钩子全无
+node build.js --dev    # → index.dev.html    本地开发，钩子常开
+node build.js --probe  # → _probe/index.html 线上 E2E，带 noindex
+```
+
+| | 内部状态 `__p2p` | 调试探测 | 用途 |
+|---|---|---|---|
+| `index.html` | 无 | 开启 | 发布 |
+| `index.dev.html` | 有（localhost / `?devtools=1`） | 跳过 | 本地开发、自动化 |
+| `_probe/index.html` | 同上 | 跳过 | 线上跑 E2E，测完删 |
+
+发布构建会**断言**产物里不含 `__p2p` / `__guard` / `DEV_TOOLS`，漏一处就退出非零，`push.sh` 也会先跑这一步再推。`index.dev.html` 和 `_probe/` 都在 `.gitignore` 里，不会进仓库。
+
+线上跑自动化：把 `_probe/` 整个目录传上去，用 `https://…/p2p-chat/_probe/?devtools=1` 打开——钩子只在带这个参数时挂上，路人看到的仍是普通页面。**测完立刻删**，带钩子的构建留在公网就等于公开。
+
 ## 本地运行
 
 ```bash

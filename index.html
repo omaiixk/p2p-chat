@@ -1581,9 +1581,7 @@ function wireGuestDown(p) {
     conn.on('error', function () {});
   });
 }
-/* 调试句柄只挂在本地开发主机上；线上 window 上没有任何通往内部状态的门 */
-var DEV_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/.test(location.hostname) || location.protocol === 'file:';
-if (DEV_HOST) { try { window.__p2p = S; } catch (e) {} }
+
 
 /* 心跳：每个节点每 8 秒探活一次自己的直连。
    静默 30 秒 = 可疑（可能是手机切后台被节流，不踢，只把它从中继位置挪开，
@@ -3902,7 +3900,7 @@ function guardApply(on) {
 }
 
 (function () {
-  if (DEV_HOST) { try { window.__guard = guardApply; } catch (e) {} return; }
+  
 
   /* 用 debugger 计时代替"窗口尺寸差"：尺寸差在无头浏览器、远程桌面、缩放窗口下会误报，
      把正常用户锁死；debugger 没接调试器时是空操作，接了才会真的停住。 */

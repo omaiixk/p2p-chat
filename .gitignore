@@ -3,3 +3,5 @@ Thumbs.db
 node_modules/
 *.log
 .tmp-tool-results/
+index.dev.html
+_probe/

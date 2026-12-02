@@ -1,0 +1,3945 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#08090c">
+<meta name="color-scheme" content="dark">
+<meta name="format-detection" content="telephone=no,email=no,address=no">
+<!-- iOS 全屏 / 状态栏 / 主屏图标 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="闪聊">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<!-- Android：可安装 + 独立窗口 -->
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="./manifest.webmanifest">
+<title>P2P 闪聊 · 免注册的网页聊天室，消息不落服务器</title>
+<meta name="description" content="打开网页、建个房间、发条链接就能聊。基于 WebRTC 的点对点网页聊天室，不用注册、不用装 App、消息不存服务器；支持图片、视频、语音、闪照、消息撤回和群公告。">
+<meta name="keywords" content="网页聊天室,在线聊天,P2P聊天,无需注册聊天,闪照,阅后即焚,WebRTC">
+<link rel="canonical" href="https://omaiixk.github.io/p2p-chat/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="P2P 闪聊">
+<meta property="og:title" content="P2P 闪聊 · 免注册的网页聊天室">
+<meta property="og:description" content="建个房间、发条链接就能聊。WebRTC 点对点直连，消息不存服务器，支持闪照与撤回。">
+<meta property="og:url" content="https://omaiixk.github.io/p2p-chat/">
+<meta property="og:image" content="https://omaiixk.github.io/p2p-chat/icon-512.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="P2P 闪聊 · 免注册的网页聊天室">
+<meta name="twitter:description" content="建个房间、发条链接就能聊。WebRTC 点对点直连，消息不存服务器。">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication",
+ "name":"P2P 闪聊","alternateName":"P2P Chat",
+ "url":"https://omaiixk.github.io/p2p-chat/",
+ "applicationCategory":"CommunicationApplication",
+ "operatingSystem":"Web, Android, iOS",
+ "browserRequirements":"需要支持 WebRTC 的现代浏览器",
+ "description":"免注册的网页点对点聊天室：建房间、发链接即可开聊，消息不存服务器，支持图片、视频、语音、闪照与撤回。",
+ "offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"}}
+</script>
+<style>
+:root{
+  --bg:#08090c;
+  --surface:#0e1116;
+  --surface2:#171b22;
+  --surface3:#1f242d;
+  --line:rgba(255,255,255,.075);
+  --line2:rgba(255,255,255,.14);
+  --txt:#e9edf4;
+  --dim:#78818f;
+  --dim2:#59616e;
+  --acc:#34d3b0;
+  --acc-dim:#1d9b83;
+  --acc-ink:#04140f;
+  --danger:#e2644f;
+  --vh:100vh;
+  --vvt:0px;
+  --sat:env(safe-area-inset-top,0px);
+  --sab:env(safe-area-inset-bottom,0px);
+  --sal:env(safe-area-inset-left,0px);
+  --sar:env(safe-area-inset-right,0px);
+}
+@supports (height:100dvh){:root{--vh:100dvh}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{
+  margin:0;padding:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;
+  position:fixed;inset:0;              /* 页面不可滚动：键盘弹出时浏览器无处可滚，输入框不会被顶飞 */
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;
+  touch-action:manipulation;              /* 干掉双击缩放与 300ms 点击延迟 */
+  -webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none;             /* iOS 长按不再弹系统菜单 */
+}
+input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+body{
+  background:var(--bg);color:var(--txt);
+  font:15px/1.55 system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+body::before{
+  content:"";position:fixed;left:-20%;right:-20%;top:-30%;height:60%;z-index:0;pointer-events:none;
+  background:radial-gradient(50% 50% at 50% 50%,rgba(52,211,176,.10),transparent 72%);
+}
+button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+input,textarea{font-family:inherit;font-size:16px;color:var(--txt);background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:11px 14px;outline:none;width:100%;transition:border-color .18s,background .18s}
+input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.11);border-radius:3px}
+::-webkit-scrollbar-track{background:transparent}
+
+/* 图标 */
+.ic{width:20px;height:20px;flex:0 0 auto;display:block;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.ic-fill{fill:currentColor;stroke:none}
+
+/* ============ 入口 ============ */
+#gate{position:fixed;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;padding:26px;padding-top:calc(26px + var(--sat));padding-bottom:calc(26px + var(--sab));overflow-y:auto;-webkit-overflow-scrolling:touch}
+.gwrap{width:100%;max-width:350px;text-align:center}
+.logo{
+  width:70px;height:70px;margin:0 auto 20px;border-radius:23px;
+  background:linear-gradient(150deg,#4ee0bd,#178a74);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 16px 40px rgba(52,211,176,.26),inset 0 1px 0 rgba(255,255,255,.45);
+}
+h1{font-size:23px;margin:0 0 7px;letter-spacing:.4px;font-weight:700}
+.sub{color:var(--dim);font-size:13px;margin:0 0 28px;letter-spacing:.2px}
+.gwrap input{margin-bottom:11px;text-align:center;height:50px;border-radius:14px}
+.link{display:block;width:100%;color:var(--dim);font-size:13px;padding:11px;transition:color .15s}
+.link:active{color:var(--txt)}
+.link[hidden]{display:none}
+#gate.invite .sub{color:var(--acc);margin-bottom:22px}
+.tip{min-height:18px;color:var(--danger);font-size:12.5px;margin:12px 0 0;line-height:1.5}
+.tip.info{color:var(--dim)}
+
+/* ============ 主界面 ============ */
+#app{position:fixed;left:0;right:0;top:0;height:var(--vh);z-index:1;display:none;flex-direction:column}
+#app.on{display:flex}
+header{
+  flex:0 0 auto;display:flex;align-items:center;gap:8px;
+  padding:calc(9px + var(--sat)) calc(10px + var(--sar)) 9px calc(10px + var(--sal));
+  background:rgba(14,17,22,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border-bottom:1px solid var(--line);
+}
+.hd-title{flex:1;min-width:0;padding:0 2px}
+.hd-title b{display:block;font-size:15px;font-weight:600;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd-title span{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd-title span::before{content:"";flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px rgba(52,211,176,.14)}
+.hbtn{width:38px;height:38px;flex:0 0 auto;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#a8b1c0;transition:background .15s,color .15s}
+.hbtn .ic{width:20px;height:20px;stroke-width:1.85}
+.hbtn:active{background:var(--surface2);color:var(--txt)}
+
+/* 群公告条 */
+#pin{
+  flex:0 0 auto;margin:8px calc(10px + var(--sar)) 0 calc(10px + var(--sal));
+  border:1px solid rgba(52,211,176,.22);border-radius:14px;
+  background:linear-gradient(180deg,rgba(52,211,176,.10),rgba(52,211,176,.025));
+  overflow:hidden;
+}
+#pin[hidden]{display:none}
+#pin.empty{border-style:dashed;border-color:var(--line2);background:none;cursor:pointer}
+.pin-top{display:flex;align-items:center;gap:6px;padding:8px 10px 2px 12px;min-height:22px}
+.pin-ic{width:14px;height:14px;stroke-width:1.9;color:var(--acc);opacity:.9}
+.pin-top b{font-size:11.5px;font-weight:600;letter-spacing:.4px;color:var(--acc)}
+#pin.empty .pin-top b,#pin.empty .pin-ic{color:var(--dim)}
+.pin-act{margin-left:auto;font-size:11.5px;color:var(--dim);padding:3px 7px;border-radius:8px}
+.pin-act:active{background:rgba(255,255,255,.07)}
+.pin-act.icon-only{margin-left:4px;padding:4px 5px;display:flex}
+.pin-act.icon-only .ic{width:14px;height:14px}
+#pinMore[hidden],.pin-act[hidden]{display:none}
+.pin-body{
+  display:flex;gap:10px;align-items:flex-start;
+  padding:1px 12px 9px;font-size:13px;line-height:1.5;color:#c7cfda;
+}
+.pin-text{
+  flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;
+  max-height:calc(3 * 1.5em + 2px);overflow:hidden;
+}
+#pin.open .pin-text{max-height:40vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.pin-thumb{
+  flex:0 0 auto;width:64px;height:64px;border-radius:10px;object-fit:contain;
+  border:1px solid var(--line2);background:#0b0b0b;
+  -webkit-user-drag:none;
+}
+.pin-thumb[hidden]{display:none}
+#pin.imgonly .pin-body{justify-content:center;padding-bottom:12px}
+#pin.imgonly .pin-text{display:none}
+#pin.imgonly .pin-thumb{width:112px;height:112px}
+#pin.empty .pin-body{color:var(--dim2);padding-bottom:9px}
+
+#pin.fresh{animation:pinIn .5s cubic-bezier(.22,1,.36,1)}
+@keyframes pinIn{0%{transform:translateY(-6px);opacity:0}60%{opacity:1}100%{transform:none;opacity:1}}
+.nt-count{display:flex;justify-content:flex-end;font-size:11.5px;color:var(--dim2);margin:-4px 2px 4px}
+.nt-img{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 8px}
+.nt-img img{width:64px;height:64px;border-radius:10px;object-fit:contain;border:1px solid var(--line2);background:#000}
+.nt-img img[hidden]{display:none}
+.nt-pick{display:flex;align-items:center;gap:6px;height:38px;padding:0 12px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);font-size:13px;color:var(--txt)}
+.nt-pick[hidden]{display:none}
+.nt-pick .ic{width:16px;height:16px;opacity:.75}
+.nt-pick.del{color:var(--danger);border-color:rgba(226,100,79,.3);background:rgba(226,100,79,.08)}
+.nt-pick:active{transform:scale(.97)}
+
+.hoinfo{
+  font-size:12px;line-height:1.55;color:var(--dim);background:rgba(255,255,255,.045);
+  border:1px solid var(--line);border-radius:10px;padding:9px 11px;
+}
+.hopick{width:100%;margin:2px 0 4px}
+.hopick[hidden]{display:none!important}
+.hopick .hrow{display:flex;gap:4px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.hopick .hrow button{
+  flex:1;border:0;background:transparent;color:var(--dim);font-size:12.5px;font-weight:600;
+  font-family:inherit;padding:8px 4px;border-radius:9px;cursor:pointer;transition:background .18s,color .18s;
+}
+.hopick .hrow button.on{background:rgba(52,211,176,.15);color:var(--acc);box-shadow:inset 0 0 0 1px rgba(52,211,176,.22)}
+.hopick .hint{font-size:10.5px;color:var(--dim2);text-align:center;margin-top:5px}
+
+#list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px calc(12px + var(--sar)) 14px calc(12px + var(--sal));overscroll-behavior:contain;position:relative}
+.sys{text-align:center;color:#6c7480;font-size:11.5px;margin:12px 0;user-select:none;letter-spacing:.2px}
+
+.msg{display:flex;gap:8px;margin:9px 0 4px;align-items:flex-end;max-width:100%}
+.msg.me{flex-direction:row-reverse}
+.msg .av{
+  width:30px;height:30px;flex:0 0 auto;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:12.5px;font-weight:600;color:#fff;letter-spacing:0;
+  background:hsl(var(--h,170) 44% 36%);
+  user-select:none;margin-bottom:2px;position:relative;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.09);
+}
+/* 房主：头像描金边 + 右下角皇冠徽标 */
+.msg .av.host{box-shadow:inset 0 0 0 1.5px rgba(246,200,106,.9),0 0 10px rgba(246,200,106,.22)}
+.msg .av .hb{
+  position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(160deg,#f9d888,#d9861c);
+  box-shadow:0 0 0 2px var(--bg),0 1px 3px rgba(0,0,0,.5);
+}
+.msg .av .hb svg{width:9px;height:9px;fill:#3a2402}
+.htag{
+  font-size:9.5px;font-weight:700;letter-spacing:.3px;vertical-align:1px;
+  color:#3a2402;background:linear-gradient(160deg,#f9d888,#e09a2c);
+  border-radius:4px;padding:0 3.5px;margin-left:1px;
+}
+.msg .stack{display:flex;flex-direction:column;min-width:0;max-width:calc(100% - 46px)}
+.msg.me .stack{align-items:flex-end}
+.msg .meta{font-size:11px;color:var(--dim2);margin:0 0 4px;padding:0 5px;display:flex;gap:7px;align-items:baseline}
+.msg .body{
+  border-radius:16px;padding:9px 13px;word-break:break-word;white-space:pre-wrap;
+  max-width:100%;font-size:15px;line-height:1.5;
+  box-shadow:0 1px 2px rgba(0,0,0,.28);
+}
+.msg.other .body{background:var(--surface2);border:1px solid var(--line);border-radius:16px 16px 16px 5px}
+.msg.me .body{background:linear-gradient(158deg,#22705f,#175446);border:1px solid rgba(52,211,176,.18);border-radius:16px 16px 5px 16px}
+.msg .body.pad0{padding:4px;background:transparent;border:0;box-shadow:none}
+
+/* 连发消息合并 */
+.msg.grp{margin-top:3px}
+.msg.grp .meta{display:none}
+.msg.grp .av{visibility:hidden}
+
+/* 传输进度 */
+.ph{display:flex;flex-direction:column;gap:8px;min-width:152px;font-size:13px;color:var(--dim);padding:1px 1px 2px}
+.ph .row{display:flex;align-items:center;gap:8px}
+.ph .row .ic{width:16px;height:16px;opacity:.7}
+.ph b{margin-left:auto;color:var(--acc);font-variant-numeric:tabular-nums;font-size:12.5px;font-weight:600}
+.ph .track{display:block;height:3px;border-radius:2px;background:rgba(255,255,255,.09);overflow:hidden}
+.ph .track u{display:block;height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--acc-dim),var(--acc));transition:width .2s ease}
+.ph.err{color:var(--danger)}
+.ph.err .track{display:none}
+.ph.err b{display:none}
+
+/* 媒体 */
+.pic{display:block;max-width:100%;max-height:44vh;border-radius:13px;object-fit:contain;background:#05070a}
+.vid{display:block;max-width:100%;max-height:44vh;border-radius:13px;background:#05070a}
+
+/* 多图格子（相册） */
+.album{display:grid;gap:3px;width:min(238px,62vw);border-radius:14px;overflow:hidden}
+.album .cell{position:relative;overflow:hidden;background:#0a0e13;aspect-ratio:1}
+.album .cell img{display:block;width:100%;height:100%;object-fit:cover}
+.album.n2{grid-template-columns:1fr 1fr}
+.album.n3{grid-template-columns:1.55fr 1fr;grid-template-rows:1fr 1fr;aspect-ratio:3/2}
+.album.n3 .cell{aspect-ratio:auto}
+.album.n3 .cell:first-child{grid-row:span 2}
+.album.n4{grid-template-columns:1fr 1fr}
+.album.n5{grid-template-columns:repeat(3,1fr)}
+.album .cell.loading::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,rgba(255,255,255,.03),rgba(255,255,255,.13),rgba(255,255,255,.03));background-size:200% 100%;animation:shim 1.3s linear infinite}
+@keyframes shim{from{background-position:200% 0}to{background-position:-100% 0}}
+.album .pct{position:absolute;left:0;right:0;bottom:5px;text-align:center;font-size:10.5px;font-weight:600;color:#d8f6ee;text-shadow:0 1px 4px rgba(0,0,0,.85);pointer-events:none;font-variant-numeric:tabular-nums}
+.album .cell.err{display:flex;align-items:center;justify-content:center;background:rgba(226,100,79,.10)}
+.album .cell.err .pct{position:static;color:var(--danger);font-size:11px}
+
+/* 语音 */
+.voice{display:flex;align-items:center;gap:11px;min-width:158px;padding:1px 0}
+.voice .vbtn{width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.13);display:flex;align-items:center;justify-content:center;flex:0 0 auto;transition:background .15s}
+.voice .vbtn .ic{width:13px;height:13px}
+.voice .vbtn:active{background:rgba(255,255,255,.24)}
+.voice .wave{flex:1;height:22px;display:flex;align-items:center;gap:2.5px}
+.voice .wave i{flex:1;background:currentColor;opacity:.38;border-radius:2px;height:30%}
+.voice.playing .wave i{opacity:.9;animation:wv .9s ease-in-out infinite alternate}
+.voice .wave i:nth-child(2n){height:64%}
+.voice .wave i:nth-child(3n){height:94%}
+.voice .wave i:nth-child(5n){height:44%}
+@keyframes wv{from{transform:scaleY(.52)}to{transform:scaleY(1.12)}}
+.voice .vdur{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;flex:0 0 auto}
+
+/* 闪照方形占位气泡 */
+.flashcard{width:124px;height:124px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;
+  background:linear-gradient(155deg,#333b46,#222932);border:1px solid rgba(255,255,255,.075);
+  color:#dfe6f0;font-size:13px;letter-spacing:.5px;transition:transform .12s,background .15s}
+.flashcard .ic{width:23px;height:23px;opacity:.72}
+.flashcard:active{transform:scale(.965);background:linear-gradient(155deg,#3a4450,#252d37)}
+.flashcard.done{background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.05);color:var(--dim2);font-size:12px}
+.flashcard.done .ic{opacity:.42}
+.msg .body.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
+
+/* ============ 输入区 ============ */
+#composer{flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal));background:rgba(14,17,22,.94);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line)}
+#input{flex:1;max-height:112px;resize:none;border-radius:22px;padding:11px 16px;line-height:1.4;background:var(--surface2);border:1px solid var(--line)}
+.cbtn{width:42px;height:42px;flex:0 0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--surface2);border:1px solid var(--line);color:var(--txt);transition:transform .12s,background .15s,opacity .2s}
+.cbtn .ic{width:21px;height:21px}
+.cbtn:active{transform:scale(.92);background:var(--surface3)}
+.cbtn.send{background:linear-gradient(150deg,#3fdcb8,#1a8f78);border:0;color:var(--acc-ink);box-shadow:0 4px 16px rgba(52,211,176,.26)}
+.cbtn.send .ic{stroke-width:2.3}
+.cbtn.send.off{opacity:.32;box-shadow:none;pointer-events:none}
+.cbtn.rec{border-color:rgba(226,100,79,.55);color:var(--danger);background:rgba(226,100,79,.1);animation:pulse 1.3s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 7px rgba(226,100,79,.13)}}
+#recBar{display:none;align-items:center;gap:10px;padding:10px 16px;background:rgba(20,16,16,.95);border-top:1px solid rgba(226,100,79,.2);color:var(--danger);font-size:13px}
+#recBar.on{display:flex}
+#recBar .dot{width:8px;height:8px;border-radius:50%;background:var(--danger);animation:pulse 1.3s infinite}
+#recBar .end{margin-left:auto;padding:8px 16px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);color:var(--txt);font-size:13px}
+
+/* ============ 弹层 ============ */
+.modal{position:fixed;inset:0;background:rgba(3,5,8,.66);display:none;align-items:flex-end;justify-content:center;z-index:60;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.modal.on{display:flex;animation:fadeIn .16s ease}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.modal .hint{font-size:12px;line-height:1.5;color:var(--dim);background:var(--surface2);
+  border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:2px 0 12px;word-break:break-word}
+.sheet{
+  width:100%;max-width:520px;background:var(--surface);
+  border-radius:24px 24px 0 0;border-top:1px solid var(--line2);
+  padding:16px 18px calc(18px + var(--sab));
+  max-height:88vh;overflow-y:auto;
+  box-shadow:0 -24px 60px rgba(0,0,0,.5);
+  animation:slideUp .22s cubic-bezier(.22,1,.36,1);
+}
+@keyframes slideUp{from{transform:translateY(22px);opacity:.6}to{transform:translateY(0);opacity:1}}
+.sheet::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.16);margin:-4px auto 16px}
+.sheet h3{margin:0 0 18px;font-size:16px;font-weight:650}
+.sheet label{display:block;font-size:12.5px;color:var(--dim);margin-bottom:13px}
+.sheet label input,.sheet label textarea{margin-top:7px}
+.sheet code{background:var(--surface2);padding:1px 5px;border-radius:4px;font-size:11.5px;color:var(--acc)}
+.sheet .row{display:flex;gap:10px}
+.sheet .row>label{flex:1;min-width:0}
+.sheet .row.chk{display:flex;align-items:center;gap:10px;color:var(--txt);font-size:13.5px;margin-bottom:16px}
+.sheet .row.chk input{width:auto;height:auto;margin:0;transform:scale(1.15);flex:0 0 auto}
+.sheet .sbtn{width:100%;height:48px;border-radius:14px;background:linear-gradient(150deg,#3fdcb8,#1a8f78);color:var(--acc-ink);font-weight:700;margin-top:6px;transition:transform .12s}
+.sheet .sbtn:active{transform:scale(.98)}
+.sheet .sbtn.ghost{background:var(--surface2);color:var(--txt);border:1px solid var(--line);font-weight:500;margin-top:10px}
+
+.sheet.actions{padding:16px 12px calc(14px + var(--sab))}
+.sheet.actions button{display:flex;align-items:center;gap:15px;width:100%;padding:15px 14px;border-radius:14px;font-size:15px;text-align:left;transition:background .15s}
+.sheet.actions button:active{background:var(--surface2)}
+.sheet.actions .ic{width:21px;height:21px;color:var(--acc);stroke-width:1.8}
+.sheet.actions button.dim{color:var(--dim)}
+.sheet.actions button.dim .ic{color:var(--dim)}
+.sheet.actions button.disabled{opacity:.4}
+
+/* ============ 闪照 ============ */
+#flashLayer{position:fixed;inset:0;background:#000;display:none;z-index:80;align-items:center;justify-content:center;flex-direction:column;transition:filter .18s;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
+#flashLayer.on{display:flex}
+#flashLayer.hide{filter:blur(30px) brightness(.18)}
+#flashCanvas{max-width:100%;max-height:82vh;display:block;opacity:0;transition:opacity .06s}
+#flashLayer.show #flashCanvas{opacity:1}
+#flashHold{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#7b8493;font-size:13px;letter-spacing:.6px;pointer-events:none}
+#flashHold .ic{width:30px;height:30px;opacity:.55}
+#flashLayer.show #flashHold{display:none}
+#flashHint{position:absolute;bottom:calc(30px + var(--sab));color:#8b93a1;font-size:12px;z-index:2;letter-spacing:.3px;opacity:0;transition:opacity .1s}
+#flashLayer.show #flashHint{opacity:1}
+
+/* ============ 预览 ============ */
+#preview{position:fixed;inset:0;background:rgba(0,0,0,.96);display:none;z-index:70;align-items:center;justify-content:center}
+#preview.on{display:flex}
+#preview img{max-width:100%;max-height:100%;object-fit:contain}
+#preview .cl{position:absolute;top:calc(14px + var(--sat));right:calc(16px + var(--sar));width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center}
+
+#toast{
+  position:fixed;left:50%;bottom:92px;transform:translate(-50%,12px) scale(.97);
+  background:rgba(31,36,45,.97);border:1px solid var(--line2);color:var(--txt);
+  padding:11px 19px;border-radius:13px;font-size:13.5px;opacity:0;pointer-events:none;
+  transition:opacity .2s,transform .2s;z-index:99;max-width:88vw;text-align:center;
+  box-shadow:0 10px 30px rgba(0,0,0,.4);
+}
+#toast.on{opacity:1;transform:translate(-50%,0) scale(1)}
+
+/* ============ 移动端细化 ============ */
+/* 系统长按菜单、文本选中、图片拖拽一律关掉，长按交互全部自定义 */
+html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+input,textarea{-webkit-user-select:text;user-select:text}
+img{-webkit-user-drag:none;user-drag:none}
+.pic,.vid{max-height:min(44vh,340px)}
+
+/* 小屏（iPhone SE / 窄安卓） */
+@media (max-width:375px){
+  .msg .body{font-size:14.5px;padding:8px 12px}
+  .msg .stack{max-width:calc(100% - 42px)}
+  .msg .av{width:28px;height:28px;font-size:12px}
+  .cbtn{width:39px;height:39px}
+  .cbtn .ic{width:19px;height:19px}
+  .voice{min-width:140px}
+}
+/* 横屏矮屏 */
+@media (orientation:landscape) and (max-height:520px){
+  .pic,.vid{max-height:62vh}
+  #gate{padding-top:calc(14px + var(--sat));padding-bottom:calc(14px + var(--sab))}
+  .logo{width:52px;height:52px;border-radius:17px;margin-bottom:12px}
+  h1{font-size:20px}
+  .sub{margin-bottom:16px}
+  #flashTop{padding-top:calc(6px + var(--sat))}
+}
+/* iOS */
+html.ios header{padding-top:calc(8px + var(--sat))}
+html.ios #composer{padding-bottom:calc(6px + var(--sab))}
+html.ios #list{padding-bottom:18px}
+/* Android */
+html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
+
+/* ============ 长按气泡菜单（对齐 IM 习惯，替代底部抽屉） ============ */
+#menuMask{position:fixed;inset:0;z-index:70;display:none}
+#menuMask.on{display:block}
+#menu{
+  position:fixed;z-index:71;display:none;padding:5px;min-width:126px;
+  background:#242b35;border:1px solid rgba(255,255,255,.1);border-radius:14px;
+  box-shadow:0 18px 44px rgba(0,0,0,.58),0 2px 8px rgba(0,0,0,.4);
+  transform-origin:var(--ox,50%) var(--oy,100%);
+}
+#menu.on{display:block;animation:menuIn .13s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes menuIn{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:scale(1)}}
+#menu button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 13px;border-radius:10px;font-size:14.5px;color:var(--txt);white-space:nowrap}
+#menu button:active{background:rgba(255,255,255,.08)}
+#menu button.danger{color:var(--danger)}
+#menu button[disabled]{opacity:.4;pointer-events:none}
+#menu .ic{width:17px;height:17px;opacity:.9}
+#menu .arrow{position:absolute;width:11px;height:11px;background:#242b35;transform:rotate(45deg);left:var(--ax,50%);margin-left:-6px}
+#menu:not(.below) .arrow{bottom:-6px;border-right:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
+#menu.below .arrow{top:-6px;border-left:1px solid rgba(255,255,255,.1);border-top:1px solid rgba(255,255,255,.1)}
+
+/* ============ 图片编辑器 ============ */
+#editor{
+  position:fixed;inset:0;z-index:92;background:#05070a;display:none;flex-direction:column;
+  padding-top:var(--sat);padding-bottom:var(--sab);
+}
+#editor.on{display:flex}
+.ed-top{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px}
+.ed-text{padding:10px 12px;border-radius:10px;font-size:15px;color:var(--dim);transition:background .15s}
+.ed-text:active{background:var(--surface2)}
+.ed-text.primary{color:var(--acc);font-weight:600}
+.ed-tabs{display:flex;gap:3px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.ed-tab{display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:9px;font-size:13px;color:var(--dim);transition:.15s}
+.ed-tab .ic{width:16px;height:16px}
+.ed-tab.on{background:var(--surface3);color:var(--txt);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.ed-stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:14px;touch-action:none}
+#edCanvas{display:block;max-width:100%;max-height:100%;border-radius:4px;background:#000;box-shadow:0 8px 34px rgba(0,0,0,.55);touch-action:none}
+#edCrop{position:absolute;display:none;border:1.5px solid #fff;outline:1px solid rgba(0,0,0,.45);box-shadow:0 0 0 9999px rgba(0,0,0,.52);touch-action:none}
+#edCrop.on{display:block}
+#edCrop i{position:absolute;width:18px;height:18px;background:#fff;border-radius:50%;box-shadow:0 1px 6px rgba(0,0,0,.55)}
+#edCrop i::before{content:"";position:absolute;inset:-15px}
+#edCrop i[data-h="nw"]{left:-9px;top:-9px}
+#edCrop i[data-h="ne"]{right:-9px;top:-9px}
+#edCrop i[data-h="sw"]{left:-9px;bottom:-9px}
+#edCrop i[data-h="se"]{right:-9px;bottom:-9px}
+#edBrush{
+  position:absolute;display:none;border-radius:50%;pointer-events:none;
+  border:1.5px solid rgba(255,255,255,.9);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.45),0 0 10px rgba(0,0,0,.5);
+  transform:translate(-50%,-50%);z-index:2;
+}
+.ed-bar{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:10px 12px 16px}
+#edReset,#edUndo,.ed-sizes{flex:0 0 auto}
+.ed-tip{flex:1;min-width:0;font-size:12px;color:var(--dim);opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed-sizes{display:flex;gap:3px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.ed-sizes button{padding:8px 15px;border-radius:9px;font-size:13px;color:var(--dim);transition:.15s}
+.ed-sizes button.on{background:var(--surface3);color:var(--txt)}
+.ed-mini{display:flex;align-items:center;gap:6px;padding:9px 14px;border-radius:11px;
+  background:var(--surface2);border:1px solid var(--line);font-size:13px;color:var(--txt);transition:.15s}
+.ed-mini .ic{width:15px;height:15px}
+.ed-mini:active{background:var(--surface3)}
+.ed-mini[disabled]{opacity:.35;pointer-events:none}
+#edReset,#edUndo{margin-left:auto}
+#edSizes{margin-right:auto}
+
+/* 长按时气泡轻微回弹 + 消息入场动效 */
+.msg .body{transition:transform .12s ease}
+.msg.press .body{transform:scale(.965)}
+@keyframes msgIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+.msg.new{animation:msgIn .18s ease-out}
+
+/* 调试防护：检测到开发者工具时锁住敏感区 */
+#guardBar{position:fixed;left:0;right:0;top:0;z-index:120;display:none;
+  padding:calc(9px + var(--sat)) 16px 9px;background:linear-gradient(180deg,#3a1317,#261013);
+  border-bottom:1px solid #5d2128;color:#f3c7c7;font-size:12.5px;line-height:1.45;text-align:center}
+#guardBar.on{display:block}
+#guardBar b{display:block;color:#ff9090;font-size:13.5px;margin-bottom:3px;letter-spacing:.3px}
+body.guarded #list{filter:blur(9px);pointer-events:none}
+body.guarded #pin{filter:blur(3px);pointer-events:none}
+body.guarded #composer{pointer-events:none;opacity:.45}
+body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条让位，别压住房间名 */
+.sgt{margin:0 0 16px;padding:13px 13px 5px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.02)}
+.sgt[hidden]{display:none!important}
+.sgt-h{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.sgt-h b{font-size:13px;letter-spacing:.5px;color:var(--txt)}
+.sgt-h i{font-style:normal;font-size:10.5px;color:var(--dim2);padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.sgt .hint{margin-bottom:10px}
+.sgt .row.chk{align-items:flex-start;margin-bottom:12px}
+.sgt .row.chk input{margin-top:2px}
+.sgt .row.chk span b{display:block;font-size:13px;font-weight:600;color:var(--txt)}
+.sgt .row.chk span i{display:block;font-style:normal;font-size:11.5px;color:var(--dim2);margin-top:3px;line-height:1.45}
+.modes{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.mode{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;border-radius:16px;
+  background:var(--surface2);border:1px solid var(--line);text-align:left;font-family:inherit;
+  transition:transform .14s,background .18s,border-color .18s}
+.mode:active{transform:scale(.985);background:var(--surface3)}
+.mode:disabled{opacity:.5;transform:none}
+.mode .mi{width:38px;height:38px;flex:0 0 auto;border-radius:12px;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.mode .mi .ic{width:19px;height:19px;color:var(--txt)}
+.mode .mt{flex:1;min-width:0}
+.mode .mt b{display:block;font-size:15px;font-weight:650;letter-spacing:.3px;color:var(--txt)}
+.mode .mt i{display:block;font-style:normal;font-size:11.5px;color:var(--dim2);margin-top:3px;line-height:1.4}
+.mode .ma{color:var(--dim2);font-size:21px;line-height:1;padding-right:2px}
+.mode.main{background:linear-gradient(150deg,rgba(65,220,184,.15),rgba(26,144,120,.07));border-color:rgba(52,211,176,.28)}
+.mode.main .mi{background:linear-gradient(150deg,#41dcb8,#1a9078);border:0}
+.mode.main .mi .ic{color:var(--acc-ink);stroke-width:2.4}
+.mode.main .ma{color:rgba(65,220,184,.7)}
+#gate.mc #modes,#gate.mj #modes{display:none}
+.panel{display:none;text-align:left}
+#gate.mc #panelCreate,#gate.mj #panelJoin{display:block;animation:pIn .24s cubic-bezier(.22,1,.36,1)}
+@keyframes pIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.pback{border:0;background:transparent;color:var(--dim);font-size:13px;padding:0 0 12px;font-family:inherit}
+.pback:active{color:var(--txt)}
+.pblock{margin-bottom:13px}
+.plabel{font-size:11.5px;color:var(--dim2);letter-spacing:.7px;margin-bottom:7px}
+.pacode{display:flex;align-items:center;gap:10px;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:11px 12px 11px 16px}
+.pacode b{flex:1;font-size:24px;font-weight:600;letter-spacing:.26em;padding-left:.26em;font-variant-numeric:tabular-nums;color:var(--txt)}
+.pacode button{border:0;background:rgba(255,255,255,.07);color:var(--acc);font-size:12px;padding:8px 11px;
+  border-radius:9px;font-family:inherit;transition:background .15s;flex:0 0 auto}
+.pacode button:active{background:rgba(255,255,255,.13)}
+.go{width:100%;height:52px;border-radius:15px;border:0;font-size:15.5px;font-weight:700;font-family:inherit;
+  background:linear-gradient(150deg,#41dcb8,#1a9078);color:var(--acc-ink);
+  box-shadow:0 10px 28px rgba(52,211,176,.24);margin-top:5px;transition:transform .12s,opacity .15s}
+.go:active{transform:scale(.985)}
+.go:disabled{opacity:.5}
+.codes{position:relative;margin:0 0 14px}
+.codes input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;opacity:0;
+  border:0;background:transparent;font-size:16px;caret-color:transparent;color:transparent;z-index:2}
+.cells{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
+.cells i{position:relative;display:flex;align-items:center;justify-content:center;height:58px;border-radius:13px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);font-style:normal;font-size:22px;font-weight:600;
+  font-variant-numeric:tabular-nums;color:var(--txt);transition:border-color .16s,background .16s}
+.cells i.on{border-color:rgba(52,211,176,.55);background:rgba(52,211,176,.08)}
+.cells i.on::after{content:"";position:absolute;width:2px;height:22px;border-radius:1px;background:var(--acc);
+  animation:caret 1.1s steps(1) infinite}
+@keyframes caret{0%,49%{opacity:1}50%,100%{opacity:0}}
+.codes.full .cells i{border-color:rgba(52,211,176,.28)}
+.codes.full .cells i.on::after{display:none}
+.codes.shake{animation:shk .4s}
+@keyframes shk{0%,100%{transform:none}20%{transform:translateX(-6px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+.gfoot{display:flex;align-items:center;justify-content:center;gap:5px;margin-top:10px}
+.gfoot .link{display:inline-block;width:auto;padding:7px 2px;font-size:12.5px;margin:0;text-decoration:none}
+.gfoot .dot{color:var(--line2);font-size:11px}
+</style>
+</head>
+<body>
+
+<!-- ================= 图标库 ================= -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.2v13.6M5.2 12h13.6"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.6" width="6" height="11.4" rx="3"/><path d="M5.2 11.2a6.8 6.8 0 0 0 13.6 0M12 18v3.4M8.6 21.4h6.8"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19.6V5M5.6 11.4 12 5l6.4 6.4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 9h8.2M17.6 9h2.4M4 15h2.4M11.8 15h8.2"/><circle cx="14.9" cy="9" r="2"/><circle cx="9.1" cy="15" r="2"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3.6" width="18" height="16.8" rx="4"/><circle cx="8.6" cy="9.2" r="1.7"/><path d="m3.8 17.2 4.4-4.2a2 2 0 0 1 2.7 0l3.4 3.3M14.5 15.2l1.3-1.2a2 2 0 0 1 2.7 0l1.9 1.8"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="2.6" y="6" width="13.4" height="12" rx="3.6"/><path d="m16.6 11 4-2.5a.8.8 0 0 1 1.2.7v5.6a.8.8 0 0 1-1.2.7l-4-2.5z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.4" y="10.2" width="15.2" height="10.6" rx="3.4"/><path d="M8.2 10.2V7.3a3.8 3.8 0 0 1 7.6 0v2.9"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.6" y="8.6" width="11.8" height="11.8" rx="3"/><path d="M15.4 5.6a3 3 0 0 0-3-3H6.6a3 3 0 0 0-3 3v5.8a3 3 0 0 0 3 3"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3 8.8A2.8 2.8 0 0 1 5.8 6h1.6l1.2-2h6.8l1.2 2h1.6A2.8 2.8 0 0 1 21 8.8v8.4A2.8 2.8 0 0 1 18.2 20H5.8A2.8 2.8 0 0 1 3 17.2z"/><circle cx="12" cy="13" r="3.4"/></symbol>
+  <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6.4 2.6v13.2a1.8 1.8 0 0 0 1.8 1.8h13.2"/><path d="M2.6 6.4h13.2a1.8 1.8 0 0 1 1.8 1.8v13.2"/></symbol>
+  <symbol id="i-mosaic" viewBox="0 0 24 24"><rect x="3.4" y="3.4" width="7.2" height="7.2" rx="1.4"/><rect x="13.4" y="3.4" width="7.2" height="7.2" rx="1.4"/><rect x="3.4" y="13.4" width="7.2" height="7.2" rx="1.4"/><rect x="13.4" y="13.4" width="7.2" height="7.2" rx="1.4"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3.6 8.6h5.6V3"/><path d="M4.1 8.5A8.7 8.7 0 1 1 3.6 14.2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.2 5.4v13.2a.7.7 0 0 0 1.06.6l10.1-6.6a.7.7 0 0 0 0-1.2L9.26 4.8a.7.7 0 0 0-1.06.6z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.6" y="4.6" width="3.8" height="14.8" rx="1.6"/><rect x="13.6" y="4.6" width="3.8" height="14.8" rx="1.6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.4 13.6a3.6 3.6 0 0 0 5.1 0l2.6-2.6a3.6 3.6 0 1 0-5.1-5.1l-1.5 1.5"/><path d="M13.6 10.4a3.6 3.6 0 0 0-5.1 0l-2.6 2.6a3.6 3.6 0 1 0 5.1 5.1l1.5-1.5"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15.4V3.6"/><path d="M7.7 7.9L12 3.6l4.3 4.3"/><path d="M5.5 13.6v5a1.9 1.9 0 0 0 1.9 1.9h9.2a1.9 1.9 0 0 0 1.9-1.9v-5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9.2 3.4h5.6l-.9 5.1 3.1 2.6v2.1H7v-2.1l3.1-2.6z"/><path d="M12 13.2v7.4"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 8.6l4.2 3L12 5.4l4.8 6.2L21 8.6l-1.7 9.4a1.6 1.6 0 0 1-1.6 1.4H6.3a1.6 1.6 0 0 1-1.6-1.4z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.6 19.4h3.2l9.4-9.4a2.26 2.26 0 0 0-3.2-3.2l-9.4 9.4z"/><path d="M13.2 7.6l3.2 3.2"/></symbol>
+</svg>
+
+<!-- ================= 入口 ================= -->
+<div id="gate">
+  <div class="gwrap">
+    <div class="logo">
+      <svg viewBox="0 0 48 48" width="36" height="36" aria-hidden="true">
+        <circle cx="14" cy="24" r="5.6" fill="none" stroke="#04140f" stroke-width="3.2"/>
+        <circle cx="34" cy="24" r="5.6" fill="none" stroke="#04140f" stroke-width="3.2"/>
+        <path d="M19.6 24h8.8" stroke="#04140f" stroke-width="3.2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <h1>P2P 闪聊</h1>
+    <p class="sub">无需注册 · 不经服务器 · 阅后即焚</p>
+    <input id="nick" maxlength="12" placeholder="你的昵称（可留空）" autocomplete="off">
+
+    <!-- 一张卡一个任务，不再共用输入框 -->
+    <div class="modes" id="modes">
+      <button class="mode main" id="btnModeCreate">
+        <span class="mi"><svg class="ic"><use href="#i-plus"/></svg></span>
+        <span class="mt"><b>创建房间</b><i>当房主 · 设人数上限 · 选离线策略</i></span>
+        <span class="ma">›</span>
+      </button>
+      <button class="mode" id="btnModeJoin">
+        <span class="mi"><svg class="ic"><use href="#i-link"/></svg></span>
+        <span class="mt"><b>加入房间</b><i>输入 6 位房间号，或点邀请链接</i></span>
+        <span class="ma">›</span>
+      </button>
+    </div>
+
+    <!-- 创建 -->
+    <div class="panel" id="panelCreate">
+      <button class="pback" id="backCreate">‹ 返回</button>
+      <div class="pblock">
+        <div class="plabel">房间号</div>
+        <div class="pacode">
+          <b id="newCode">------</b>
+          <button id="btnReroll" type="button">换一个</button>
+        </div>
+      </div>
+      <div class="pblock">
+        <div class="plabel">房主离线后</div>
+        <div class="hopick" id="hoPickWrap">
+          <div class="hrow" id="hoPick">
+            <button type="button" data-ho="0" class="on">解散房间</button>
+            <button type="button" data-ho="1">自动移交</button>
+          </div>
+          <div class="hint">创建后不能改，想换只能散房重建</div>
+        </div>
+      </div>
+      <button class="go" id="btnCreate">创建并进入</button>
+    </div>
+
+    <!-- 加入 -->
+    <div class="panel" id="panelJoin">
+      <button class="pback" id="backJoin">‹ 返回</button>
+      <div class="codes" id="codes">
+        <input id="roomCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" aria-label="6 位房间号">
+        <div class="cells" id="codeCells"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <button class="go" id="btnJoin">进入房间</button>
+    </div>
+
+    <p class="tip" id="gateTip"></p>
+    <div class="gfoot">
+      <a class="link" href="./about.html">这是什么 · 原理与隐私</a>
+      <span class="dot">·</span>
+      <button id="btnSet1" class="link">设置</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 主界面 ================= -->
+<div id="app">
+  <header>
+    <button class="hbtn" id="btnSet2" aria-label="设置"><svg class="ic"><use href="#i-gear"/></svg></button>
+    <div class="hd-title">
+      <b id="hdCode">房间</b>
+      <span id="hdInfo">连接中…</span>
+    </div>
+    <button class="hbtn" id="btnCopyLink" aria-label="复制群链接"><svg class="ic"><use href="#i-link"/></svg></button>
+    <button class="hbtn" id="btnShare" aria-label="邀请进群"><svg class="ic"><use href="#i-share"/></svg></button>
+    <button class="hbtn" id="btnLeave" aria-label="离开房间"><svg class="ic"><use href="#i-x"/></svg></button>
+  </header>
+
+  <div id="pin" hidden>
+    <div class="pin-top">
+      <svg class="ic pin-ic"><use href="#i-pin"/></svg>
+      <b>群公告</b>
+      <button class="pin-act" id="pinMore" hidden>展开</button>
+      <button class="pin-act icon-only" id="pinEdit" aria-label="编辑公告" hidden><svg class="ic"><use href="#i-edit"/></svg></button>
+    </div>
+    <div class="pin-body" id="pinBody">
+      <div class="pin-text" id="pinText"></div>
+      <img class="pin-thumb" id="pinThumb" alt="公告图片" hidden>
+    </div>
+  </div>
+
+  <div id="list"></div>
+
+  <div id="recBar">
+    <span class="dot"></span>
+    <span>录音中 <b id="recTime">0:00</b></span>
+    <button class="end" id="btnRecEnd">结束</button>
+  </div>
+
+  <div id="composer">
+    <button class="cbtn" id="btnPlus" aria-label="附件"><svg class="ic"><use href="#i-plus"/></svg></button>
+    <button class="cbtn" id="btnMic" aria-label="录音"><svg class="ic"><use href="#i-mic"/></svg></button>
+    <textarea id="input" rows="1" placeholder="说点什么…" enterkeyhint="send"></textarea>
+    <button class="cbtn send off" id="btnSend" aria-label="发送"><svg class="ic"><use href="#i-send"/></svg></button>
+  </div>
+</div>
+
+<!-- ================= 附件操作表 ================= -->
+<div class="modal" id="sheetAction">
+  <div class="sheet actions">
+    <button data-act="camera"><svg class="ic"><use href="#i-cam"/></svg>拍照发送</button>
+    <button data-act="rcam"><svg class="ic"><use href="#i-video"/></svg>录像发送</button>
+    <button data-act="image"><svg class="ic"><use href="#i-image"/></svg>从相册选图片（可多选）</button>
+    <button data-act="video"><svg class="ic"><use href="#i-video"/></svg>从相册选视频（≤20MB）</button>
+    <button data-act="flash"><svg class="ic"><use href="#i-lock"/></svg>发送闪照（阅后即焚）</button>
+  </div>
+</div>
+
+<!-- ================= 消息长按气泡菜单 ================= -->
+<div id="menuMask"></div>
+<div id="menu" role="menu">
+  <button data-m="copy"><svg class="ic"><use href="#i-copy"/></svg><span>复制</span></button>
+  <button data-m="recall" class="danger"><svg class="ic"><use href="#i-undo"/></svg><span>撤回</span></button>
+  <i class="arrow"></i>
+</div>
+
+<!-- ================= 设置 ================= -->
+<div class="modal" id="modalSet">
+  <div class="sheet">
+    <h3>设置</h3>
+
+    <!-- 房间：只有房主能改，成员端整组隐藏 -->
+    <div class="sgt" id="grpRoom">
+      <div class="sgt-h"><b>房间</b><i>仅房主可改</i></div>
+      <label>人数上限（含房主，2–20）<input id="cfgMax" type="number" inputmode="numeric" min="2" max="20"></label>
+      <div class="row chk"><input type="checkbox" id="cfgRelay"><span><b>成员互助转发</b><i>房主只发几个下级，由成员接力分发，减轻房主上行压力</i></span></div>
+      <div class="hoinfo" id="hoInfo">房主离线时的处理方式（创建房间时已确定）</div>
+      <div class="hint" id="relayInfo"></div>
+    </div>
+
+    <!-- 网络：只影响本机怎么连，人人可改 -->
+    <div class="sgt">
+      <div class="sgt-h"><b>网络</b><i>只影响本机</i></div>
+      <label>PeerServer 主机
+        <input id="cfgHost" placeholder="留空 = PeerJS 公有云 0.peerjs.com" autocomplete="off">
+      </label>
+      <div class="row">
+        <label>端口<input id="cfgPort" type="number" inputmode="numeric"></label>
+        <label>路径<input id="cfgPath" autocomplete="off"></label>
+      </div>
+      <label>Key<input id="cfgKey" autocomplete="off"></label>
+      <div class="row chk"><input type="checkbox" id="cfgSecure"><span>使用 wss / https</span></div>
+      <label>ICE 服务器（每行一个，turn 可加账号密码：<code>turn:host:port 用户 密码</code>）
+        <textarea id="cfgIce" rows="5" spellcheck="false"></textarea>
+      </label>
+    </div>
+
+    <button class="sbtn" id="cfgSave">保存</button>
+    <button class="sbtn ghost" id="cfgClose">关闭</button>
+  </div>
+</div>
+
+<!-- ================= 群公告编辑 ================= -->
+<input type="file" id="ntFile" accept="image/*" hidden>
+<div class="modal" id="modalNotice">
+  <div class="sheet">
+    <h3>群公告</h3>
+    <label>新进来的人一进门就会看到这段说明
+      <textarea id="ntText" rows="5" maxlength="300" spellcheck="false" placeholder="例如：这个房间是临时用的，只聊正事；晚 12 点散房，别发隐私内容。"></textarea>
+    </label>
+    <div class="nt-img" id="ntImgRow">
+      <img id="ntImgPrev" alt="" hidden>
+      <button class="nt-pick" id="ntPick"><svg class="ic"><use href="#i-image"/></svg>添加图片</button>
+      <button class="nt-pick del" id="ntDelImg" hidden>移除图片</button>
+    </div>
+    <div class="nt-count"><span id="ntLeft">0 / 300</span></div>
+    <button class="sbtn" id="ntSave">保存并推送</button>
+    <button class="sbtn ghost" id="ntClear">清空公告</button>
+    <button class="sbtn ghost" id="ntClose">取消</button>
+  </div>
+</div>
+
+<!-- ================= 闪照 ================= -->
+<div id="flashLayer">
+  <canvas id="flashCanvas"></canvas>
+  <div id="flashHold"><svg class="ic"><use href="#i-lock"/></svg><span>长按查看</span></div>
+  <div id="flashHint">松手即焚</div>
+</div>
+
+<!-- ================= 图片预览 ================= -->
+<div id="preview">
+  <button class="cl" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
+  <img alt="">
+</div>
+
+<!-- ================= 图片编辑：裁剪 / 马赛克 ================= -->
+<div id="editor">
+  <div class="ed-top">
+    <button class="ed-text" id="edCancel">取消</button>
+    <div class="ed-tabs">
+      <button class="ed-tab on" data-tool="crop"><svg class="ic"><use href="#i-crop"/></svg>裁剪</button>
+      <button class="ed-tab" data-tool="mosaic"><svg class="ic"><use href="#i-mosaic"/></svg>马赛克</button>
+    </div>
+    <button class="ed-text primary" id="edDone">完成</button>
+  </div>
+  <div class="ed-stage" id="edStage">
+    <canvas id="edCanvas"></canvas>
+    <div id="edCrop">
+      <i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i>
+    </div>
+    <div id="edBrush"></div>
+  </div>
+  <div class="ed-bar">
+    <div class="ed-tip" id="edTip">拖四角调整 · 框内拖动重选</div>
+    <div class="ed-sizes" id="edSizes" style="display:none">
+      <button data-s="12">细</button><button data-s="26" class="on">中</button><button data-s="48">粗</button>
+    </div>
+    <button class="ed-mini" id="edReset"><svg class="ic"><use href="#i-crop"/></svg>整图</button>
+    <button class="ed-mini" id="edUndo" disabled><svg class="ic"><use href="#i-undo"/></svg>撤销</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<input type="file" id="fileImg" accept="image/*" multiple hidden>
+<input type="file" id="fileVid" accept="video/*" hidden>
+
+<script src="./vendor/peerjs.min.js"></script>
+<script>
+(function () {
+'use strict';
+
+/* ================= 常量 ================= */
+var APP = 'p2pcn';                 // 房间号命名空间
+var CHUNK = 12 * 1024;             // 单块 12KB，避开 PeerJS 内部 16300 分片
+var FILE_MAX = 20 * 1024 * 1024;   // 单文件上限 20MB
+var HIGH = 1 << 20;                // 背压高水位 1MB
+var LOW = 256 << 10;               // 背压低水位 256KB
+var FLASH_TTL = 5;                 // 闪照查看秒数（和 QQ 一致）
+var FLASH_PENDING = 5 * 60 * 1000; // 闪照未打开自动销毁
+var RECALL_WINDOW = 2 * 60 * 1000; // 撤回时限：2 分钟
+var RECALL_KEEP = 10 * 60 * 1000;  // 待补发撤回指令的保留时长
+var RELAY_FANOUT = 3;              // 互助转发：每个中继节点最多挂几个下级
+var DEDUP_MAX = 6000;              // 帧去重表上限（条）
+
+/* ================= 工具 ================= */
+function $(s) { return document.querySelector(s); }
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) {
+  return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+}); }
+/* 消息 / 相册 / 闪照的全局唯一 id：优先加密随机 UUID（同一毫秒并发也不会撞号），
+   https 与 localhost 都有；http 局域网等不安全上下文退到 getRandomValues，最后才退 Math.random */
+function uid() {
+  try {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    if (window.crypto && crypto.getRandomValues) {
+      var b = new Uint8Array(16); crypto.getRandomValues(b);
+      var s = '';
+      for (var i = 0; i < 16; i++) s += ('0' + b[i].toString(16)).slice(-2);
+      return s;
+    }
+  } catch (e) {}
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-6) + Math.random().toString(36).slice(2, 6);
+}
+function ic(name, cls) {
+  return '<svg class="ic' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
+}
+function hhmm(ts) { var d = new Date(ts); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+function fmtDur(ms) { var s = Math.round((ms || 0) / 1000); if (!isFinite(s)) s = 0; return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+function toast(t) {
+  var el = $('#toast'); el.textContent = t; el.classList.add('on');
+  clearTimeout(el._t); el._t = setTimeout(function () { el.classList.remove('on'); }, 2300);
+}
+function isDesktop() { return window.matchMedia('(pointer:fine)').matches; }
+
+/* ================= 配置 ================= */
+var DEF_CFG = {
+  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 8, relay: true, handover: false,
+  ice: ['stun:stun.qq.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun.miwifi.com:3478']
+};
+function loadCfg() {
+  var c = {};
+  try { c = JSON.parse(localStorage.getItem(APP + '.cfg') || '{}') || {}; } catch (e) { c = {}; }
+  return {
+    host: typeof c.host === 'string' ? c.host : DEF_CFG.host,
+    port: c.port || DEF_CFG.port,
+    path: c.path || DEF_CFG.path,
+    key: c.key || DEF_CFG.key,
+    secure: c.secure !== false,
+    max: Math.min(20, Math.max(2, Number(c.max) || DEF_CFG.max)),
+    relay: c.relay !== false,
+    handover: c.handover === true,
+    ice: Array.isArray(c.ice) && c.ice.length ? c.ice : DEF_CFG.ice.slice()
+  };
+}
+function saveCfg(c) { try { localStorage.setItem(APP + '.cfg', JSON.stringify(c)); } catch (e) {} }
+
+function buildPeerOpts() {
+  var c = loadCfg();
+  var servers = c.ice.map(function (line) { return parseIceLine(line); }).filter(Boolean);
+  var o = { debug: 1, config: { iceServers: servers.length ? servers : [{ urls: 'stun:stun.l.google.com:19302' }] } };
+  if (c.host) {
+    o.host = c.host; o.port = Number(c.port) || 443;
+    o.path = c.path || '/'; o.key = c.key || 'peerjs'; o.secure = !!c.secure;
+  }
+  return o;
+}
+function parseIceLine(line) {
+  if (!line || !line.trim()) return null;
+  var p = line.trim().split(/\s+/);
+  if (p.length >= 3) return { urls: p[0], username: p[1], credential: p[2] };
+  return { urls: p[0] };
+}
+
+/* ================= 状态 ================= */
+var S = {
+  peer: null, role: null, code: '', myId: '', myName: '',
+  conns: new Map(),      // peerId -> DataConnection（房主：所有；访客：{'host': conn}）
+  members: new Map(),    // peerId -> name
+  msgs: new Map(),       // mid -> { el, url }
+  incoming: new Map(),   // fid -> { meta, buf, got, el }
+  flash: new Map(),      // fid -> { blob, ttl, el, mid, timer }
+  queue: [], sending: false,
+  joined: false, closed: false, notice: '', noticeImg: '',
+  pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
+  abortFids: new Set(),      // 已撤回、需要中止传输的 fid
+  seen: new Map(),           // peerId -> 最后一次收到数据的时间（心跳判活）
+  suspects: new Set(),       // 房主视角：静默但没断的成员（不给中继名额）
+  max: 8,
+  relayOn: true,             // 成员互助转发（中继树）总开关
+  hostId: '',                // 房主真实 peer id（访客用）
+  up: null,                  // 数据上行连接（房主为 null；访客为房主或上级成员）
+  down: new Map(),           // 数据下行：peerId -> conn（房主=直属下级，访客=下级成员）
+  kidPlan: [],               // 房主分配给自己的下级名单（访客）
+  treeEpoch: 0,              // 树版本号，每次成员变化 +1
+  order: [],                 // 房主视角：成员加入顺序（树按此顺序稳定分配）
+  sq: 0,                     // 自己产生帧的序号
+  lastSq: new Map(),         // 发送方 -> 已接收的最大帧序号（抗乱序）
+  got: new Map(),            // 帧指纹 -> 时间（去重）
+  txq: new Map(),            // peerId -> 待发帧队列（下行背压）
+  stat: { out: 0, fwd: 0, recv: 0, drop: 0 },
+  menuMid: null,
+  handover: false,           // 房主离开后是否自动移交（房间级，房主决定）
+  adoptMode: false,          // 接管后短暂继承旧树，不立刻重排
+  adoptTimer: null,
+  hoDefer: null,             // 房主失联但上级还活着时的等待计时器
+  snap: null,                // 访客缓存的最新房间快照（交接时恢复公告/上限等）
+  gen: 0,                    // 房间代次，每次接管 +1
+  claiming: false, rejoining: false, hostLostAt: 0, rejoinTimer: null
+};
+
+/* ================= 平台识别 ================= */
+var UAstr = navigator.userAgent || '';
+var IS_IOS = /iPad|iPhone|iPod/.test(UAstr) ||
+             (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+var IS_ANDROID = /Android/i.test(UAstr);
+var rootEl = document.documentElement;
+rootEl.classList.add(IS_IOS ? 'ios' : IS_ANDROID ? 'android' : 'desktop');
+
+/* 只有安卓的 Chrome 支持震动反馈，iOS 忽略 */
+function buzz(p) {
+  if (!IS_ANDROID || !navigator.vibrate) return;
+  try { navigator.vibrate(p); } catch (e) {}
+}
+
+/* iOS 17+：把音频会话切到媒体通道，静音键拨下也能出声 */
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+
+/* ================= 视口（键盘 / 地址栏） ================= */
+/* 思路：页面本身做成不可滚动的画布（html,body 固定），键盘只改 --vh。
+   不去碰 offsetTop、也不做位移补偿 —— iOS 的"自动滚动让输入框可见"因为没有可滚区域
+   直接失效，输入框就稳定贴在键盘上沿，不会跳到屏幕外。 */
+var lastH = 0, vvRaf = 0;
+
+function applyViewport() {
+  var vv = window.visualViewport;
+  var h = Math.round((vv && vv.height) || window.innerHeight || 0);
+  var maxH = window.innerHeight || h;
+  if (h > maxH) h = maxH;        // 地址栏收起时也不超过布局视口
+  if (h < 240) return;           // 键盘动画的中间态，丢掉，避免高度瞬间塌陷
+  if (h === lastH) return;
+  lastH = h;
+  rootEl.style.setProperty('--vh', h + 'px');
+}
+function syncVH() {
+  if (vvRaf) return;
+  vvRaf = requestAnimationFrame(function () { vvRaf = 0; applyViewport(); });
+}
+/* 把可能被浏览器顶出去的那点滚动量归零 */
+function resetScroll() {
+  if (window.pageYOffset) window.scrollTo(0, 0);
+  var de = document.documentElement, b = document.body;
+  if (de && de.scrollTop) de.scrollTop = 0;
+  if (b && b.scrollTop) b.scrollTop = 0;
+}
+window.addEventListener('resize', syncVH);
+window.addEventListener('pageshow', function () { resetScroll(); syncVH(); });
+window.addEventListener('orientationchange', function () { setTimeout(function () { resetScroll(); syncVH(); }, 260); });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncVH);
+  window.visualViewport.addEventListener('scroll', function () { syncVH(); resetScroll(); });
+}
+/* 键盘动画结束后再校正一次：iOS 约 300ms，安卓 200ms 左右 */
+var kbTimer = null;
+function afterKeyboard() {
+  resetScroll();
+  clearTimeout(kbTimer);
+  kbTimer = setTimeout(function () {
+    resetScroll();
+    syncVH();
+    if (S.joined) scrollBottom(true);
+  }, IS_IOS ? 320 : 200);
+}
+document.addEventListener('focusin', function (e) {
+  if (e.target && e.target.id === 'input') afterKeyboard();
+});
+document.addEventListener('focusout', function (e) {
+  if (e.target && e.target.id === 'input') afterKeyboard();
+});
+syncVH();
+
+/* ================= 入口 ================= */
+function setGateTip(t, info) {
+  var el = $('#gateTip');
+  el.textContent = t || '';
+  el.classList.toggle('info', !!t && info === true);
+}
+function setGateBusy(on, text) {
+  ['btnCreate', 'btnJoin', 'btnReroll', 'btnModeCreate', 'btnModeJoin'].forEach(function (id) {
+    var b = $('#' + id); if (b) b.disabled = on;
+  });
+  setGateTip(on ? (text || '处理中…') : '');
+}
+
+/* ---- 首页两副面孔：创建 / 加入，各管各的 ---- */
+function gateMode(m) {
+  var g = $('#gate');
+  g.classList.remove('invite');
+  g.classList.toggle('mc', m === 'create');
+  g.classList.toggle('mj', m === 'join');
+  if (m === 'create' && !/^\d{6}$/.test($('#newCode').textContent || '')) rollCode();
+  if (m === 'join') setTimeout(function () { try { $('#roomCode').focus(); } catch (e) {} }, 70);
+  setGateTip('');
+}
+function gateBack() {
+  var g = $('#gate'); g.classList.remove('mc', 'mj');
+  setGateTip('');
+  blurCode();
+}
+$('#btnModeCreate').onclick = function () { gateMode('create'); };
+$('#btnModeJoin').onclick = function () { gateMode('join'); };
+$('#backCreate').onclick = gateBack;
+$('#backJoin').onclick = gateBack;
+
+function rollCode() {
+  $('#newCode').textContent = String(Math.floor(100000 + Math.random() * 900000));
+  setGateTip('');
+}
+$('#btnReroll').onclick = rollCode;
+
+/* 6 个格子只是显示层，真值在这个透明 input 里：粘贴、退格、键盘全交给浏览器 */
+function paintCode() {
+  var inp = $('#roomCode');
+  var v = (inp.value || '').replace(/\D/g, '').slice(0, 6);
+  if (inp.value !== v) inp.value = v;
+  var cs = $('#codeCells').children;
+  for (var i = 0; i < cs.length; i++) {
+    cs[i].textContent = v[i] || '';
+    cs[i].className = (i === v.length && document.activeElement === inp) ? 'on' : '';
+  }
+  $('#codes').classList.toggle('full', v.length === 6);
+}
+function blurCode() { try { $('#roomCode').blur(); } catch (e) {} }
+function shakeCode() {
+  var el = $('#codes');
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+  setTimeout(function () { el.classList.remove('shake'); }, 420);
+}
+$('#roomCode').addEventListener('input', paintCode);
+$('#roomCode').addEventListener('focus', paintCode);
+$('#roomCode').addEventListener('blur', paintCode);
+
+/* ---- 昵称记忆 / 邀请链接 ---- */
+var NICK_KEY = APP + '.nick';
+function lastNick() { try { return localStorage.getItem(NICK_KEY) || ''; } catch (e) { return ''; } }
+function saveNick(n) { try { if (n) localStorage.setItem(NICK_KEY, n); } catch (e) {} }
+$('#nick').value = lastNick();
+
+function inviteCodeFromURL() {
+  var m = location.hash.match(/r=(\d{6})/) || location.search.match(/r=(\d{6})/);
+  return m ? m[1] : '';
+}
+function clearInviteURL() {
+  if (!inviteCodeFromURL()) return;
+  try {
+    var q = location.search.replace(/[?&]r=\d{6}/, '');
+    history.replaceState(null, '', location.pathname + q);
+  } catch (e) {}
+}
+function applyInvite(code) {
+  var g = $('#gate');
+  g.classList.add('invite', 'mj');
+  g.classList.remove('mc');
+  $('#roomCode').value = code; $('#roomCode').readOnly = true;
+  paintCode();
+  $('#gate h1').textContent = '你被邀请进群';
+  $('#gate .sub').textContent = '房间 ' + code + ' · 房主需在线';
+}
+
+/* ---- 上次房间记忆：刷新后自动回到群里 ---- */
+var ROOM_KEY = APP + '.last';
+var ROOM_TTL = 12 * 3600 * 1000;      /* 超过 12 小时不再自动恢复 */
+var resuming = false;
+
+function loadLastRoom() {
+  var o = null;
+  try { o = JSON.parse(localStorage.getItem(ROOM_KEY) || 'null'); } catch (e) { o = null; }
+  if (!o || !/^\d{6}$/.test(String(o.code || ''))) return null;
+  if (Date.now() - (o.ts || 0) > ROOM_TTL) return null;
+  return o;
+}
+function saveLastRoom(code, role) {
+  try { localStorage.setItem(ROOM_KEY, JSON.stringify({ code: code, role: role, ts: Date.now() })); } catch (e) {}
+}
+function clearLastRoom() { try { localStorage.removeItem(ROOM_KEY); } catch (e) {} }
+
+/* 恢复失败：销毁连接、回首页并说明原因 */
+function roomFail(msg, p) {
+  if (p) safeDestroy(p);
+  S.joined = false;
+  if (!resuming) { setGateBusy(false); setGateTip(msg); return; }
+  resuming = false;
+  clearLastRoom();
+  setGateBusy(false);
+  $('#roomCode').value = '';
+  $('#roomCode').readOnly = false;
+  paintCode();
+  setGateTip('上次的房间没恢复成功：' + String(msg).replace(/[。.]+$/, '') + '。已回到首页，可以重新建房或输入房间号。');
+}
+
+function doJoin(code, name) {
+  S.code = code; S.myName = name; saveNick(name);
+  setGateTip('');
+  startGuest();
+}
+
+/* 创建房间时二选一：房主离线后是解散还是移交（创建后锁定，只能散房重建再选） */
+var hoPick = false;
+(function () {
+  hoPick = loadCfg().handover === true;
+  function paint() {
+    var bs = document.querySelectorAll('#hoPick button');
+    for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', (bs[i].getAttribute('data-ho') === '1') === hoPick);
+  }
+  $('#hoPick').onclick = function (e) {
+    var b = e.target.closest('button[data-ho]'); if (!b) return;
+    hoPick = b.getAttribute('data-ho') === '1';
+    paint();
+  };
+  paint();
+})();
+
+$('#btnCreate').onclick = function () {
+  var code = ($('#newCode').textContent || '').replace(/\D/g, '');
+  if (code.length !== 6) { rollCode(); setGateTip('房间号重新生成了，再点一次'); return; }
+  clearInviteURL();
+  S.code = code; S.myName = ($('#nick').value || '').trim().slice(0, 12) || '房主';
+  saveNick(S.myName);
+  roomHoSet(code, hoPick);
+  startHost(0);
+};
+
+$('#btnJoin').onclick = function () {
+  var code = ($('#roomCode').value || '').replace(/\D/g, '');
+  if (code.length !== 6) { setGateTip('房间号是 6 位数字'); shakeCode(); return; }
+  blurCode();
+  doJoin(code, ($('#nick').value || '').trim().slice(0, 12) || '访客');
+};
+
+/* 带邀请链接进来：有记住的昵称就直接连，没有就停在一步之遥 */
+(function () {
+  var inv = inviteCodeFromURL();
+  if (inv) {
+    applyInvite(inv);
+    var nk = lastNick();
+    if (!nk) return;
+    $('#nick').value = nk;
+    setTimeout(function () { doJoin(inv, nk); }, 260);
+    return;
+  }
+  /* 没有邀请链接：刷新/重开后回到上次的房间 */
+  var last = loadLastRoom();
+  if (!last) return;
+  resuming = true;
+  var nm = lastNick() || (last.role === 'host' ? '房主' : '访客');
+  $('#nick').value = lastNick();
+  $('#roomCode').value = last.code;
+  S.code = last.code; S.myName = nm;
+  setTimeout(function () {
+    if (!resuming) return;
+    if (last.role === 'host') startHost(0); else startGuest();
+  }, 300);
+})();
+
+function errText(e) {
+  var t = (e && e.type) || '';
+  if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed')
+    return '信令服务器连不上。去「网络设置」换一个可用的 PeerServer。';
+  if (t === 'browser-incompatible') return '浏览器不支持 WebRTC';
+  return '连接异常：' + (e && (e.message || e.type) || 'unknown');
+}
+
+/* 房间级策略：房主离线后"解散"还是"移交"，在创建那一刻定死，按房间号存在本机 */
+function roomHoKey(code) { return APP + '.ho.' + code; }
+function roomHoGet(code) {
+  try {
+    var v = localStorage.getItem(roomHoKey(code));
+    if (v === '1') return true;
+    if (v === '0') return false;
+  } catch (e) {}
+  return null;
+}
+function roomHoSet(code, v) {
+  try { localStorage.setItem(roomHoKey(code), v ? '1' : '0'); } catch (e) {}
+}
+
+/* ----------------- 房主 ----------------- */
+function startHost(attempt) {
+  attempt = attempt || 0;
+  S.closed = false;
+  S.max = loadCfg().max;
+  S.relayOn = loadCfg().relay;
+  S.order = []; S.down = new Map(); S.up = null; S.got = new Map();
+  S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
+  setGateBusy(true, resuming ? '正在恢复房间 ' + S.code + '…' : '正在创建房间…');
+  var id = APP + '-' + S.code;
+  var opts = buildPeerOpts();
+  var p;
+  try { p = new Peer(id, opts); } catch (e) { roomFail(errText(e)); return; }
+  S.peer = p;
+  var opened = false;
+  var guard = setTimeout(function () {
+    if (!opened) { roomFail('信令服务器 15 秒无响应，可能被网络拦截。去「网络设置」换上自建 PeerServer。', p); }
+  }, 15000);
+
+  p.on('open', function (pid) {
+    opened = true; clearTimeout(guard);
+    S.role = 'host'; S.myId = pid; S.joined = true;
+    var hoSaved = roomHoGet(S.code);
+    S.handover = hoSaved === null ? hoPick : hoSaved;   /* 房间策略创建后锁定，恢复房间时沿用当时的选择 */
+    S.hoLocked = true;
+    S.gen = 1; S.hostLostAt = 0;
+    var nt = noticeLoad();
+    S.notice = nt.text; S.noticeImg = nt.img;
+    S.members.set(pid, S.myName);
+    enterApp();
+    sysMsg('房间已创建');
+    updateHeader();
+    broadcastSnap();
+  });
+
+  p.on('error', function (e) {
+    clearTimeout(guard);
+    if (e.type === 'unavailable-id') {
+      if (attempt < 2) {
+        safeDestroy(p);
+        setTimeout(function () { startHost(attempt + 1); }, 1500);
+        return;
+      }
+      roomFail('房间号 ' + S.code + ' 正被占用，换一个吧');
+      return;
+    }
+    if (e.type === 'peer-unavailable') return;
+    roomFail(errText(e));
+  });
+
+  wireHostPeer(p);
+}
+
+/* 房主侧连接装配：建房与接管共用 */
+function wireHostPeer(p) {
+  p.on('connection', function (conn) {
+    conn.on('open', function () {
+      var capSlots = Math.max(1, S.max - 1);              /* 上限算总人数，含房主自己 */
+      if (S.conns.size >= capSlots) sweepStale();          /* 有人等着进来，先清掉僵死的 */
+      if (S.conns.size >= capSlots) {
+        /* 满了：先告诉对方原因，再断开，别让他干等 20 秒 */
+        try { conn.send({ t: 'full', max: S.max }); } catch (e) {}
+        setTimeout(function () { try { conn.close(); } catch (e) {} }, 400);
+        return;
+      }
+      S.conns.set(conn.peer, conn);
+      S.down.set(conn.peer, conn);      /* 直连=下级：接管后继承的树不用重算也有出口 */
+      S.seen.set(conn.peer, Date.now());
+      flushPending(conn);
+    });
+    conn.on('data', function (d) { onData(d, conn.peer); });
+    conn.on('close', function () { dropConn(conn.peer); });
+    conn.on('error', function () {});
+  });
+
+  p.on('disconnected', function () {
+    if (S.closed) return;
+    try { p.reconnect(); } catch (e) {}
+  });
+}
+
+/* ----------------- 访客 ----------------- */
+function startGuest() {
+  S.closed = false;
+  S.max = 0;
+  S.relayOn = loadCfg().relay;
+  S.down = new Map(); S.up = null; S.kidPlan = []; S.got = new Map();
+  S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
+  setGateBusy(true, resuming ? '正在回到房间 ' + S.code + '…' : '正在加入…');
+  var opts = buildPeerOpts();
+  var p;
+  try { p = new Peer(undefined, opts); } catch (e) { roomFail(errText(e)); return; }
+  S.peer = p;
+  var guard = setTimeout(function () {
+    if (!S.joined) {
+      roomFail('连接超时，可能是房间已关闭、信令不可达，或 P2P 打洞失败（需要 TURN）。', p);
+    }
+  }, resuming ? 12000 : 20000);
+
+  p.on('open', function (pid) {
+    S.role = 'guest'; S.myId = pid;
+    var conn = p.connect(APP + '-' + S.code, { reliable: true, serialization: 'binary' });
+    S.conns.set('host', conn);
+
+    conn.on('open', function () {
+      clearTimeout(guard);
+      S.up = conn;                       /* 树还没下发前，先按星型走房主 */
+      S.seen.set('host', Date.now());
+      conn.send({ t: 'hello', name: S.myName, id: pid });
+      S.joined = true;
+      S.members.set(pid, S.myName);
+      enterApp();
+      updateHeader();
+      flushPending(conn);
+    });
+    conn.on('data', function (d) { onData(d, 'host'); });
+    conn.on('close', function () {
+      if (S.closed) return;
+      updateHeader();
+      hostLost();
+    });
+    conn.on('error', function () {});
+  });
+
+  wireGuestDown(p);
+
+  p.on('error', function (e) {
+    if (e.type === 'peer-unavailable') {
+      clearTimeout(guard);
+      roomFail('房间不存在，或房主已经离开');
+      return;
+    }
+    clearTimeout(guard); roomFail(errText(e));
+  });
+}
+
+function safeDestroy(p) { try { p && p.destroy(); } catch (e) {} }
+
+/* ================= 房主交接 ================= */
+function hstr(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
+
+/* 房主把房间快照发给所有人，成员缓存下来，接管时用来恢复公告/上限/开关 */
+function broadcastSnap() {
+  if (S.role !== 'host') return;
+  fanout({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
+           max: S.max, relay: S.relayOn, handover: S.handover });
+}
+
+/* 交接排序：所有成员按 peerId 哈希排序，第 0 位先动手，后面的依次等待，避免同时抢注 */
+function takeoverRank() {
+  var hostId = APP + '-' + S.code, ids = [];
+  S.members.forEach(function (n, id) { if (id !== hostId) ids.push(id); });
+  if (ids.indexOf(S.myId) < 0) ids.push(S.myId);
+  ids.sort(function (a, b) { var ha = hstr(a), hb = hstr(b); return ha === hb ? (a < b ? -1 : 1) : ha - hb; });
+  var i = ids.indexOf(S.myId);
+  return i < 0 ? ids.length : i;
+}
+
+/* 房主没了：开自动移交就选一个人抢注房间号，否则房间就此结束 */
+var HO = { timer: null, tries: 0, canClaim: false, claimPeer: null, claimFailed: false };
+
+function stopHandover() {
+  if (HO.timer) { clearTimeout(HO.timer); HO.timer = null; }
+  HO.tries = 0;
+  HO.claimFailed = false;
+  if (HO.claimPeer && S.role !== 'host') { try { HO.claimPeer.destroy(); } catch (e) {} HO.claimPeer = null; }
+}
+
+function hostLost(force) {
+  if (S.closed || S.role === 'host' || S.hostLostAt) return;
+  /* 树中间的成员：上级还活着，它连上新房主后我这条链自动恢复，先别自己重连 */
+  var hostConn = S.conns.get('host');
+  if (!force && S.up && S.up.open && S.up !== hostConn) {
+    S.hostLostAt = Date.now();
+    sysMsg('房主没响应，先等上级接上');
+    if (S.hoDefer) clearTimeout(S.hoDefer);
+    S.hoDefer = setTimeout(function () {
+      S.hoDefer = null;
+      if (S.closed || S.role !== 'guest' || !S.joined) return;
+      S.hostLostAt = 0;
+      hostLost(true);
+    }, 6000);
+    return;
+  }
+  S.hostLostAt = Date.now();
+  updateHeader();
+  sysMsg('房主已离开');
+  if (!S.handover) { sysMsg('房间已关闭'); return; }
+  S.joined = false;
+  sysMsg('正在把房主移交给在线成员…');
+  HO.tries = 0;
+  HO.canClaim = takeoverRank() === 0;   /* 排第一的先抢注，其余人先等它 */
+  stopHandover();
+  HO.timer = setTimeout(handoverStep, 500);
+}
+
+/* 交接调度：第一拍所有在线成员同时抢注（按名次错开 150ms，避免一起撞信令），
+   谁先抢到谁当房主，其余人当拍就转重连。不再串行排队等前面的人失败。 */
+var HANDOVER_GAP = 1500;
+function handoverStep() {
+  if (S.closed || S.role === 'host' || S.joined) { stopHandover(); return; }
+  HO.tries++;
+  /* 抢注和重连互不干扰：抢注用临时 peer，重连用现有 peer。
+     谁来抢很关键：抢到的人要销毁旧 peer，它自己的下级就得重连。
+     所以第一拍优先让"没有下级"的叶子去抢——10 人房里这样只需重建 2 条连接，
+     让一个有 3 个下级的人抢则要重建 5 条。第二拍还没人抢到就谁都上。 */
+  var leaf = !S.down || S.down.size === 0;
+  if (!HO.claimFailed && (HO.tries === 1 ? leaf : HO.tries === 2)) claimHost();
+  rejoinAsGuest();
+  if (HO.timer) clearTimeout(HO.timer);
+  HO.timer = setTimeout(handoverStep, HANDOVER_GAP);
+}
+
+/* 抢注原房间号，成功即成为新房主 */
+function claimHost() {
+  if (S.claiming || S.role === 'host' || S.closed) return;
+  S.claiming = true;
+  /* 另开一个 Peer 去抢房间号，抢不到也只销毁这一个：现有 peerId 与挂在下面的
+     子树全程不受影响，失败成本只是一次信令往返 */
+  var p = new Peer(APP + '-' + S.code, buildPeerOpts());
+  HO.claimPeer = p;
+  var done = false;
+  var fail = function () {
+    if (done) return; done = true;
+    S.claiming = false;
+    HO.claimFailed = true;
+    if (HO.claimPeer === p) HO.claimPeer = null;
+    try { p.destroy(); } catch (e) {}
+    rejoinAsGuest();
+  };
+  var guard = setTimeout(fail, 5000);
+  p.on('open', function (pid) {
+    if (done) return; done = true; clearTimeout(guard);
+    S.claiming = false; S.closed = false;
+    HO.claimPeer = null;               /* 这个 peer 现在是"我"了，不能再被 stopHandover 清掉 */
+    var oldPeer = S.peer;              /* 抢到了才放弃旧身份（旧下行连接随之关闭，最多 fanout 条） */
+    S.peer = p;
+    var sn = S.snap || {};
+    S.role = 'host'; S.myId = pid; S.joined = true;
+    S.conns = new Map(); S.seen = new Map(); S.members = new Map();
+    S.members.set(pid, S.myName);
+    S.up = null; S.down = new Map(); S.order = []; S.got = new Map();
+    S.lastSq = new Map(); S.txq = new Map(); S.suspects = new Set();
+    S.hostLostAt = 0;
+    stopHandover();
+    S.notice = sn.notice || '';
+    S.noticeImg = sn.noticeImg || '';
+    S.max = Math.min(20, Math.max(2, Number(sn.max) || loadCfg().max));
+    S.relayOn = sn.relay === undefined ? loadCfg().relay : !!sn.relay;
+    S.handover = sn.handover === undefined ? true : !!sn.handover;
+    roomHoSet(S.code, S.handover);   /* 接管的是同一个房间，策略必须延续，不能被本地默认值覆盖 */
+    S.hoLocked = true;
+    S.gen = (Number(sn.gen) || 0) + 1;
+    S.treeEpoch = S.gen;
+    wireHostPeer(p);
+    saveLastRoom(S.code, 'host');
+    $('#gate').style.display = 'none'; $('#app').classList.add('on');
+    $('#hdCode').textContent = '房间 ' + S.code;
+    renderNotice(); updateHeader(); updateRelayInfo();
+    sysMsg('你已接管房间，成为新房主');
+    toast('已接管房间');
+    /* 接管不重排树：大家各自把断掉的那条上行重新连到房间号就行，
+       子树原样保留。只有房主自己的直连（新连进来的）会进 S.down。 */
+    S.adoptMode = true;
+    if (S.adoptTimer) clearTimeout(S.adoptTimer);
+    S.adoptTimer = setTimeout(function () {
+      S.adoptMode = false; S.adoptTimer = null;   /* 之后有新人进出仍走正常的增量重排 */
+    }, 12000);
+    if (oldPeer) { try { oldPeer.destroy(); } catch (e) {} }
+    HO.claimPeer = null; HO.claimFailed = false;
+    /* 抢注期间可能已经有一条重连在飞，成为房主后把它关掉 */
+    S.rejoining = false;
+    broadcastRoster(); broadcastSnap();
+  });
+  p.on('error', function (e) {
+    if (e && e.type === 'unavailable-id') { fail(); return; }
+    fail();
+  });
+}
+
+/* 重新以访客身份连回房间（移交期间反复重试） */
+function rejoinAsGuest() {
+  if (S.role === 'host' || S.closed || S.rejoining) return;
+  if (!S.code) return;
+  S.rejoining = true;
+
+  /* 关键：优先复用现有 peer。自己的 peerId 和挂在下面的子树都还活着，
+     只需要重新建一条到新房主的上行连接，整棵子树不用动、不用重新打洞。 */
+  var p = S.peer;
+  var reusable = !!(p && !p.destroyed && !p.disconnected && p.open && !p.closed);
+
+  var tryAttach = function (peer) {
+    var conn;
+    try { conn = peer.connect(APP + '-' + S.code, { reliable: true, serialization: 'binary' }); }
+    catch (e) { S.rejoining = false; return; }
+    var done = false;
+    if (S.rejoinConn && S.rejoinConn !== conn) { try { S.rejoinConn.close(); } catch (e) {} }
+    S.rejoinConn = conn;
+    var guard = setTimeout(function () {
+      if (done) return; done = true;
+      S.rejoining = false;
+      try { conn.close(); } catch (e) {}
+    }, 3000);
+    conn.on('open', function () {
+      if (done) return; done = true; clearTimeout(guard);
+      S.conns.set('host', conn);
+      S.up = conn;
+      S.seen.set('host', Date.now());
+      S.rejoining = false; S.hostLostAt = 0; S.joined = true;
+      S.role = 'guest';
+      /* 已经以访客身份连上了，就别再抢房间号了 */
+      if (HO.claimPeer) { try { HO.claimPeer.destroy(); } catch (e) {} HO.claimPeer = null; }
+      S.claiming = false;
+      conn.send({ t: 'hello', name: S.myName, id: S.myId });
+      updateHeader(); updateRelayInfo();
+      sysMsg('已重新连上房间');
+      stopHandover();
+    });
+    conn.on('data', function (d) { onData(d, 'host'); });
+    conn.on('close', function () { if (!S.closed && S.conns.get('host') === conn) hostLost(); });
+    /* 房间里还没有人抢到号时，connect 会立刻报 peer-unavailable：
+       必须马上放开重试标志，否则要白等 8 秒才试下一次 */
+    conn.on('error', function () {
+      if (done) return; done = true; clearTimeout(guard);
+      S.rejoining = false;
+      try { conn.close(); } catch (e) {}
+    });
+  };
+
+  if (reusable) {
+    /* 顺手把已经断掉的上行清掉，避免留一条死连接当出口 */
+    if (S.up && S.up.closed) S.up = null;
+    tryAttach(p);
+    return;
+  }
+
+  safeDestroy(S.peer);
+  var np = new Peer(undefined, buildPeerOpts());
+  S.peer = np;
+  var bootGuard = setTimeout(function () { S.rejoining = false; try { np.destroy(); } catch (e) {} }, 7000);
+  np.on('open', function (pid) {
+    clearTimeout(bootGuard);
+    S.myId = pid;
+    S.conns = new Map(); S.down = new Map(); S.up = null;
+    wireGuestDown(np);
+    tryAttach(np);
+  });
+  np.on('error', function () { clearTimeout(bootGuard); S.rejoining = false; });
+}
+
+/* 访客也能被别人连（房主可能把它排成某个成员的下级） */
+function wireGuestDown(p) {
+  p.on('connection', function (conn) {
+    conn.on('data', function (d) {
+      if (!d || typeof d !== 'object') return;
+      if (d.t === 'attach') {
+        if (!S.relayOn) { try { conn.close(); } catch (e) {} return; }
+        if (d.epoch && S.treeEpoch && d.epoch < S.treeEpoch) { try { conn.close(); } catch (e) {} return; }
+        S.down.set(conn.peer, conn);
+        S.seen.set(conn.peer, Date.now());
+        sendOn(conn, { t: 'attached', id: S.myId, epoch: S.treeEpoch });
+        updateRelayInfo();
+        return;
+      }
+      onData(d, conn.peer);
+    });
+    conn.on('close', function () {
+      if (S.down.get(conn.peer) === conn) {
+        S.down.delete(conn.peer);
+        S.txq.delete(conn.peer);
+        updateRelayInfo();
+      }
+    });
+    conn.on('error', function () {});
+  });
+}
+/* @devtools 由 build.js 注入测试钩子；发布产物里这一行会被整段删掉 */
+
+/* 心跳：每个节点每 8 秒探活一次自己的直连。
+   静默 30 秒 = 可疑（可能是手机切后台被节流，不踢，只把它从中继位置挪开，
+   让它当叶子）；静默 5 分钟才算死，才断开。这样罕见节点掉线不会拖死整棵子树 */
+var hbTimer = null;
+var HB_MS = 5000, SUSPECT_MS = 30000, DEAD_MS = 5 * 60 * 1000, UP_STALE_MS = 45000, HOST_QUIET_MS = 9000;
+var suspKey = '';
+
+function directConns() {
+  var a = [];
+  if (S.role === 'host') {
+    S.conns.forEach(function (c) { if (c.open) a.push(c); });
+  } else {
+    var hc = S.conns.get('host');
+    if (hc && hc.open) a.push(hc);
+    if (S.up && S.up !== hc && S.up.open) a.push(S.up);
+    S.down.forEach(function (c) { if (c && c.open) a.push(c); });
+  }
+  return a;
+}
+
+function startHeartbeat() {
+  if (hbTimer) return;
+  hbTimer = setInterval(function () {
+    if (!S.joined) return;
+    var now = Date.now();
+    directConns().forEach(function (c) {
+      try { c.send({ t: 'ping', ts: now }); } catch (e) {}
+    });
+    if (S.role === 'host') hostHealth(); else guestHealth();
+  }, HB_MS);
+}
+
+/* 房主：把静默成员标记为可疑 -> 重排树，让它的下级改挂别人 */
+function hostHealth() {
+  var now = Date.now(), ids = [], dead = [];
+  S.conns.forEach(function (c, id) {
+    if (!S.members.has(id)) return;
+    var age = now - (S.seen.get(id) || 0);
+    if (age > DEAD_MS) dead.push(id);
+    else if (age > SUSPECT_MS) ids.push(id);
+  });
+  if (dead.length) {
+    dead.forEach(function (id) {
+      var c = S.conns.get(id);
+      try { c && c.close(); } catch (e) {}
+      dropConn(id);
+    });
+  }
+  var k = ids.sort().join(',');
+  if (k !== suspKey) { suspKey = k; S.suspects = new Set(ids); applyHostTree(); }
+}
+
+/* 访客：上行（某个成员）不吭声就改走房主，并请房主重排 */
+function guestHealth() {
+  var now = Date.now();
+  /* 房主 16 秒没有任何帧 = 判为掉线，触发移交（若对方只是被后台节流，
+     抢注会因房间号占用失败而自动退回，属于可自愈的误判） */
+  if (S.joined && S.role === 'guest' && !S.hostLostAt &&
+      now - (S.seen.get('host') || 0) > HOST_QUIET_MS) {
+    hostLost();
+    return;
+  }
+  if (S.up && S.up !== S.conns.get('host')) {
+    var age = now - (S.seen.get(S.up.peer) || 0);
+    if (age > UP_STALE_MS) {
+      fallbackUp('上级成员没响应，先走房主转发');
+      var hc0 = S.conns.get('host');
+      if (hc0 && hc0.open) sendOn(hc0, { t: 'tree-req' });
+    }
+  }
+  /* 下行静默过久：清掉，别继续往里灌 */
+  S.down.forEach(function (c, id) {
+    if (now - (S.seen.get(id) || 0) > 90000) {
+      try { c.close(); } catch (e) {}
+      S.down.delete(id); S.txq.delete(id);
+    }
+  });
+  /* 上次直连失败的，退避后重试（最多 3 次） */
+  if (S.pendParent && S.retryAt && now >= S.retryAt && (S.retryN || 0) <= 3 &&
+      (!S.up || S.up === S.conns.get('host'))) {
+    S.retryAt = 0;
+    attachUp(S.pendParent, S.treeEpoch);
+  }
+  updateRelayInfo();
+}
+
+/* 名额释放：只在房间满员、有人等着进来时清僵死连接 */
+function sweepStale() {
+  var now = Date.now(), n = 0;
+  S.conns.forEach(function (c, id) {
+    if (now - (S.seen.get(id) || 0) > 75000) {
+      try { c.close(); } catch (e) {}
+      dropConn(id); n++;
+    }
+  });
+  return n;
+}
+
+/* 被房主拒绝（如房间已满）时退回首页 */
+function kickToGate(msg) {
+  S.closed = true;
+  safeDestroy(S.peer);
+  S.joined = false;
+  S.conns.clear(); S.members.clear();
+  clearLastRoom();
+  $('#app').classList.remove('on');
+  var g = $('#gate'); g.style.display = 'flex';
+  g.classList.remove('invite', 'mc', 'mj');
+  $('#roomCode').readOnly = false;
+  $('#roomCode').value = '';
+  paintCode();
+  $('#gate h1').textContent = 'P2P 闪聊';
+  $('#gate .sub').textContent = '无需注册 · 不经服务器 · 阅后即焚';
+  setGateBusy(false);
+  setGateTip(msg);
+}
+
+/* ================= 进入主界面 ================= */
+function enterApp() {
+  resuming = false;
+  saveLastRoom(S.code, S.role);
+  if (S.role === 'host') { S.seen = new Map(); applyHostTree(); }
+  startHeartbeat();
+  updateRelayInfo();
+  setGateBusy(false); setGateTip('');
+  $('#gate').style.display = 'none';
+  $('#app').classList.add('on');
+  $('#hdCode').textContent = '房间 ' + S.code;
+  renderNotice();
+  syncVH();
+  setTimeout(function () { scrollBottom(true); }, 60);
+}
+
+function updateHeader() {
+  var n = S.members.size || 1;
+  var roleTxt = S.role === 'host' ? '房主' : '访客';
+  var cap = S.max ? '/' + S.max : '';
+  $('#hdInfo').textContent = roleTxt + ' · ' + n + cap + ' 人在线 · 昵称 ' + S.myName;
+}
+
+/* ================= 群公告 ================= */
+/* 公告只存在房主这里：新房号沿用本机上次写的内容，进人时补发一份，不落服务器 */
+/* 公告按房间号分仓：同一个房间（含刷新/重进）沿用，换个房间号就是空的 */
+function noticeKey() { return APP + '.notice.' + (S.code || ''); }
+var NT_MAX = 300;
+var NT_IMG_MAX = 90000;          /* base64 字符上限，约 66KB 图 */
+var NT_IMG = '';                 /* 编辑中的公告图（dataURL） */
+
+function noticeLoad() {
+  try {
+    var raw = localStorage.getItem(noticeKey()) || '';
+    if (!raw) return { text: '', img: '' };
+    if (raw.charAt(0) === '{') {
+      var o = JSON.parse(raw) || {};
+      return { text: String(o.t || ''), img: String(o.i || '') };
+    }
+    return { text: raw, img: '' };     /* 兼容旧的纯文本格式 */
+  } catch (e) { return { text: '', img: '' }; }
+}
+function noticeStore(text, img) {
+  try {
+    var k = noticeKey();
+    if (!text && !img) localStorage.removeItem(k);
+    else localStorage.setItem(k, JSON.stringify({ t: text, i: img }));
+  } catch (e) {}
+}
+
+function renderNotice(fresh) {
+  var pin = $('#pin');
+  if (!pin) return;
+  var textEl = $('#pinText'), thumb = $('#pinThumb'), more = $('#pinMore'), edit = $('#pinEdit');
+  var txt = String(S.notice || '').trim();
+  var img = S.noticeImg || '';
+  var isHost = S.role === 'host';
+  edit.hidden = !isHost;
+  thumb.hidden = !img;
+  if (img) thumb.src = img; else thumb.removeAttribute('src');
+
+  if (!txt && !img) {
+    if (!isHost) { pin.hidden = true; return; }
+    pin.hidden = false;
+    pin.classList.add('empty');
+    pin.classList.remove('open', 'imgonly');
+    more.hidden = true;
+    textEl.textContent = '点这里写群公告，新进来的人会先看到';
+    return;
+  }
+  pin.hidden = false;
+  pin.classList.remove('empty', 'open');
+  pin.classList.toggle('imgonly', !txt && !!img);
+  textEl.textContent = txt;
+  requestAnimationFrame(function () {
+    /* scrollHeight 是全高，跟当前收起/展开无关，用它判断有没有被截断 */
+    var lh = parseFloat(getComputedStyle(textEl).lineHeight) || 19.5;
+    var cut = textEl.scrollHeight > lh * 3 + 3;
+    more.hidden = !cut;
+    more.textContent = pin.classList.contains('open') ? '收起' : '展开';
+  });
+  if (fresh) { pin.classList.remove('fresh'); void pin.offsetWidth; pin.classList.add('fresh'); }
+}
+
+function togglePin() {
+  var pin = $('#pin');
+  if (pin.hidden || pin.classList.contains('empty')) return;
+  var open = pin.classList.toggle('open');
+  var more = $('#pinMore');
+  if (!more.hidden) more.textContent = open ? '收起' : '展开';
+}
+
+/* 公告图：压到 560px、base64 控制在 ~66KB 内，够二维码和截图看 */
+function ntEncode(cv, quality) {
+  var url = cv.toDataURL('image/webp', quality);
+  if (url.indexOf('data:image/webp') !== 0) url = cv.toDataURL('image/jpeg', quality);
+  return url;
+}
+function ntCompress(file) {
+  return loadBitmap(file).then(function (src) {
+    var sw = src.width || src.naturalWidth || 1, sh = src.height || src.naturalHeight || 1;
+    var side = 560;
+    var s = Math.min(1, side / Math.max(sw, sh));
+    var w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var ctx = cv.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(src, 0, 0, w, h);
+    if (src.close) { try { src.close(); } catch (e) {} }
+
+    var qs = [0.78, 0.62, 0.48, 0.36];
+    var url = '';
+    for (var i = 0; i < qs.length; i++) {
+      url = ntEncode(cv, qs[i]);
+      if (url.length <= NT_IMG_MAX) return url;
+    }
+    /* 还不够小就缩尺寸再来一轮 */
+    for (var round = 1; round <= 2; round++) {
+      var k = round === 1 ? 0.75 : 0.6;
+      var w2 = Math.max(80, Math.round(w * k)), h2 = Math.max(80, Math.round(h * k));
+      var c2 = document.createElement('canvas');
+      c2.width = w2; c2.height = h2;
+      var x2 = c2.getContext('2d');
+      x2.imageSmoothingQuality = 'high';
+      x2.fillStyle = '#fff'; x2.fillRect(0, 0, w2, h2);
+      x2.drawImage(cv, 0, 0, w2, h2);
+      url = ntEncode(c2, 0.7);
+      if (url.length <= NT_IMG_MAX) return url;
+    }
+    return url;
+  });
+}
+
+function ntImgUI() {
+  var prev = $('#ntImgPrev'), del = $('#ntDelImg'), pick = $('#ntPick');
+  prev.hidden = !NT_IMG;
+  del.hidden = !NT_IMG;
+  pick.innerHTML = '<svg class="ic"><use href="#i-image"/></svg>' + (NT_IMG ? '更换图片' : '添加图片');
+  if (NT_IMG) prev.src = NT_IMG; else prev.removeAttribute('src');
+}
+
+function openNoticeEditor() {
+  if (S.role !== 'host') return toast('只有房主能改公告');
+  var t = $('#ntText');
+  t.value = S.notice || '';
+  NT_IMG = S.noticeImg || '';
+  ntCount(); ntImgUI();
+  $('#modalNotice').classList.add('on');
+  setTimeout(function () { try { t.focus(); } catch (e) {} }, 180);
+}
+function ntCount() {
+  var t = $('#ntText');
+  $('#ntLeft').textContent = t.value.length + ' / ' + NT_MAX;
+}
+
+$('#pinMore').onclick = function (e) { e.stopPropagation(); togglePin(); };
+$('#pinEdit').onclick = function (e) { e.stopPropagation(); openNoticeEditor(); };
+$('#pinThumb').onclick = function (e) {
+  e.stopPropagation();
+  if (this.src) openPreview(this.src);
+};
+$('#pin').onclick = function () {
+  if (!S.notice.trim() && !S.noticeImg) { openNoticeEditor(); return; }
+  togglePin();
+};
+$('#ntText').addEventListener('input', ntCount);
+$('#ntPick').onclick = function () { $('#ntFile').click(); };
+$('#ntFile').onchange = function (e) {
+  var f = e.target.files && e.target.files[0];
+  this.value = '';
+  if (!f) return;
+  toast('正在处理图片…');
+  ntCompress(f).then(function (url) {
+    if (!url) return toast('图片处理失败');
+    NT_IMG = url;
+    ntImgUI();
+    toast('图片已就绪（' + Math.round(url.length / 1024) + 'KB）');
+  }).catch(function (err) { toast('图片处理失败'); });
+};
+$('#ntDelImg').onclick = function () { NT_IMG = ''; ntImgUI(); };
+
+$('#ntClose').onclick = function () { $('#modalNotice').classList.remove('on'); };
+$('#ntSave').onclick = function () {
+  if (S.role !== 'host') return;
+  var v = $('#ntText').value.replace(/^\s+|\s+$/g, '').slice(0, NT_MAX);
+  S.notice = v;
+  S.noticeImg = NT_IMG;
+  noticeStore(v, NT_IMG);
+  $('#modalNotice').classList.remove('on');
+  renderNotice();
+  fanout({ t: 'notice', text: v, img: NT_IMG });
+  broadcastSnap();
+  toast(!v && !NT_IMG ? '公告已清空' : '公告已推送给在线的人');
+};
+$('#ntClear').onclick = function () {
+  if (S.role !== 'host') return;
+  S.notice = ''; S.noticeImg = ''; NT_IMG = '';
+  noticeStore('', '');
+  $('#modalNotice').classList.remove('on');
+  renderNotice();
+  fanout({ t: 'notice', text: '', img: '' });
+  broadcastSnap();
+  toast('公告已清空');
+};
+
+/* ================= 数据分发 ================= */
+/* 两条身份校验，靠的是 conn.peer（信令分配的连接对端 id，帧里改不了）而不是帧内的 from：
+
+   1) 控制面（公告/名单/策略/拓扑/系统提示/满员/房主离开）只认房主那一条连接。
+      房主对所有成员都是直连，这些帧本来就不走树，所以"必须是 host 连接"没有例外。
+   2) 数据面第一跳（hop===0）的 from 必须等于对端真实 peerId。
+      伪造者可以把帧里的 from 写成房主，但他骗不过 conn.peer，源头就被丢掉，
+      也就不会被转发给后面的人。 */
+function hostCtl(from) { return from === 'host' || from === APP + '-' + (S.code || ''); }
+function originOk(d, from) {
+  if ((d.hop || 0) > 0) return true;          /* 中继来的：路径已被树固化，看上面的 from */
+  if (from === 'host') return true;           /* 房主那条连接：from 就是房主 id */
+  return !d.from || d.from === from;
+}
+
+function onData(d, from) {
+  if (!d || typeof d !== 'object') return;
+  S.seen.set(from === 'host' ? 'host' : from, Date.now());
+  /* 房主的帧会沿树往下转发，from 仍是房主 id：不论隔几跳都说明房主还活着 */
+  if (S.role === 'guest' && d.from && d.from === APP + '-' + S.code) {
+    S.seen.set('host', Date.now());
+    if (S.hoDefer) { clearTimeout(S.hoDefer); S.hoDefer = null; S.hostLostAt = 0; sysMsg('已恢复连接'); }
+  }
+
+  switch (d.t) {
+    case 'hello':
+      if (S.role !== 'host') return;
+      if (!S.conns.has(from)) return;
+      S.members.set(from, String(d.name || '访客').slice(0, 12));
+      if (S.order.indexOf(from) < 0) S.order.push(from);
+      var nc = S.conns.get(from);
+      if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
+      if (nc && nc.open) nc.send({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
+        max: S.max, relay: S.relayOn, handover: S.handover });
+      broadcastRoster();
+      /* 接管后的 12 秒内不重排：回来的人本来就是树上的老人，各自只重建一条上行，
+         这时候重排会让所有人再断一次（这才是"卡"的来源）。人齐了再统一归位。 */
+      if (!S.adoptMode) applyHostTree();
+      var jn = S.members.get(from);
+      sysMsg(jn + ' 加入了');
+      routeSend({ t: 'sys', text: jn + ' 加入了', skip: from });
+      break;
+
+    case 'notice':
+      if (!hostCtl(from)) return;
+      S.notice = String(d.text || '').slice(0, NT_MAX);
+      S.noticeImg = String(d.img || '').slice(0, 400000);
+      if (S.noticeImg.indexOf('data:image/') !== 0) S.noticeImg = '';
+      renderNotice(true);
+      scrollBottom(false);
+      break;
+
+    case 'roster':
+      if (!hostCtl(from)) return;
+      S.members = new Map((d.members || []).map(function (m) { return [m.id, m.name]; }));
+      if (d.max) S.max = d.max;
+      if (typeof d.handover === 'boolean') S.handover = d.handover;
+      if (d.gen) S.gen = d.gen;
+      updateHeader();
+      updateRelayInfo();
+      break;
+
+    case 'snap':
+      if (!hostCtl(from)) return;
+      S.snap = { gen: d.gen, notice: d.notice, noticeImg: d.noticeImg,
+                 max: d.max, relay: d.relay, handover: d.handover };
+      if (typeof d.handover === 'boolean') S.handover = d.handover;
+      if (d.max) S.max = d.max;
+      /* 新进房间/交接后新人都要能看到当前公告，否则公告只在房主本地 */
+      if (typeof d.notice === 'string' && (d.notice || S.notice !== d.notice)) {
+        S.notice = String(d.notice || '').slice(0, NT_MAX);
+        S.noticeImg = String(d.noticeImg || '').slice(0, 400000);
+        if (S.noticeImg.indexOf('data:image/') !== 0) S.noticeImg = '';
+        renderNotice(true);
+        scrollBottom(false);
+      }
+      break;
+
+    case 'bye':
+      if (!hostCtl(from)) return;
+      if (typeof d.handover === 'boolean') S.handover = d.handover;
+      hostLost();
+      break;
+
+    case 'ping':
+      var hc = connOfGuest(from);
+      if (hc && hc.open) { try { hc.send({ t: 'pong' }); } catch (e) {} }
+      break;
+
+    case 'pong':
+      break;
+
+    case 'full':
+      if (!hostCtl(from)) return;
+      kickToGate('房间已满（上限 ' + (d.max || 8) + ' 人），等有人离开再试');
+      break;
+
+    /* ---- 中继树：房主下发拓扑 ---- */
+    case 'tree':
+      if (!hostCtl(from)) return;
+      if (S.role === 'guest') applyGuestTree(d);
+      break;
+
+    /* ---- 上级收到下级的上行握手 ---- */
+    case 'attach':
+      if (S.role === 'host') return;
+      var ac = S.down.get(from) || connOfGuest(from);
+      if (!ac) return;
+      if (d.epoch && S.treeEpoch && d.epoch < S.treeEpoch) { try { ac.close(); } catch (e) {} return; }
+      S.down.set(from, ac);
+      sendOn(ac, { t: 'attached', id: S.myId, epoch: S.treeEpoch });
+      updateRelayInfo();
+      break;
+
+    case 'attached':
+      break;
+
+    case 'tree-req':
+      if (S.role === 'host') applyHostTree();
+      break;
+
+    default:
+      if (!DATA_T[d.t]) return;
+      if (d.t === 'sys' && !hostCtl(from)) return;   /* 系统提示只有房主能发 */
+      if (!originOk(d, from)) return;                /* 第一跳冒名，直接丢，也不转发 */
+      ingest(d, connOfGuest(from));
+  }
+}
+
+/* ================= 互助转发：中继树 ================= */
+/* 星型 -> 树型：房主只往自己的几个下级发，下级再往下发。
+   树无环 + 帧指纹去重 => 每个成员恰好收到一份，且同一发送方的帧
+   顺序由「唯一路径 + DataChannel 有序」保证。 */
+var DATA_T = {
+  msg: 1, 'file-begin': 1, 'file-chunk': 1, 'file-end': 1,
+  'file-abort': 1, 'file-cancel': 1, flash: 1, 'flash-burned': 1, recall: 1, sys: 1
+};
+
+/* 把 onData 的 from 参数还原成连接对象 */
+function connOfGuest(from) {
+  if (S.role === 'host') return S.conns.get(from) || null;
+  if (from === 'host') return S.conns.get('host') || null;
+  return S.up && S.up.peer === from ? S.up : (S.down.get(from) || null);
+}
+
+function sendOn(conn, d) {
+  if (!conn || !conn.open) return;
+  try { conn.send(d); } catch (e) {}
+}
+
+/* 自己产生的业务帧发往哪些连接：房主发下级，访客发上行 */
+function outLinks() {
+  var a = [];
+  if (S.role === 'host') {
+    /* 凡是直连房主的成员都要给：树只是"少发几份"的优化，
+       万一某个成员没按计划挂到别人下面，也不能让它收不到消息 */
+    S.conns.forEach(function (c, id) {
+      if (c && c.open && S.members.has(id) && a.indexOf(c) < 0) a.push(c);
+    });
+  } else if (S.up && S.up.open) a.push(S.up);
+  return a;
+}
+
+/* 帧指纹：chunk 按 fid+seq，其它按 类型+mid/fid+发送方+序号 */
+function fkey(d) {
+  if (d.t === 'file-chunk') return 'c|' + d.fid + '|' + d.seq;
+  /* 房间号会在交接后由新房主复用，所以指纹里必须带"代次"，否则新房主的第一帧会被当成旧帧丢掉 */
+  return d.t + '|' + (d.mid || d.fid || '') + '|' + (d.from || '') + '|' + (d.g || 0) + '|' + (d.sq || 0);
+}
+function markGot(k) {
+  if (S.got.size >= DEDUP_MAX) {
+    var it = S.got.keys(), n = 0, cut = Math.floor(DEDUP_MAX / 4);
+    while (n++ < cut) { var v = it.next(); if (v.done) break; S.got.delete(v.value); }
+  }
+  S.got.set(k, Date.now());
+}
+function seenAlready(k) {
+  if (!S.got.has(k)) return false;
+  S.got.set(k, Date.now());
+  return true;
+}
+
+/* 下行发送：普通帧直接发；chunk 遇到下游拥塞就排进队列，不丢 */
+function tx(conn, d) {
+  if (!conn || !conn.open) return;
+  var dc = conn.dataChannel;
+  if (!dc || d.t !== 'file-chunk' || dc.bufferedAmount < HIGH) { sendOn(conn, d); return; }
+  var q = S.txq.get(conn.peer);
+  if (!q) { q = []; S.txq.set(conn.peer, q); }
+  if (q.length >= 3000) {                       /* 积压过多：这一路放弃，别把整棵子树拖死 */
+    q.length = 0;
+    try { conn.send({ t: 'file-abort', fid: d.fid, reason: 'congested' }); } catch (e) {}
+    return;
+  }
+  q.push(d);
+  drain(conn);
+}
+function drain(conn) {
+  var q = S.txq.get(conn.peer);
+  if (!q || !q.length || !conn.open) return;
+  var dc = conn.dataChannel;
+  if (dc && dc.bufferedAmount > LOW) {
+    if (!conn._lowHook) {
+      conn._lowHook = true;
+      try {
+        dc.bufferedAmountLowThreshold = LOW;
+        dc.addEventListener('bufferedamountlow', function () { drain(conn); });
+      } catch (e) {}
+    }
+    return;
+  }
+  var n = 0;
+  while (q.length && n < 80) {
+    var d = q.shift();
+    try { conn.send(d); } catch (e) { q.unshift(d); break; }
+    n++;
+  }
+  if (q.length) setTimeout(function () { drain(conn); }, 24);
+}
+
+/* 发一条自己产生的业务帧（打上序号，并登记指纹防回环） */
+function routeSend(d) {
+  d.from = d.from || S.myId;
+  d.g = S.gen || 0;              /* 房间代次：交接后新房主的帧不会和旧帧混淆 */
+  d.sq = ++S.sq;
+  d.hop = 0;
+  markGot(fkey(d));
+  var outs = outLinks();
+  for (var i = 0; i < outs.length; i++) tx(outs[i], d);
+  S.stat.out++;
+}
+
+/* 收到一条业务帧：去重 -> 抗乱序 -> 转发 -> 本地落地 */
+function ingest(d, fromConn) {
+  if (d.t === 'file-chunk') {                 /* 分块按 fid+seq 落位，天然幂等，不进去重表 */
+    S.stat.recv++;
+    forward(d, fromConn);
+    pushChunk(d);
+    return;
+  }
+  var k = fkey(d);
+  if (seenAlready(k)) { S.stat.drop++; return; }      /* 重复到达：既不渲染也不转发 */
+  markGot(k);
+  if (d.t !== 'file-chunk' && d.sq) {
+    var sk = (d.from || '') + '#' + (d.g || 0);
+    var last = S.lastSq.get(sk) || 0;
+    if (d.sq <= last) { S.stat.drop++; return; }       /* 旧帧/乱序帧：丢掉 */
+    S.lastSq.set(sk, d.sq);
+  }
+  S.stat.recv++;
+  forward(d, fromConn);
+  deliver(d);
+}
+
+/* 转发：不原路返回；访客从下级收到时还要顺带给其他下级 */
+function forward(d, fromConn) {
+  d.hop = (d.hop || 0) + 1;
+  if (d.hop > 12) return;                             /* 环保险 */
+  var outs = outLinks(), i;
+  for (i = 0; i < outs.length; i++) {
+    if (fromConn && outs[i] === fromConn) continue;
+    tx(outs[i], d);
+  }
+  if (S.role !== 'host') {
+    S.down.forEach(function (c) {
+      if (c && c.open && c !== fromConn) tx(c, d);
+    });
+  }
+  S.stat.fwd++;
+}
+
+function deliver(d) {
+  switch (d.t) {
+    case 'msg': renderText(d); break;
+    case 'file-begin': beginIncoming(d); break;
+    case 'file-chunk': pushChunk(d); break;
+    case 'file-end': endIncoming(d.fid); break;
+    case 'file-abort': abortIncoming(d.fid, d.reason); break;
+    case 'file-cancel': abortIncoming(d.fid, 'cancel'); break;
+    /* 旧版对端可能还在广播「这张烧了」：忽略即可，每人一份各看各的 */
+    case 'flash-burned': break;
+    case 'recall': onRecall(d); break;
+    case 'sys':
+      if (d.skip && d.skip === S.myId) break;
+      sysMsg(d.text);
+      break;
+  }
+}
+
+/* ---- 房主：算树并下发 ---- */
+function treeCap(id) {
+  return (S.suspects && S.suspects.has(id)) ? 0 : RELAY_FANOUT;
+}
+function treePlan() {
+  var order = S.order.filter(function (id) { return S.conns.has(id) && S.members.has(id); });
+  var kids = new Map(), parent = new Map();
+  kids.set(S.myId, []);
+  var q = [S.myId], qi = 0;
+  for (var i = 0; i < order.length; i++) {
+    while (qi < q.length && kids.get(q[qi]).length >= treeCap(q[qi])) qi++;
+    var pid = qi < q.length ? q[qi] : S.myId;         /* 极端情况兜底挂回房主 */
+    kids.get(pid).push(order[i]);
+    parent.set(order[i], pid);
+    kids.set(order[i], []);
+    q.push(order[i]);
+  }
+  return { kids: kids, parent: parent, order: order };
+}
+
+function applyHostTree() {
+  if (S.role !== 'host') return;
+  S.treeEpoch++;
+  S.down = new Map();
+  if (!S.relayOn) {
+    S.conns.forEach(function (c, id) { if (S.members.has(id)) S.down.set(id, c); });
+    S.conns.forEach(function (c, id) {
+      if (S.members.has(id)) sendOn(c, { t: 'tree', epoch: S.treeEpoch, host: S.myId, parent: S.myId, kids: [], off: 1 });
+    });
+    updateRelayInfo();
+    return;
+  }
+  var pl = treePlan();
+  (pl.kids.get(S.myId) || []).forEach(function (id) {
+    var c = S.conns.get(id);
+    if (c) S.down.set(id, c);
+  });
+  pl.order.forEach(function (id) {
+    var c = S.conns.get(id);
+    if (c && c.open) sendOn(c, {
+      t: 'tree', epoch: S.treeEpoch, host: S.myId,
+      parent: pl.parent.get(id), kids: pl.kids.get(id) || [], fan: RELAY_FANOUT
+    });
+  });
+  updateRelayInfo();
+}
+
+/* ---- 访客：按房主下发的拓扑改接线路 ---- */
+function applyGuestTree(d) {
+  S.treeEpoch = Math.max(S.treeEpoch || 0, d.epoch || 0);
+  if (d.host) S.hostId = d.host;
+  var parentId = d.parent || d.host || S.hostId;
+  var kids = Array.isArray(d.kids) ? d.kids.slice() : [];
+  S.kidPlan = kids;
+
+  S.down.forEach(function (c, id) {
+    if (kids.indexOf(id) < 0) { try { c.close(); } catch (e) {} S.down.delete(id); }
+  });
+
+  if (d.off || !S.relayOn || parentId === S.hostId) {
+    detachUp();
+    S.down.forEach(function (c) { try { c.close(); } catch (e) {} });
+    S.down.clear();
+    S.up = S.conns.get('host') || null;
+  } else if (!S.up || S.up === S.conns.get('host') || S.up.peer !== parentId) {
+    detachUp();
+    S.up = S.conns.get('host') || null;      /* 新链路建好之前先临时走房主，别丢消息 */
+    S.retryN = 0; S.retryAt = 0;
+    attachUp(parentId, S.treeEpoch);
+  }
+  updateRelayInfo();
+}
+
+var upTimer = null;
+function attachUp(pid, epoch) {
+  var p = S.peer;
+  if (!p || p.destroyed || !pid) return;
+  var conn;
+  try { conn = p.connect(pid, { reliable: true, serialization: 'binary' }); } catch (e) { fallbackUp(''); return; }
+  S.upPending = conn;
+  S.pendParent = pid; S.retryN = S.retryN || 0;
+  var done = false;
+  function ok() {
+    if (done) return; done = true; clearTimeout(upTimer);
+    S.upPending = null; S.pendParent = null; S.retryN = 0; S.retryAt = 0;
+    S.up = conn;
+    S.seen.set(conn.peer, Date.now());
+    sendOn(conn, { t: 'attach', id: S.myId, name: S.myName, epoch: epoch });
+    updateRelayInfo();
+  }
+  function bad() {
+    if (done) return; done = true; clearTimeout(upTimer);
+    if (S.up === conn) S.up = null;
+    if (S.upPending === conn) S.upPending = null;
+    try { conn.close(); } catch (e) {}
+    S.retryN = (S.retryN || 0) + 1;
+    S.retryAt = Date.now() + Math.min(60000, 12000 * S.retryN);
+    if (S.retryN > 3 && !S.closed && S.joined && !S.rejoining && !S.claiming) {
+      rejoinAsGuest();                  /* 上级没救了，直接重连房间号，省掉 14 秒干等 */
+      return;
+    }
+    fallbackUp(S.retryN === 1 ? '和成员 ' + (S.members.get(pid) || pid).slice(0, 8) + ' 的连接没建起来，先走房主转发' : '');
+  }
+  upTimer = setTimeout(bad, 15000);
+  conn.on('open', ok);
+  conn.on('data', function (d) { onData(d, conn.peer); });
+  conn.on('close', function () {
+    if (S.up === conn) { S.up = null; fallbackUp('与上级成员的连接断了，改走房主转发'); }
+  });
+  conn.on('error', function () { bad(); });
+}
+function detachUp() {
+  var c = S.up;
+  if (c && c !== S.conns.get('host')) { try { c.close(); } catch (e) {} }
+  S.up = null;
+  if (S.upPending) { try { S.upPending.close(); } catch (e) {} S.upPending = null; }
+}
+function fallbackUp(msg) {
+  var hc = S.conns.get('host');
+  if (hc && hc.open) {
+    S.up = hc;
+    if (msg && !S._fbTip) { S._fbTip = 1; toast(msg); }
+  }
+  updateRelayInfo();
+}
+
+function updateRelayInfo() {
+  var el = $('#relayInfo');
+  if (!el) return;
+  var upTxt;
+  if (S.role === 'host') upTxt = '根节点（房主）';
+  else if (!S.up || S.up === S.conns.get('host')) upTxt = '房主';
+  else upTxt = (S.members.get(S.up.peer) || S.up.peer).slice(0, 8);
+  el.textContent = (S.relayOn ? '' : '（互助转发已关闭）') +
+    '上行：' + upTxt + ' · 下行：' + S.down.size + ' 人 · 已转发 ' + S.stat.fwd + ' 帧';
+}
+
+/* 控制面：房主 -> 所有直连；访客 -> 房主（拓扑/公告/心跳走这里，不参与中继） */
+function fanout(d) {
+  S.conns.forEach(function (c) { if (c.open) sendOn(c, d); });
+}
+
+function broadcastRoster() {
+  if (S.role !== 'host') return;
+  var members = [{ id: S.myId, name: S.myName }];
+  S.conns.forEach(function (c, id) {
+    if (S.members.has(id)) members.push({ id: id, name: S.members.get(id) });
+  });
+  fanout({ t: 'roster', members: members, max: S.max, handover: S.handover, gen: S.gen });
+  updateHeader();
+}
+
+function dropConn(id) {
+  var known = S.members.has(id);
+  var name = S.members.get(id) || '有人';
+  S.conns.delete(id); S.members.delete(id); S.seen.delete(id);
+  S.down.delete(id); S.txq.delete(id);
+  S.order = S.order.filter(function (x) { return x !== id; });
+  if (S.joined && known) {
+    sysMsg(name + ' 离开了');
+    if (S.role === 'host') routeSend({ t: 'sys', text: name + ' 离开了' });
+  }
+  if (S.role === 'host') {
+    broadcastRoster();
+    applyHostTree();                   /* 有人走：把断掉的下级重新挂到别人身上 */
+  } else {
+    updateHeader(); updateRelayInfo();
+  }
+}
+
+/* ================= 渲染 ================= */
+var list = $('#list');
+var lastOwner = null, lastTs = 0;
+
+function scrollBottom(force) {
+  if (!force) {
+    var near = list.scrollHeight - list.scrollTop - list.clientHeight < 220;
+    if (!near) return;
+  }
+  requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
+}
+
+function sysMsg(text) {
+  var el = document.createElement('div');
+  el.className = 'sys';
+  el.textContent = text;
+  list.appendChild(el);
+  lastOwner = null; lastTs = 0;   // 打断连发合并
+  scrollBottom();
+}
+
+function isHostFrom(from) { return from === APP + '-' + (S.code || ''); }
+
+function avatarFor(from) {
+  var name = from === S.myId ? (S.myName || '我') : (S.members.get(from) || '?');
+  var h = 0;
+  for (var i = 0; i < from.length; i++) h = (h * 31 + from.charCodeAt(i)) >>> 0;
+  var hue = from === S.myId ? 168 : [196, 214, 262, 292, 326, 18, 42, 138][h % 8];
+  var av = document.createElement('div');
+  av.className = 'av';
+  av.style.setProperty('--h', hue);
+  av.textContent = (name || '?').slice(0, 1);
+  if (isHostFrom(from)) {
+    av.classList.add('host');
+    av.title = '房主';
+    av.insertAdjacentHTML('beforeend', '<i class="hb"><svg><use href="#i-crown"/></svg></i>');
+  }
+  return av;
+}
+
+function bubble(from, ts, mid) {
+  var mine = from === S.myId;
+  var grouped = (from === lastOwner) && (ts - lastTs < 60000);
+  lastOwner = from; lastTs = ts;
+
+  var el = document.createElement('div');
+  el.className = 'msg ' + (mine ? 'me' : 'other') + (grouped ? ' grp' : '') + ' new';
+  el.dataset.mid = mid;
+
+  var who = mine ? '我' : (S.members.get(from) || '对方');
+  var hostTag = isHostFrom(from) ? '<b class="htag">房主</b>' : '';
+  var stack = document.createElement('div');
+  stack.className = 'stack';
+  stack.innerHTML = '<div class="meta"><span class="who">' + esc(who) + hostTag + '</span><span class="time">' + hhmm(ts) + '</span></div><div class="body"></div>';
+
+  el.appendChild(avatarFor(from));
+  el.appendChild(stack);
+  list.appendChild(el);
+  scrollBottom();
+  return el;
+}
+
+function renderText(d) {
+  if ($('.msg[data-mid="' + d.mid + '"]')) return;
+  var el = bubble(d.from, d.ts, d.mid);
+  el.querySelector('.body').textContent = d.text;
+  regMsg(d.mid, el, d.from, d.ts, 'text', null);
+  scrollBottom();
+  if (d.from !== S.myId) buzz(6);
+}
+
+function placeholderBubble(o) {
+  var el = bubble(o.from, o.ts, o.mid);
+  el.dataset.fid = o.fid;
+  var label = { image: '图片', video: '视频', voice: '语音', flash: '闪照' }[o.kind] || '文件';
+  var ico = { image: 'image', video: 'video', voice: 'mic', flash: 'lock' }[o.kind] || 'image';
+  var body = el.querySelector('.body');
+  body.innerHTML = '<div class="ph">' +
+    '<div class="row">' + ic(ico) + '<span>' + esc(label) + ' 传输中</span><b>0%</b></div>' +
+    '<i class="track"><u></u></i></div>';
+  regMsg(o.mid, el, o.from, o.ts, o.kind, o.fid);
+  return el;
+}
+
+/* 统一登记消息，撤回时按 mid 定位 */
+function regMsg(mid, el, owner, ts, kind, fid) {
+  var rec = S.msgs.get(mid) || {};
+  rec.el = el; rec.owner = owner; rec.ts = ts; rec.kind = kind; rec.fid = fid || null;
+  S.msgs.set(mid, rec);
+}
+
+function setProgress(el, pct) {
+  var b = el.querySelector('.ph b');
+  if (b) b.textContent = Math.round(pct * 100) + '%';
+  var u = el.querySelector('.ph .track u');
+  if (u) u.style.width = Math.round(pct * 100) + '%';
+}
+
+function setFail(el, msg) {
+  if (!el) return;
+  var ph = el.querySelector('.ph');
+  if (!ph) return;
+  ph.classList.add('err');
+  ph.innerHTML = '<span>' + esc(msg) + '</span>';
+}
+
+/* ================= 发送文本 ================= */
+var input = $('#input');
+function autosize() {
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 110) + 'px';
+}
+function syncSend() {
+  $('#btnSend').classList.toggle('off', !input.value.trim());
+}
+
+input.addEventListener('input', function () { autosize(); syncSend(); });
+input.addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault(); sendText();   /* 手机上回车也是发送，换行用 Shift+Enter */
+});
+
+function sendText() {
+  var v = input.value.trim();
+  if (!v) return;
+  if (!S.joined) return toast('还没连上');
+  input.value = ''; autosize(); syncSend();
+  var d = { t: 'msg', mid: uid(), from: S.myId, ts: Date.now(), text: v.slice(0, 4000) };
+  routeSend(d);
+  renderText(d);
+  buzz(12);
+}
+$('#btnSend').onclick = sendText;
+
+/* ================= 附件选择 ================= */
+var pendingKind = 'image';
+$('#btnPlus').onclick = function () { $('#sheetAction').classList.add('on'); };
+$('#sheetAction').onclick = function (e) {
+  if (e.target === this) { this.classList.remove('on'); return; }
+  var btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  this.classList.remove('on');
+  var act = btn.dataset.act;
+  var fi = $('#fileImg'), fv = $('#fileVid');
+  /* capture 只在当次生效，用完立刻摘掉，否则相册选择会被强制走摄像头 */
+  fi.removeAttribute('capture'); fv.removeAttribute('capture'); fi.removeAttribute('multiple');
+  if (act === 'camera') { pendingKind = 'image'; fi.setAttribute('capture', 'environment'); fi.click(); }
+  else if (act === 'rcam') { fv.setAttribute('capture', 'environment'); fv.click(); }
+  else if (act === 'image') { pendingKind = 'image'; fi.setAttribute('multiple', ''); fi.click(); }
+  else if (act === 'flash') { pendingKind = 'flash'; fi.click(); }
+  else if (act === 'video') { fv.click(); }
+};
+$('#fileImg').onchange = function (e) {
+  this.removeAttribute('capture');
+  var files = Array.prototype.slice.call(e.target.files || []);
+  e.target.value = '';
+  if (!files.length) return;
+  var kind = pendingKind;
+  if (files.length > 1) {
+    /* 多选=相册模式：不逐张进编辑器，直接压缩成一组发出 */
+    if (kind === 'flash') { kind = 'image'; toast('闪照只能单张发送'); }
+    sendAlbum(files);
+    return;
+  }
+  /* 单张：先裁剪/打码，再进发送队列 */
+  openEditor(files[0], kind, function (out) { enqueue(out, kind, {}); });
+};
+$('#fileVid').onchange = function (e) {
+  this.removeAttribute('capture');
+  var f = e.target.files && e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  enqueue(f, 'video', {});
+};
+
+/* ================= 相册发送 ================= */
+var ALBUM_MAX = 9;
+function sendAlbum(files) {
+  if (!S.joined) return toast('还没连上');
+  var list = files.filter(function (f) { return f.size <= FILE_MAX; });
+  if (list.length < files.length) toast('有 ' + (files.length - list.length) + ' 张超过 20MB，已跳过');
+  if (list.length > ALBUM_MAX) { list = list.slice(0, ALBUM_MAX); toast('一次最多 9 张'); }
+  if (!list.length) return;
+  if (list.length === 1) { enqueue(list[0], 'image', {}); return; }
+  var alb = uid(), mid = uid(), ts = Date.now();
+  list.forEach(function (f, i) {
+    S.queue.push({ file: f, kind: 'image', extra: { alb: alb, idx: i, cnt: list.length, mid: mid, ts: ts } });
+  });
+  pump();
+}
+
+/* ================= 发送队列 ================= */
+function enqueue(file, kind, extra) {
+  if (!S.joined) return toast('还没连上');
+  if (file.size > FILE_MAX) return toast('超过 20MB，发不了');
+  S.queue.push({ file: file, kind: kind, extra: extra || {} });
+  pump();
+}
+
+function pump() {
+  if (S.sending || !S.queue.length) return;
+  S.sending = true;
+  var job = S.queue.shift();
+  runJob(job).catch(function (e) {
+    console.error(e);
+    toast('发送失败：' + (e && e.message || e));
+  }).then(function () {
+    S.sending = false;
+    pump();
+  });
+}
+
+function waitLow(dc) {
+  if (!dc) return Promise.resolve();
+  if (dc.bufferedAmount < HIGH) return Promise.resolve();
+  return new Promise(function (res) {
+    var done = false, tm;
+    function fin() {
+      if (done) return; done = true;
+      dc.removeEventListener('bufferedamountlow', fin);
+      clearTimeout(tm); res();
+    }
+    dc.bufferedAmountLowThreshold = LOW;
+    dc.addEventListener('bufferedamountlow', fin);
+    tm = setTimeout(fin, 8000);
+  });
+}
+
+function runJob(job) {
+  var fid = uid(), mid = job.extra.mid || uid(), ts = job.extra.ts || Date.now();
+  var alb = job.extra.alb || '', idx = job.extra.idx || 0, acnt = job.extra.cnt || 0;
+  var kind = job.kind, blob = job.file, mime = job.file.type || 'application/octet-stream';
+  var name = job.file.name || kind, dur = job.extra.dur || 0;
+  var aborted = false;
+
+  var prep = (kind === 'image' || kind === 'flash')
+    ? compressImage(job.file, kind === 'flash' ? 1440 : (alb ? 1280 : 1600), alb ? 0.78 : 0.82)
+    : Promise.resolve(blob);
+
+  return prep.then(function (b) {
+    blob = b || blob;
+    mime = blob.type || mime;
+    if ((kind === 'image' || kind === 'flash') && blob.size > 5 * 1024 * 1024)
+      throw new Error('图片压缩后仍超过 5MB');
+    if (blob.size > FILE_MAX) throw new Error('超过 20MB');
+
+    var size = blob.size;
+    var total = Math.max(1, Math.ceil(size / CHUNK));
+    var el, slot = null;
+    if (alb) {
+      el = albumEnsure({ from: S.myId, ts: ts, mid: mid, cnt: acnt, alb: alb });
+      slot = albumSlot(el, idx);
+      var arec = S.msgs.get(mid);
+      if (arec) { arec.fids = arec.fids || []; arec.fids.push(fid); }
+    } else {
+      el = placeholderBubble({ from: S.myId, ts: ts, mid: mid, fid: fid, kind: kind });
+    }
+
+    routeSend({
+      t: 'file-begin', fid: fid, mid: mid, from: S.myId, ts: ts,
+      kind: kind, name: name, mime: mime, size: size, total: total,
+      ttl: kind === 'flash' ? FLASH_TTL : 0, dur: dur,
+      alb: alb, idx: idx, cnt: acnt
+    });
+
+    var targets = outLinks();
+
+    return blob.arrayBuffer().then(function (buf) {
+      var chain = Promise.resolve();
+      for (var seq = 0; seq < total; seq++) {
+        (function (seq) {
+          chain = chain.then(function () {
+            if (S.abortFids.has(fid)) { aborted = true; return; }
+            var start = seq * CHUNK;
+            var chunk = buf.slice(start, Math.min(start + CHUNK, size));
+            var p = Promise.resolve();
+            targets.forEach(function (c) {
+              p = p.then(function () {
+                if (!c.open) return;
+                return waitLow(c.dataChannel).then(function () {
+                  tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk });
+                });
+              });
+            });
+            return p.then(function () {
+              if (seq % 24 === 0 || seq === total - 1) {
+                if (alb) setSlotProgress(slot, (seq + 1) / total);
+                else setProgress(el, (seq + 1) / total);
+              }
+            });
+          });
+        })(seq);
+      }
+      return chain;
+    }).then(function () {
+      S.abortFids.delete(fid);
+      if (aborted) return;                 // 已被撤回，不再收尾
+      routeSend({ t: 'file-end', fid: fid });
+      // 发送端把内容挂到自己气泡上（闪照不挂，本地即丢弃）
+      if (kind === 'flash') {
+        var body = el.querySelector('.body');
+        body.innerHTML = flashBubbleHTML(false);
+        body.classList.add('fb');
+        var selfRec = { blob: blob, ttl: FLASH_TTL, el: el, mid: mid, timer: null, own: true };
+        selfRec.timer = setTimeout(function () {
+          if (S.flash.has(fid)) burnLocal(fid);
+        }, FLASH_PENDING);
+        S.flash.set(fid, selfRec);
+        body.querySelector('button').onclick = function () { openFlash(fid); };
+        el.dataset.fid = fid;
+        return;
+      }
+      if (alb) {
+        var au = URL.createObjectURL(blob);
+        var ar = S.msgs.get(mid);
+        if (ar) { ar.urls = ar.urls || []; ar.urls.push(au); }
+        fillSlot(slot, au);
+        blob = null;
+        return;
+      }
+      attachMedia(el, kind, blob, mime, dur);
+      blob = null;
+    });
+  });
+}
+
+/* ================= 图片压缩 ================= */
+function loadBitmap(file) {
+  return new Promise(function (res, rej) {
+    var fallback = function () {
+      var url = URL.createObjectURL(file);
+      var im = new Image();
+      im.onload = function () { URL.revokeObjectURL(url); res(im); };
+      im.onerror = function (e) { URL.revokeObjectURL(url); rej(new Error('图片解码失败')); };
+      im.src = url;
+    };
+    if (window.createImageBitmap) {
+      var p = null;
+      try { p = createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { p = null; }
+      if (p) {
+        p.then(res, function () { createImageBitmap(file).then(res, fallback); });
+      } else {
+        createImageBitmap(file).then(res, fallback);
+      }
+    } else fallback();
+  });
+}
+
+function compressImage(file, maxSide, quality) {
+  return loadBitmap(file).then(function (src) {
+    var sw = src.width || 1, sh = src.height || 1;
+    var s = Math.min(1, maxSide / Math.max(sw, sh));
+    var w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, w, h);
+    if (src.close) try { src.close(); } catch (e) {}
+    return new Promise(function (res) {
+      c.toBlob(function (b1) {
+        if (b1 && b1.type === 'image/webp') { c.width = c.height = 0; return res(b1); }
+        c.toBlob(function (b2) {
+          c.width = c.height = 0;
+          res(b2 || file);
+        }, 'image/jpeg', quality);
+      }, 'image/webp', quality);
+    });
+  });
+}
+
+/* ================= 相册气泡 ================= */
+function albumEnsure(o) {
+  if (S.recalledAlb && S.recalledAlb.has(o.alb)) return null;
+  var el = $('.msg[data-alb="' + o.alb + '"]');
+  if (el) return el;
+  el = bubble(o.from, o.ts, o.mid);
+  el.dataset.alb = o.alb;
+  var cnt = Math.max(2, Math.min(o.cnt || 2, 9));
+  var cls = cnt === 2 ? 'n2' : cnt === 3 ? 'n3' : cnt === 4 ? 'n4' : 'n5';
+  var body = el.querySelector('.body');
+  body.classList.add('pad0');
+  var html = '<div class="album ' + cls + '">';
+  for (var i = 0; i < cnt; i++) html += '<div class="cell loading" data-i="' + i + '"><b class="pct">0%</b></div>';
+  body.innerHTML = html + '</div>';
+  regMsg(o.mid, el, o.from, o.ts, 'album', null);
+  var rec = S.msgs.get(o.mid);
+  rec.urls = []; rec.fids = []; rec.cnt = cnt; rec.album = o.alb;
+  scrollBottom();
+  return el;
+}
+function albumSlot(el, i) { return el ? el.querySelector('.cell[data-i="' + i + '"]') : null; }
+function fillSlot(cell, url) {
+  if (!cell) return;
+  cell.classList.remove('loading', 'err');
+  var p = cell.querySelector('.pct'); if (p) p.remove();
+  var img = document.createElement('img');
+  img.loading = 'lazy'; img.src = url;
+  img.onclick = function (e) { e.stopPropagation(); openPreview(url); };
+  cell.appendChild(img);
+}
+function failSlot(cell, msg) {
+  if (!cell) return;
+  cell.classList.remove('loading');
+  cell.classList.add('err');
+  var p = cell.querySelector('.pct');
+  if (p) p.textContent = msg || '失败';
+}
+
+/* ================= 接收 ================= */
+function beginIncoming(d) {
+  if (d.size > FILE_MAX) {
+    abortLocal(d.fid);
+    return;
+  }
+  if ($('.msg[data-fid="' + d.fid + '"]')) return;
+  var buf;
+  try { buf = new Uint8Array(d.size); } catch (e) {
+    toast('内存不足，无法接收该文件');
+    return;
+  }
+  var el = null, ael = null;
+  if (d.alb) {
+    ael = albumEnsure({ from: d.from, ts: d.ts, mid: d.mid, cnt: d.cnt || 2, alb: d.alb });
+    el = albumSlot(ael, d.idx || 0);
+    if (el) el.classList.add('loading');
+  } else {
+    el = placeholderBubble({ from: d.from, ts: d.ts, mid: d.mid, fid: d.fid, kind: d.kind });
+  }
+  var total = Math.max(1, d.total || 1);
+  S.incoming.set(d.fid, { meta: d, buf: buf, got: 0, el: el, albEl: ael, seen: new Uint8Array(total) });
+}
+
+function pushChunk(d) {
+  var it = S.incoming.get(d.fid);
+  if (!it) return;
+  var seq = d.seq | 0;
+  if (seq < 0 || seq >= it.seen.length) return;
+  if (it.seen[seq]) return;                  /* 同一块重复到达：直接丢弃，幂等 */
+  var u;
+  try { u = new Uint8Array(d.data); } catch (e) { return; }
+  var off = seq * CHUNK;
+  if (off + u.length > it.buf.length) return;
+  it.seen[seq] = 1;
+  it.buf.set(u, off);
+  it.got += u.length;
+  if (it.meta.total > 1) {
+    if (it.meta.alb) setSlotProgress(it.el, it.got / it.meta.size);
+    else setProgress(it.el, it.got / it.meta.size);
+  }
+}
+
+function endIncoming(fid) {
+  var it = S.incoming.get(fid);
+  if (!it) return;
+  S.incoming.delete(fid);
+  var meta = it.meta, el = it.el;
+  if (!el) { if (it.buf) it.buf = null; return; }
+
+  if (it.got !== meta.size) {
+    setFail(el, '传输不完整，请让对方重发');
+    return;
+  }
+  var blob;
+  try { blob = new Blob([it.buf], { type: meta.mime }); } catch (e) { setFail(el, '重组失败'); return; }
+  it.buf = null;
+
+  if (meta.alb) {
+    var au = URL.createObjectURL(blob);
+    var arec = S.msgs.get(meta.mid);
+    if (arec) { arec.urls = arec.urls || []; arec.urls.push(au); }
+    fillSlot(el, au);
+    scrollBottom(false);
+    return;
+  }
+
+  if (meta.kind === 'flash') {
+    var body = el.querySelector('.body');
+    body.innerHTML = flashBubbleHTML(false);
+    body.classList.add('fb');
+    var rec = { blob: blob, ttl: meta.ttl || FLASH_TTL, el: el, mid: meta.mid, timer: null };
+    rec.timer = setTimeout(function () {
+      if (S.flash.has(fid)) {
+        burnLocal(fid);
+        toast('闪照超时未查看，已销毁');
+      }
+    }, FLASH_PENDING);
+    S.flash.set(fid, rec);
+    body.querySelector('button').onclick = function () { openFlash(fid); };
+    return;
+  }
+  attachMedia(el, meta.kind, blob, meta.mime, meta.dur || 0);
+}
+
+function abortIncoming(fid, reason) {
+  var it = S.incoming.get(fid);
+  if (it) {
+    var msg = reason === 'congested' ? '网络拥塞' : '已中止';
+    if (it.meta.alb) failSlot(it.el, msg); else setFail(it.el, msg);
+    if (it.buf) it.buf = null;
+    S.incoming.delete(fid);
+  }
+}
+function setSlotProgress(cell, pct) {
+  var b = cell && cell.querySelector('.pct');
+  if (b) b.textContent = Math.round(pct * 100) + '%';
+}
+function abortLocal(fid) {
+  var el = $('.msg[data-fid="' + fid + '"]');
+  if (el) setFail(el, '文件过大');
+}
+
+function attachMedia(el, kind, blob, mime, dur) {
+  var url = URL.createObjectURL(blob);
+  var mid = el.dataset.mid;
+  var rec = S.msgs.get(mid) || { el: el };
+  rec.el = el;
+  rec.url = url;
+  S.msgs.set(mid, rec);
+  var body = el.querySelector('.body');
+  body.innerHTML = '';
+
+  if (kind === 'image') {
+    body.classList.add('pad0');
+    var img = document.createElement('img');
+    img.className = 'pic'; img.loading = 'lazy'; img.src = url;
+    img.onclick = function () { openPreview(url); };
+    body.appendChild(img);
+  } else if (kind === 'video') {
+    body.classList.add('pad0');
+    var v = document.createElement('video');
+    v.className = 'vid'; v.src = url; v.controls = true; v.preload = 'metadata';
+    /* iOS 必须声明内联播放，否则会抢全屏播放器；x5-* 给安卓微信/QQ 内核 */
+    v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+    v.setAttribute('x5-playsinline', ''); v.setAttribute('x5-video-player-type', 'h5');
+    v.setAttribute('disableRemotePlayback', '');
+    body.appendChild(v);
+  } else if (kind === 'voice') {
+    var vp = voicePlayer(url, dur);
+    rec.audio = vp._audio;
+    body.appendChild(vp);
+  } else {
+    body.textContent = '[文件]';
+  }
+  scrollBottom();
+}
+
+var curAudio = null;
+
+function voicePlayer(url, dur) {
+  var wrap = document.createElement('div');
+  wrap.className = 'voice';
+  var bars = '';
+  for (var i = 0; i < 16; i++) bars += '<i></i>';
+  wrap.innerHTML = '<button class="vbtn">' + ic('play', 'ic-fill') + '</button><div class="wave">' + bars + '</div><span class="vdur">' + fmtDur(dur) + '</span>';
+
+  var audio = new Audio();
+  audio.preload = 'auto';
+  audio.setAttribute('playsinline', '');
+  audio.setAttribute('webkit-playsinline', '');
+  audio.src = url;
+  var btn = wrap.querySelector('.vbtn');
+
+  btn.onclick = function (e) {
+    e.stopPropagation();
+    if (audio.paused) {
+      if (curAudio && curAudio !== audio) { try { curAudio.pause(); } catch (x) {} }
+      curAudio = audio;
+      audio.play().catch(function () { toast('播放失败'); });
+    } else {
+      audio.pause();
+    }
+  };
+  audio.onplay = function () { btn.innerHTML = ic('pause', 'ic-fill'); wrap.classList.add('playing'); };
+  audio.onpause = function () { btn.innerHTML = ic('play', 'ic-fill'); wrap.classList.remove('playing'); };
+  audio.onended = function () { btn.innerHTML = ic('play', 'ic-fill'); wrap.classList.remove('playing'); };
+  audio.onloadedmetadata = function () {
+    if (isFinite(audio.duration) && audio.duration > 0) {
+      wrap.querySelector('.vdur').textContent = fmtDur(audio.duration * 1000);
+    }
+  };
+  wrap._audio = audio;
+  return wrap;
+}
+
+/* ================= 录音 ================= */
+var rec = null, recChunks = [], recStart = 0, recTimer = null;
+
+$('#btnMic').onclick = function () { toggleRec(); };
+$('#btnRecEnd').onclick = function () { stopRec(); };
+
+function toggleRec() {
+  if (rec) return stopRec();
+  if (!S.joined) return toast('还没连上');
+  startRec();
+}
+
+function startRec() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    return toast('此浏览器不支持录音');
+  }
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+    .then(function (stream) {
+      /* mp4/aac 在 iOS、安卓两端都能直接解，webm 只是兜底 */
+      var prefer = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+      var mime = '';
+      for (var i = 0; i < prefer.length; i++) {
+        if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(prefer[i])) { mime = prefer[i]; break; }
+      }
+      recChunks = [];
+      try {
+        rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 });
+      } catch (e) {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        return toast('录音初始化失败');
+      }
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) recChunks.push(e.data); };
+      rec.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        var type = rec.mimeType || 'audio/webm';
+        var ms = Date.now() - recStart;
+        var blob = new Blob(recChunks, { type: type });
+        recChunks = []; rec = null;
+        clearInterval(recTimer);
+        $('#recBar').classList.remove('on');
+        $('#btnMic').classList.remove('rec');
+        if (ms < 600 || blob.size < 800) return toast('录音太短');
+        var f = new File([blob], 'voice', { type: type });
+        enqueue(f, 'voice', { dur: ms });
+      };
+      recStart = Date.now();
+      rec.start(250);
+      buzz(18);
+      $('#recBar').classList.add('on');
+      $('#btnMic').classList.add('rec');
+      recTimer = setInterval(function () {
+        var s = Math.floor((Date.now() - recStart) / 1000);
+        $('#recTime').textContent = fmtDur(s * 1000);
+        if (s >= 60) stopRec();
+      }, 200);
+    })
+    .catch(function (e) {
+      toast('无法获取麦克风：' + (e && e.name === 'NotAllowedError' ? '权限被拒绝' : (e && e.message || e)));
+    });
+}
+
+function stopRec() {
+  buzz(10);
+  try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
+}
+
+/* ================= 闪照（QQ 风格：气泡常驻，看一次即焚） ================= */
+var flashFid = null, flashIv = null, flashOwn = false;
+
+function flashBubbleHTML(done) {
+  if (done) return '<div class="flashcard done">' + ic('lock') + '<span>已查看</span></div>';
+  return '<button class="flashcard" title="点击查看，仅能看一次">' + ic('lock') + '<span>闪照</span></button>';
+}
+
+function openFlash(fid) {
+  var rec = S.flash.get(fid);
+  if (!rec) return toast('闪照已查看');
+  flashFid = fid;
+  flashOwn = !!rec.own;
+
+  var layer = $('#flashLayer');
+  layer.classList.add('on');
+  layer.classList.remove('hide');
+  layer.classList.remove('show');
+
+  drawFlash($('#flashCanvas'), rec.blob);
+}
+
+function drawFlash(canvas, blob) {
+  var url = URL.createObjectURL(blob);
+  var img = new Image();
+  img.onload = function () {
+    var vw = Math.min(window.innerWidth, 1200);
+    var vh = window.innerHeight * 0.78;
+    var s = Math.min(vw / img.width, vh / img.height, 1.6);
+    var w = Math.max(1, Math.round(img.width * s));
+    var h = Math.max(1, Math.round(img.height * s));
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    var ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    if (!flashOwn) drawWatermark(ctx, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
+  };
+  img.onerror = function () { URL.revokeObjectURL(url); toast('闪照渲染失败'); };
+  img.src = url;
+}
+
+function drawWatermark(ctx, w, h) {
+  var tail = (S.myId || '').slice(-6);
+  var text = S.myName + ' · ' + tail + ' · ' + new Date().toLocaleString('zh-CN', { hour12: false });
+  ctx.save();
+  var fs = Math.max(11, Math.round(w / 34));
+  ctx.font = fs + 'px -apple-system,BlinkMacSystemFont,sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  ctx.shadowColor = 'rgba(0,0,0,.45)';
+  ctx.shadowBlur = 3;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  var stepX = Math.round(ctx.measureText(text).width * 1.5);
+  var stepY = Math.round(fs * 5);
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-Math.PI / 6);
+  var R = Math.max(w, h);
+  for (var y = -R; y <= R; y += stepY) {
+    for (var x = -R; x <= R; x += stepX) ctx.fillText(text, x, y);
+  }
+  ctx.restore();
+}
+
+function closeFlashSilent() {
+  flashFid = null;
+  flashOwn = false;
+  flashHolding = false; flashShown = false;
+  if (flashHoldTimer) { clearTimeout(flashHoldTimer); flashHoldTimer = null; }
+  clearInterval(flashIv); flashIv = null;
+  var layer = $('#flashLayer');
+  layer.classList.remove('on');
+  layer.classList.remove('hide');
+  var c = $('#flashCanvas');
+  var ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  c.width = 0; c.height = 0;
+  layer.classList.remove('show');
+}
+
+function closeFlash() {
+  if (!flashFid) return;
+  var fid = flashFid;
+  closeFlashSilent();
+  burnLocal(fid);
+  toast('闪照已销毁');
+}
+
+/* 销毁本地这一份，气泡变「已查看」。闪照是"每人一份、各看一次"：
+   只烧自己手里的副本，不广播——别人看不看、我怎么知道，都不影响他那一份 */
+function burnLocal(fid) {
+  var rec = S.flash.get(fid);
+  if (rec) {
+    clearTimeout(rec.timer);
+    S.flash.delete(fid);
+    rec.blob = null;
+  }
+  var el = $('.msg[data-fid="' + fid + '"]');
+  if (el) {
+    el.classList.add('flash-done');
+    var body = el.querySelector('.body');
+    if (body) { body.innerHTML = flashBubbleHTML(true); body.classList.add('fb'); }
+  }
+}
+
+/* ================= 消息撤回 ================= */
+function recallMsg(mid) {
+  var rec = S.msgs.get(mid);
+  if (!rec) return;
+  if (rec.owner !== S.myId) return toast('只能撤回自己的消息');
+  if (Date.now() - rec.ts > RECALL_WINDOW) return toast('超过 2 分钟，不能撤回');
+
+  var payload = { t: 'recall', mid: mid, from: S.myId, ts: Date.now() };
+
+  if (rec.fid) S.abortFids.add(rec.fid);   // 中止仍在传输的文件
+  if (rec.fids) rec.fids.forEach(function (f) { S.abortFids.add(f); });
+
+  var allOpen = true;
+  S.conns.forEach(function (c) { if (!c.open) allOpen = false; });
+
+  routeSend(payload);
+  if (!allOpen) S.pendingRecall.set(mid, payload);  // 有连接不在线，等它连上补发
+
+  removeMsg(mid, false);
+}
+
+/* 新连接建立时补发未送达的撤回指令 */
+function flushPending(conn) {
+  if (!S.pendingRecall.size) return;
+  var now = Date.now();
+  S.pendingRecall.forEach(function (p, mid) {
+    if (now - p.ts > RECALL_KEEP) { S.pendingRecall.delete(mid); return; }
+    p.sq = ++S.sq;
+    try { conn.send(p); } catch (e) {}
+  });
+}
+
+function onRecall(d) {
+  var rec = S.msgs.get(d.mid);
+  if (!rec) return;                      // 已经不在了，幂等
+  if (rec.owner !== d.from) return;      // 非原作者发的撤回，忽略
+  removeMsg(d.mid, false);
+}
+
+function removeMsg(mid, silent) {
+  var rec = S.msgs.get(mid);
+  if (!rec) return;
+
+  if (rec.fid) {
+    var it = S.incoming.get(rec.fid);
+    if (it) { it.buf = null; S.incoming.delete(rec.fid); }
+    var fr = S.flash.get(rec.fid);
+    if (fr) {
+      clearTimeout(fr.timer);
+      fr.blob = null;
+      S.flash.delete(rec.fid);
+      if (flashFid === rec.fid) closeFlashSilent();
+    }
+  }
+  if (rec.audio) { try { rec.audio.pause(); } catch (e) {} }
+  if (rec.url) { try { URL.revokeObjectURL(rec.url); } catch (e) {} }
+  if (rec.album) { S.recalledAlb = S.recalledAlb || new Set(); S.recalledAlb.add(rec.album); }
+  if (rec.urls) rec.urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+
+  var el = rec.el;
+  if (el && el.parentNode) {
+    if (silent) {
+      el.remove();
+    } else {
+      var tip = document.createElement('div');
+      tip.className = 'sys';
+      tip.textContent = (rec.owner === S.myId ? '你' : (S.members.get(rec.owner) || '对方')) + '撤回了一条消息';
+      el.parentNode.replaceChild(tip, el);
+    }
+  }
+  S.msgs.delete(mid);
+}
+
+/* ---------- 长按 / 右键：气泡菜单 ---------- */
+var pressTimer = null, pressX = 0, pressY = 0, suppressTap = false;
+var menuEl = $('#menu'), menuMask = $('#menuMask');
+
+function openMsgMenu(mid, rect) {
+  var rec = S.msgs.get(mid);
+  if (!rec || !rec.el) return;
+
+  var mine = rec.owner === S.myId;
+  var expired = Date.now() - rec.ts > RECALL_WINDOW;
+  var bodyEl = rec.el.querySelector('.body');
+  var txt = rec.kind === 'text' && bodyEl ? bodyEl.textContent : '';
+  rec._txt = txt;
+
+  var copyBtn = menuEl.querySelector('[data-m="copy"]');
+  var recallBtn = menuEl.querySelector('[data-m="recall"]');
+  copyBtn.style.display = txt ? '' : 'none';
+  recallBtn.style.display = mine ? '' : 'none';
+  recallBtn.disabled = expired;
+  recallBtn.querySelector('span').textContent = expired ? '撤回（已超时）' : '撤回';
+  if (!txt && !mine) return;
+
+  var r = rect || bodyEl.getBoundingClientRect();
+
+  suppressTap = true;
+  setTimeout(function () { suppressTap = false; }, 500);
+  buzz(9);
+
+  menuEl.dataset.mid = mid;
+  menuEl.classList.remove('on', 'below');
+  menuEl.style.visibility = 'hidden';
+  menuEl.classList.add('on');
+
+  var mw = menuEl.offsetWidth || 130;
+  var mh = menuEl.offsetHeight || 92;
+  var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+  var gap = 12;
+
+  var above = r.top - mh - gap > 8;
+  var top = above ? r.top - mh - gap : r.bottom + gap;
+  if (top + mh > vh - 8) top = Math.max(8, vh - mh - 8);
+
+  var left = mine ? r.right - mw : r.left;
+  left = Math.max(10, Math.min(left, window.innerWidth - mw - 10));
+
+  if (!above) menuEl.classList.add('below');
+  menuEl.style.top = Math.round(top) + 'px';
+  menuEl.style.left = Math.round(left) + 'px';
+  /* 箭头对准被按的那一侧气泡 */
+  var ax = (mine ? r.right - 22 : r.left + 22) - left;
+  menuEl.style.setProperty('--ax', Math.round(Math.max(14, Math.min(mw - 14, ax))) + 'px');
+  menuEl.style.setProperty('--ox', above ? '50% 100%' : '50% 0%');
+  menuEl.style.visibility = '';
+  menuMask.classList.add('on');
+}
+
+function closeMsgMenu() {
+  if (!menuEl.classList.contains('on')) return;
+  menuEl.classList.remove('on');
+  menuMask.classList.remove('on');
+  menuEl.dataset.mid = '';
+}
+
+function copyText(t) {
+  function legacy() {
+    var ta = document.createElement('textarea');
+    ta.value = t;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select(); ta.setSelectionRange(0, t.length);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    toast(ok ? '已复制' : '复制失败');
+  }
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(t).then(function () { toast('已复制'); }, legacy);
+  } else legacy();
+}
+
+/* 长按触发菜单后，吞掉随之而来的那一次点击（否则会误开图片预览） */
+list.addEventListener('click', function (e) {
+  if (!suppressTap) return;
+  suppressTap = false;
+  e.stopPropagation();
+  e.preventDefault();
+}, true);
+
+list.addEventListener('touchstart', function (e) {
+  var el = e.target.closest('.msg');
+  if (!el || !el.dataset.mid) return;
+  pressX = e.touches[0].clientX; pressY = e.touches[0].clientY;
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(function () {
+    var bodyEl = el.querySelector('.body');
+    /* 轻微回弹，给"按住了"的反馈 */
+    el.classList.add('press');
+    setTimeout(function () { el.classList.remove('press'); }, 150);
+    openMsgMenu(el.dataset.mid, bodyEl ? bodyEl.getBoundingClientRect() : null);
+  }, 430);
+}, { passive: true });
+
+/* 点消息区收起键盘（IM 常规习惯） */
+list.addEventListener('click', function () {
+  var ae = document.activeElement;
+  if (ae && ae.id === 'input') ae.blur();
+});
+
+list.addEventListener('touchmove', function (e) {
+  if (!pressTimer) return;
+  var dx = e.touches[0].clientX - pressX, dy = e.touches[0].clientY - pressY;
+  if (Math.sqrt(dx * dx + dy * dy) > 12) { clearTimeout(pressTimer); pressTimer = null; }
+}, { passive: true });
+
+list.addEventListener('touchend', function () { clearTimeout(pressTimer); pressTimer = null; });
+list.addEventListener('touchcancel', function () { clearTimeout(pressTimer); pressTimer = null; });
+list.addEventListener('scroll', function () { closeMsgMenu(); }, { passive: true });
+
+list.addEventListener('contextmenu', function (e) {
+  var el = e.target.closest('.msg');
+  if (!el || !el.dataset.mid) return;
+  e.preventDefault();
+  var bodyEl = el.querySelector('.body');
+  openMsgMenu(el.dataset.mid, bodyEl ? bodyEl.getBoundingClientRect() : null);
+});
+
+menuMask.addEventListener('click', closeMsgMenu);
+menuEl.addEventListener('click', function (e) {
+  var b = e.target.closest('[data-m]');
+  if (!b) return;
+  var mid = menuEl.dataset.mid;
+  var act = b.dataset.m;
+  closeMsgMenu();
+  if (act === 'copy') {
+    var rec = S.msgs.get(mid);
+    if (rec && rec._txt) copyText(rec._txt);
+  } else if (act === 'recall') {
+    if (b.disabled) return toast('超过 2 分钟，不能撤回');
+    recallMsg(mid);
+  }
+});
+window.addEventListener('resize', closeMsgMenu);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', closeMsgMenu);
+
+/* 长按才显示画面，松手立即销毁；轻点不显示、不销毁 */
+var flashHolding = false, flashHoldTimer = null, flashShown = false;
+(function () {
+  var layer = $('#flashLayer');
+  function stopHoldTimer() {
+    if (flashHoldTimer) { clearTimeout(flashHoldTimer); flashHoldTimer = null; }
+  }
+  layer.addEventListener('pointerdown', function (e) {
+    if (!flashFid) return;
+    flashHolding = true;
+    flashShown = false;
+    try { layer.setPointerCapture(e.pointerId); } catch (err) {}
+    if (e.cancelable) e.preventDefault();
+    stopHoldTimer();
+    flashHoldTimer = setTimeout(function () {
+      if (!flashHolding) return;
+      flashShown = true;
+      layer.classList.add('show');
+    }, 160);
+  });
+  function release() {
+    if (!flashFid || !flashHolding) return;
+    flashHolding = false;
+    stopHoldTimer();
+    if (flashShown) { flashShown = false; closeFlash(); }
+    else { toast('要按住才能看'); }
+  }
+  layer.addEventListener('pointerup', release);
+  layer.addEventListener('pointercancel', release);
+  layer.addEventListener('pointerleave', release);
+  window.addEventListener('blur', function () { if (flashHolding) release(); });
+})();
+
+/* 切后台时遮住闪照内容 */
+document.addEventListener('visibilitychange', function () {
+  var layer = $('#flashLayer');
+  if (!layer.classList.contains('on')) return;
+  if (document.hidden) layer.classList.add('hide');
+  else layer.classList.remove('hide');
+});
+window.addEventListener('blur', function () {
+  var layer = $('#flashLayer');
+  if (layer.classList.contains('on')) layer.classList.add('hide');
+});
+window.addEventListener('focus', function () {
+  var layer = $('#flashLayer');
+  if (layer.classList.contains('on')) layer.classList.remove('hide');
+});
+
+/* ================= 图片预览 ================= */
+function openPreview(url) {
+  var p = $('#preview');
+  p.querySelector('img').src = url;
+  p.classList.add('on');
+}
+$('#preview').onclick = function (e) {
+  if (e.target.tagName === 'IMG') return;
+  this.classList.remove('on');
+  this.querySelector('img').src = '';
+};
+
+/* ================= 设置 ================= */
+function openSettings() {
+  var c = loadCfg();
+  $('#cfgHost').value = c.host;
+  $('#cfgPort').value = c.port;
+  $('#cfgPath').value = c.path;
+  $('#cfgKey').value = c.key;
+  $('#cfgSecure').checked = !!c.secure;
+  $('#cfgIce').value = c.ice.join('\n');
+  var isHost = S.role === 'host';
+  $('#cfgMax').value = (S.joined && !isHost) ? S.max : c.max;
+  $('#cfgRelay').checked = (S.joined && !isHost) ? !!S.relayOn : c.relay !== false;
+  $('#grpRoom').hidden = !isHost;              /* 房间配置只有房主看得见 */
+  var hoi = $('#hoInfo');
+  if (S.joined) {
+    hoi.textContent = S.handover
+      ? '本房间：房主离线后自动移交房主（创建时确定，不可修改）'
+      : '本房间：房主离线后房间解散（创建时确定，不可修改）';
+  } else {
+    hoi.textContent = (hoPick ? '新建房间默认：房主离线后自动移交房主' : '新建房间默认：房主离线后房间解散')
+      + '（在首页点「创建房间」时选择，建好后不能改）';
+  }
+  updateRelayInfo();
+  $('#modalSet').classList.add('on');
+}
+$('#btnSet1').onclick = openSettings;
+$('#btnSet2').onclick = openSettings;
+$('#cfgClose').onclick = function () { $('#modalSet').classList.remove('on'); };
+$('#modalSet').onclick = function (e) { if (e.target === this) this.classList.remove('on'); };
+$('#cfgSave').onclick = function () {
+  var ice = $('#cfgIce').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+  var isHost = S.role === 'host';
+  var cfgNow = loadCfg();
+  /* 房间配置只认房主：非房主即使改了隐藏的输入框也不生效，写回当前房间的值 */
+  var maxV = isHost ? Math.min(20, Math.max(2, Number($('#cfgMax').value) || DEF_CFG.max))
+                    : (S.joined ? Math.min(20, Math.max(2, S.max || DEF_CFG.max)) : cfgNow.max);
+  var relayV = isHost ? $('#cfgRelay').checked : (S.joined ? !!S.relayOn : cfgNow.relay !== false);
+  saveCfg({
+    host: $('#cfgHost').value.trim(),
+    port: Number($('#cfgPort').value) || 443,
+    path: $('#cfgPath').value.trim() || '/',
+    key: $('#cfgKey').value.trim() || 'peerjs',
+    secure: $('#cfgSecure').checked,
+    max: maxV,
+    relay: relayV,
+    handover: S.joined ? !!S.handover : hoPick,   /* 只作为下次建房的默认值，改不了当前房间 */
+    ice: ice.length ? ice : DEF_CFG.ice.slice()
+  });
+  $('#modalSet').classList.remove('on');
+  if (S.joined && isHost) {
+    var relayChanged = !!S.relayOn !== relayV;
+    S.max = maxV;
+    S.relayOn = relayV;
+    broadcastRoster(); broadcastSnap();
+    if (relayChanged) applyHostTree();   /* 开关拓扑时才重排，避免每次保存都抖一下 */
+    toast('已保存');
+  } else {
+    toast('已保存，重新进入房间后生效');
+  }
+};
+
+/* ================= 离开 ================= */
+/* ================= 邀请 / 分享 ================= */
+function inviteURL() { return location.origin + location.pathname + '#r=' + S.code; }
+function copyText(t) {
+  function legacy() {
+    var ta = document.createElement('textarea');
+    ta.value = t; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    if (ta.setSelectionRange) { try { ta.setSelectionRange(0, t.length); } catch (e) {} }
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    return ok;
+  }
+  return new Promise(function (res) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(function () { res(true); }, function () { res(legacy()); });
+    } else res(legacy());
+  });
+}
+$('#btnCopyLink').onclick = function () {
+  if (!S.code) return;
+  copyText(inviteURL()).then(function (ok) {
+    toast(ok ? '群链接已复制' : '复制失败，链接：' + inviteURL());
+  });
+};
+$('#btnShare').onclick = function () {
+  if (!S.code) return;
+  var url = inviteURL();
+  if (navigator.share && window.matchMedia('(pointer:coarse)').matches) {
+    navigator.share({ title: 'P2P 闪聊 · 房间 ' + S.code, text: '点这个链接直接进群', url: url })
+      .catch(function () {});
+    return;
+  }
+  copyText(url).then(function (ok) {
+    toast(ok ? '邀请链接已复制，发出去点开就能进' : '复制失败，请手动复制：' + url);
+  });
+};
+
+$('#btnLeave').onclick = function () {
+  if (!confirm('离开房间？')) return;
+  leave();
+};
+function leave() {
+  var isHost = S.role === 'host';
+  var handoff = isHost && S.handover && S.conns.size > 0;
+  S.closed = true;
+  try {
+    if (isHost) {
+      fanout({ t: 'bye', handover: handoff });
+      routeSend({ t: 'sys', text: handoff ? '房主已离开，正在移交房间' : '房主已离开，房间关闭' });
+    }
+    /* 访客离开不再广播 sys：系统提示只由房主发，房主那边会检测到断开并提示「XX 离开了」 */
+  } catch (e) {}
+  S.flash.forEach(function (r) { clearTimeout(r.timer); r.blob = null; });
+  S.flash.clear();
+  /* 移交时留半秒把 bye 发出去，再断开信令 */
+  setTimeout(function () {
+    S.msgs.forEach(function (m) { if (m.url) URL.revokeObjectURL(m.url); });
+    S.msgs.clear();
+    safeDestroy(S.peer);
+    clearInviteURL();
+    clearLastRoom();
+    location.reload();
+  }, handoff ? 600 : 0);
+}
+
+/* ================= 图片编辑：裁剪 / 马赛克 ================= */
+var ED = {
+  on: false, cb: null, kind: 'image',
+  cv: null, ctx: null, tmp: null, tctx: null,
+  tool: 'crop', scale: 1, crop: null, drag: null,
+  brush: 26, undo: [], drawing: false, lastPt: null
+};
+var edEl = $('#editor'), edCv = $('#edCanvas'), edStage = $('#edStage'), edCrop = $('#edCrop'),
+    edBrushEl = $('#edBrush'), edUndoBtn = $('#edUndo'), edResetBtn = $('#edReset'), edSizes = $('#edSizes');
+
+function edClamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+function openEditor(file, kind, cb) {
+  ED.cb = cb; ED.kind = kind || 'image';
+  loadBitmap(file).then(function (src) {
+    var sw = src.width || src.naturalWidth || 1, sh = src.height || src.naturalHeight || 1;
+    var s = Math.min(1, 1600 / Math.max(sw, sh));
+    var w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+
+    if (!ED.cv) { ED.cv = edCv; ED.tmp = document.createElement('canvas'); }
+    var cv = ED.cv;
+    cv.width = w; cv.height = h;
+    ED.ctx = cv.getContext('2d');
+    ED.ctx.imageSmoothingQuality = 'high';
+    ED.ctx.drawImage(src, 0, 0, w, h);
+    ED.tctx = ED.tmp.getContext('2d');
+    if (src.close) { try { src.close(); } catch (e) {} }
+
+    ED.undo = [];
+    ED.tool = 'crop';
+    ED.drawing = false; ED.drag = null;
+    ED.crop = { x: 0, y: 0, w: w, h: h };
+    edSetToolUI('crop');
+    edEl.classList.add('on');
+    ED.on = true;
+    edLayout();                    /* 同步量一次，不依赖 rAF */
+    requestAnimationFrame(edLayout);
+  }).catch(function (e) {
+    toast('读图失败：' + ((e && e.message) || e));
+  });
+}
+
+function edSetToolUI(t) {
+  var tabs = document.querySelectorAll('.ed-tab');
+  for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('on', tabs[i].dataset.tool === t);
+  edCrop.classList.toggle('on', t === 'crop');
+  edSizes.style.display = t === 'mosaic' ? 'flex' : 'none';
+  var tip = $('#edTip');
+  if (tip) {
+    tip.style.display = t === 'crop' ? 'block' : 'none';
+    tip.textContent = t === 'crop' ? '拖四角调整 · 框内拖动重选' : '';
+  }
+  edResetBtn.style.display = t === 'crop' ? 'flex' : 'none';
+  edBrushEl.style.display = 'none';
+  edUndoBtn.disabled = !ED.undo.length;
+}
+
+function edLayout() {
+  var cv = ED.cv;
+  if (!cv || !cv.width || !ED.on) return;
+  var sw = (edStage.clientWidth || window.innerWidth) - 28;
+  var sh = (edStage.clientHeight || window.innerHeight) - 120;
+  var s = Math.min(sw / cv.width, sh / cv.height, 1);
+  if (!isFinite(s) || s <= 0) s = 1;
+  ED.scale = s;
+  edCv.style.width = Math.round(cv.width * s) + 'px';
+  edCv.style.height = Math.round(cv.height * s) + 'px';
+  edPlaceCrop();
+}
+
+function edPlaceCrop() {
+  var c = ED.crop;
+  if (!c || !ED.cv) return;
+  var s = ED.scale || 1;
+  edCrop.style.left = Math.round(edCv.offsetLeft + c.x * s) + 'px';
+  edCrop.style.top = Math.round(edCv.offsetTop + c.y * s) + 'px';
+  edCrop.style.width = Math.round(c.w * s) + 'px';
+  edCrop.style.height = Math.round(c.h * s) + 'px';
+}
+
+function edSetTool(t) {
+  if (t === ED.tool) return;
+  if (ED.tool === 'crop') edApplyCrop();
+  ED.tool = t;
+  edSetToolUI(t);
+  if (t === 'crop') {
+    ED.crop = { x: 0, y: 0, w: ED.cv.width, h: ED.cv.height };
+    edPlaceCrop();
+  }
+}
+
+function edPushUndo() {
+  var cv = ED.cv;
+  var c = document.createElement('canvas');
+  c.width = cv.width; c.height = cv.height;
+  c.getContext('2d').drawImage(cv, 0, 0);
+  ED.undo.push(c);
+  if (ED.undo.length > 5) ED.undo.shift();
+  edUndoBtn.disabled = false;
+}
+
+function edUndo() {
+  var c = ED.undo.pop();
+  if (!c) return;
+  var cv = ED.cv;
+  cv.width = c.width; cv.height = c.height;
+  ED.ctx = cv.getContext('2d');
+  ED.ctx.drawImage(c, 0, 0);
+  ED.crop = { x: 0, y: 0, w: c.width, h: c.height };
+  edLayout();
+  edUndoBtn.disabled = !ED.undo.length;
+}
+
+/* 按选区裁掉，其余像素原样重绘 */
+function edApplyCrop() {
+  var c = ED.crop, cv = ED.cv;
+  if (!c || !cv) return;
+  var full = (c.x <= 1 && c.y <= 1 && c.w >= cv.width - 2 && c.h >= cv.height - 2);
+  if (full) { ED.crop = { x: 0, y: 0, w: cv.width, h: cv.height }; return; }
+  edPushUndo();
+  var w = Math.max(1, Math.round(c.w)), h = Math.max(1, Math.round(c.h));
+  var out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  out.getContext('2d').drawImage(cv, Math.round(c.x), Math.round(c.y), w, h, 0, 0, w, h);
+  cv.width = w; cv.height = h;
+  ED.ctx = cv.getContext('2d');
+  ED.ctx.drawImage(out, 0, 0);
+  ED.crop = { x: 0, y: 0, w: w, h: h };
+  edLayout();
+}
+
+/* 取一小块降采样再按最近邻放大回去 = 马赛克 */
+function edDab(x, y) {
+  var cv = ED.cv, ctx = ED.ctx, tmp = ED.tmp, tctx = ED.tctx;
+  if (!cv || !ctx) return;
+  /* 笔刷按屏幕直径算，换算回原图像素，保证不同尺寸照片手感一致 */
+  var r = (ED.brush / 2) / (ED.scale || 1);
+  r = Math.max(4, Math.min(r, Math.min(cv.width, cv.height) / 4));
+  var x0 = Math.max(0, Math.round(x - r)), y0 = Math.max(0, Math.round(y - r));
+  var x1 = Math.min(cv.width, Math.round(x + r)), y1 = Math.min(cv.height, Math.round(y + r));
+  var w = x1 - x0, h = y1 - y0;
+  if (w <= 2 || h <= 2) return;
+
+  /* 马赛克颗粒按图片尺寸定，避免小图刷不花、大图刷成糊 */
+  var block = Math.max(10, Math.min(30, Math.round(Math.min(cv.width, cv.height) / 38)));
+  var bw = Math.max(1, Math.round(w / block)), bh = Math.max(1, Math.round(h / block));
+  tmp.width = bw; tmp.height = bh;
+  tctx.imageSmoothingEnabled = true;
+  tctx.clearRect(0, 0, bw, bh);
+  tctx.drawImage(cv, x0, y0, w, h, 0, 0, bw, bh);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(tmp, 0, 0, bw, bh, x0, y0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.restore();
+}
+
+function edDabAt(e) {
+  var r = edCv.getBoundingClientRect();
+  var s = ED.scale || 1;
+  var x = (e.clientX - r.left) / s, y = (e.clientY - r.top) / s;
+  if (ED.lastPt) {
+    var dx = x - ED.lastPt.x, dy = y - ED.lastPt.y;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    var step = Math.max(3, (ED.brush / 2) / (ED.scale || 1) * 0.6);
+    var n = Math.min(80, Math.floor(d / step));
+    for (var i = 1; i <= n; i++) edDab(ED.lastPt.x + dx * i / n, ED.lastPt.y + dy * i / n);
+    if (!n) edDab(x, y);
+  } else {
+    edDab(x, y);
+  }
+  ED.lastPt = { x: x, y: y };
+}
+
+function edShowBrush(e) {
+  var r = edStage.getBoundingClientRect();
+  var d = Math.max(12, ED.brush);
+  edBrushEl.style.display = 'block';
+  edBrushEl.style.width = d + 'px';
+  edBrushEl.style.height = d + 'px';
+  edBrushEl.style.left = (e.clientX - r.left) + 'px';
+  edBrushEl.style.top = (e.clientY - r.top) + 'px';
+}
+
+function edDone() {
+  if (ED.tool === 'crop') edApplyCrop();
+  var cv = ED.cv;
+  var done = function (blob, mime) {
+    if (!blob) return toast('生成图片失败');
+    var ext = mime === 'image/jpeg' ? '.jpg' : (mime === 'image/png' ? '.png' : '.webp');
+    var f = new File([blob], 'edit-' + Date.now() + ext, { type: mime });
+    var cb = ED.cb, kind = ED.kind;
+    edClose();
+    if (cb) cb(f, kind);
+  };
+  try {
+    cv.toBlob(function (b) {
+      if (b) return done(b, 'image/webp');
+      cv.toBlob(function (b2) { done(b2, 'image/jpeg'); }, 'image/jpeg', 0.92);
+    }, 'image/webp', 0.92);
+  } catch (e) { toast('生成图片失败'); }
+}
+
+function edClose() {
+  edEl.classList.remove('on');
+  ED.on = false; ED.cb = null; ED.undo = [];
+  ED.drawing = false; ED.drag = null; ED.lastPt = null;
+  edUndoBtn.disabled = true;
+  edBrushEl.style.display = 'none';
+  if (ED.cv) { ED.cv.width = 1; ED.cv.height = 1; }
+  if (ED.tmp) { ED.tmp.width = 1; ED.tmp.height = 1; }
+}
+
+/* --- 事件 --- */
+$('#edCancel').onclick = function () { edClose(); };
+$('#edDone').onclick = function () { edDone(); };
+$('#edUndo').onclick = function () { edUndo(); };
+$('#edReset').onclick = function () {
+  ED.crop = { x: 0, y: 0, w: ED.cv.width, h: ED.cv.height };
+  edPlaceCrop();
+};
+(function () {
+  var tabs = document.querySelectorAll('.ed-tab');
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].onclick = function () { edSetTool(this.dataset.tool); };
+  }
+  var bs = document.querySelectorAll('#edSizes button');
+  for (var j = 0; j < bs.length; j++) {
+    bs[j].onclick = function () {
+      ED.brush = parseInt(this.dataset.s, 10) || 26;
+      for (var k = 0; k < bs.length; k++) bs[k].classList.toggle('on', bs[k] === this);
+    };
+  }
+})();
+
+edCrop.addEventListener('pointerdown', function (e) {
+  var h = e.target.dataset && e.target.dataset.h;
+  var c = ED.crop, cv = ED.cv;
+  var full = c.x <= 1 && c.y <= 1 && c.w >= cv.width - 2 && c.h >= cv.height - 2;
+  if (!h && full) {
+    /* 还没缩过：从落点开始拉一个新选区 */
+    var rr = edCv.getBoundingClientRect(), sc = ED.scale || 1;
+    var ox = edClamp((e.clientX - rr.left) / sc, 0, cv.width);
+    var oy = edClamp((e.clientY - rr.top) / sc, 0, cv.height);
+    ED.drag = { m: 'new', ox: ox, oy: oy };
+    ED.crop = { x: ox, y: oy, w: 2, h: 2 };
+    edPlaceCrop();
+  } else {
+    ED.drag = { m: h || 'move', sx: e.clientX, sy: e.clientY,
+                r: { x: c.x, y: c.y, w: c.w, h: c.h } };
+  }
+  try { edCrop.setPointerCapture(e.pointerId); } catch (x) {}
+  e.preventDefault(); e.stopPropagation();
+});
+edCrop.addEventListener('pointermove', function (e) {
+  if (!ED.drag) return;
+  var s = ED.scale || 1;
+  var dx = (e.clientX - ED.drag.sx) / s, dy = (e.clientY - ED.drag.sy) / s;
+  var cv = ED.cv, W = cv.width, H = cv.height;
+  var MIN = Math.min(48, W * 0.3, H * 0.3);
+  if (ED.drag.m === 'new') {
+    var rc = edCv.getBoundingClientRect();
+    var cx = edClamp((e.clientX - rc.left) / s, 0, W);
+    var cy = edClamp((e.clientY - rc.top) / s, 0, H);
+    var w0 = Math.max(MIN, Math.abs(cx - ED.drag.ox));
+    var h0 = Math.max(MIN, Math.abs(cy - ED.drag.oy));
+    ED.crop = { x: edClamp(Math.min(ED.drag.ox, cx), 0, W - w0),
+                y: edClamp(Math.min(ED.drag.oy, cy), 0, H - h0), w: w0, h: h0 };
+    edPlaceCrop();
+    e.preventDefault();
+    return;
+  }
+  var r = ED.drag.r;
+  var n = { x: r.x, y: r.y, w: r.w, h: r.h };
+  if (ED.drag.m === 'move') {
+    n.x = edClamp(r.x + dx, 0, W - r.w);
+    n.y = edClamp(r.y + dy, 0, H - r.h);
+  } else {
+    if (ED.drag.m.indexOf('w') >= 0) {
+      var nx = edClamp(r.x + dx, 0, r.x + r.w - MIN);
+      n.w = r.w + (r.x - nx); n.x = nx;
+    }
+    if (ED.drag.m.indexOf('e') >= 0) n.w = edClamp(r.w + dx, MIN, W - r.x);
+    if (ED.drag.m.indexOf('n') >= 0) {
+      var ny = edClamp(r.y + dy, 0, r.y + r.h - MIN);
+      n.h = r.h + (r.y - ny); n.y = ny;
+    }
+    if (ED.drag.m.indexOf('s') >= 0) n.h = edClamp(r.h + dy, MIN, H - r.y);
+  }
+  ED.crop = n;
+  edPlaceCrop();
+  e.preventDefault();
+});
+edCrop.addEventListener('pointerup', function () {
+  if (ED.drag && ED.drag.m === 'new') {
+    var cv = ED.cv, c = ED.crop, MIN = Math.min(48, cv.width * 0.3, cv.height * 0.3);
+    if (c.w <= MIN + 2 && c.h <= MIN + 2) { ED.crop = { x: 0, y: 0, w: cv.width, h: cv.height }; edPlaceCrop(); }
+  }
+  ED.drag = null;
+});
+edCrop.addEventListener('pointercancel', function () { ED.drag = null; });
+
+edCv.addEventListener('pointerdown', function (e) {
+  if (ED.tool !== 'mosaic') return;
+  e.preventDefault();
+  edPushUndo();
+  ED.drawing = true; ED.lastPt = null;
+  try { edCv.setPointerCapture(e.pointerId); } catch (x) {}
+  edDabAt(e);
+});
+edCv.addEventListener('pointermove', function (e) {
+  if (ED.tool !== 'mosaic') return;
+  edShowBrush(e);
+  if (!ED.drawing) return;
+  e.preventDefault();
+  edDabAt(e);
+});
+edCv.addEventListener('pointerup', function () { ED.drawing = false; ED.lastPt = null; });
+edCv.addEventListener('pointercancel', function () { ED.drawing = false; ED.lastPt = null; });
+edCv.addEventListener('pointerleave', function () { if (!ED.drawing) edBrushEl.style.display = 'none'; });
+window.addEventListener('resize', function () { if (ED.on) edLayout(); });
+document.addEventListener('keydown', function (e) { if (ED.on && e.key === 'Escape') { edClose(); } });
+window.addEventListener('orientationchange', function () { setTimeout(function () { if (ED.on) edLayout(); }, 260); });
+
+/* ================= 杂项 ================= */
+/* 系统右键菜单 / 长按菜单 / 文本选中 / 图片拖拽全部拦掉，交互一律自定义 */
+document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);
+document.addEventListener('dragstart', function (e) { e.preventDefault(); });
+document.addEventListener('selectstart', function (e) {
+  var t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+  e.preventDefault();
+});
+document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+window.addEventListener('beforeunload', function () {
+  if (S.peer) { try { S.peer.destroy(); } catch (e) {} }
+});
+
+/* ================= 调试防护 =================
+   纯前端拦不住"改代码、抓包、禁 JS"这类对手，这里做的是把门槛抬到"随手打开控制台也拿不到东西"：
+   1) 线上不往 window 挂任何内部句柄，所有状态只在闭包里；
+   2) 拦掉 F12 / Ctrl+Shift+I·J·C / Ctrl+U 这些常规入口；
+   3) 尺寸差检测到开发者工具停靠打开，就锁住聊天区（模糊 + 断交互）并提示，关掉自动恢复；
+   4) 控制台留一条警告，针对"把代码粘进控制台"的自我攻击。 */
+var GUARD = { on: false };
+
+function guardApply(on) {
+  if (on === GUARD.on) return;
+  GUARD.on = on;
+  var bar = document.getElementById('guardBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'guardBar';
+    bar.innerHTML = '<b>已暂停敏感操作</b><span>检测到开发者工具。关掉之后会自动恢复。</span>';
+    document.body.appendChild(bar);
+  }
+  bar.classList.toggle('on', on);
+  document.body.classList.toggle('guarded', on);
+  if (on) {
+    /* 正在看闪照就顺手销毁，别让人一边按住画面一边在控制台里取像素 */
+    if (flashFid) { try { closeFlashSilent(); } catch (e) {} }
+  }
+}
+
+(function () {
+  /* @devguard 由 build.js 注入：dev 构建在这里短路，不启动 debugger 探测 */
+
+  /* 用 debugger 计时代替"窗口尺寸差"：尺寸差在无头浏览器、远程桌面、缩放窗口下会误报，
+     把正常用户锁死；debugger 没接调试器时是空操作，接了才会真的停住。 */
+  function devOpen() {
+    var t0 = performance.now();
+    debugger;
+    return (performance.now() - t0) > 250;
+  }
+  function tick() { guardApply(devOpen()); }
+  setInterval(tick, 8000);
+
+  /* 控制台警告：只打一次，针对"粘贴代码"这类自我攻击 */
+  try {
+    console.clear();
+    console.log('%c停一下', 'font-size:26px;font-weight:800;color:#ff5c5c;text-shadow:0 0 12px rgba(255,92,92,.4)');
+    console.log('%c这个页面不需要你在控制台里做任何事。\n别人发来的"复制这段代码"就是冲着你的会话来的。\n聊天内容只存在你和对方的浏览器里，这里看不到更多。', 'font-size:13px;color:#8b95a3;line-height:1.6');
+  } catch (e) {}
+})();
+
+/* 常规开控制台的快捷键全拦掉（不拦 Ctrl+C/V，别影响复制文本） */
+document.addEventListener('keydown', function (e) {
+  var k = (e.key || '').toLowerCase();
+  var mod = e.ctrlKey || e.metaKey;
+  if (k === 'f12') { e.preventDefault(); e.stopPropagation(); return; }
+  if (mod && e.shiftKey && (k === 'i' || k === 'j' || k === 'c' || k === 'k')) { e.preventDefault(); e.stopPropagation(); return; }
+  if (mod && k === 'u') { e.preventDefault(); e.stopPropagation(); return; }
+}, true);
+
+/* 生成随机房间号提示 */
+(function () {
+  var code = $('#roomCode');
+  code.addEventListener('input', function () {
+    this.value = this.value.replace(/\D/g, '').slice(0, 6);
+    setGateTip('');
+  });
+  $('#nick').addEventListener('input', function () { setGateTip(''); });
+})();
+
+})();
+</script>
+</body>
+</html>

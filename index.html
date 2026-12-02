@@ -461,7 +461,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
       </svg>
     </div>
     <h1>P2P 闪聊</h1>
-    <p class="sub">点对点直连 · 不经服务器 · 阅后即焚</p>
+    <p class="sub">无需注册 · 不经服务器 · 阅后即焚</p>
     <input id="nick" maxlength="12" placeholder="你的昵称（可留空）" autocomplete="off">
     <input id="roomCode" inputmode="numeric" maxlength="6" placeholder="6 位房间号" autocomplete="off">
     <div class="gbtns">
@@ -549,7 +549,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     <label>Key<input id="cfgKey" autocomplete="off"></label>
     <div class="row chk"><input type="checkbox" id="cfgSecure"><span>使用 wss / https</span></div>
     <label>房间人数上限（含房主，2–20，仅房主生效）<input id="cfgMax" type="number" inputmode="numeric" min="2" max="20"></label>
-    <div class="row chk"><input type="checkbox" id="cfgRelay"><span>成员互助转发（房主只发几个下级，由成员接力分发；成员之间会直连并互相看到 IP）</span></div>
+    <div class="row chk"><input type="checkbox" id="cfgRelay"><span>成员互助转发（房主只发几个下级，由成员接力分发，减轻房主上行压力）</span></div>
     <div class="hint" id="relayInfo"></div>
     <label>ICE 服务器（每行一个，turn 可加账号密码：<code>turn:host:port 用户 密码</code>）
       <textarea id="cfgIce" rows="5" spellcheck="false"></textarea>
@@ -839,7 +839,7 @@ function applyInvite(code) {
   $('#btnCreate').hidden = true; $('#btnRandom').hidden = true;
   $('#btnJoin').classList.add('primary'); $('#btnJoin').textContent = '进入房间';
   $('#gate h1').textContent = '你被邀请进群';
-  $('#gate .sub').textContent = '房间 ' + code + ' · 点对点直连，房主需在线';
+  $('#gate .sub').textContent = '房间 ' + code + ' · 房主需在线';
 }
 
 /* ---- 上次房间记忆：刷新后自动回到群里 ---- */
@@ -1181,7 +1181,7 @@ function kickToGate(msg) {
   $('#btnJoin').textContent = '加入房间';
   $('#roomCode').readOnly = false;
   $('#gate h1').textContent = 'P2P 闪聊';
-  $('#gate .sub').textContent = '点对点直连 · 不经服务器 · 阅后即焚';
+  $('#gate .sub').textContent = '无需注册 · 不经服务器 · 阅后即焚';
   setGateBusy(false);
   setGateTip(msg);
 }
@@ -1708,7 +1708,7 @@ function attachUp(pid, epoch) {
     try { conn.close(); } catch (e) {}
     S.retryN = (S.retryN || 0) + 1;
     S.retryAt = Date.now() + Math.min(60000, 12000 * S.retryN);
-    fallbackUp(S.retryN === 1 ? '与成员 ' + (S.members.get(pid) || pid).slice(0, 8) + ' 的直连没建起来，先走房主转发' : '');
+    fallbackUp(S.retryN === 1 ? '和成员 ' + (S.members.get(pid) || pid).slice(0, 8) + ' 的连接没建起来，先走房主转发' : '');
   }
   upTimer = setTimeout(bad, 15000);
   conn.on('open', ok);

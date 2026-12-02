@@ -3659,7 +3659,7 @@ function removeMsg(mid, silent) {
   if (!rec) return;
 
   if (rec.fid) { S.fulls.delete(rec.fid); hdCacheDeletePrefix(rec.fid); }
-  histDel(mid);                     /* 本机记录一起删，否则刷新后撤回的消息会"复活" */
+  histTomb(mid);                    /* 正文抹掉，只留"撤回了一条"的痕迹 */
   if (rec.fid) {
     var it = S.incoming.get(rec.fid);
     if (it) { it.buf = null; S.incoming.delete(rec.fid); }
@@ -4245,12 +4245,21 @@ function histPut(rec) {
   });
 }
 
-function histDel(id) {
+/* 撤回：不删记录，改写成墓碑。留"谁在什么时候撤回了一条"，但不留正文——
+   否则刷新后这条痕迹彻底消失，等于没发生过；留正文又违背撤回。 */
+function histTomb(id) {
+  if (!histEnabled()) return;
   histDB().then(function (db) {
     if (!db) return;
     try {
       var tx = db.transaction(HIST_STORE, 'readwrite');
-      tx.objectStore(HIST_STORE).delete(id);
+      var st = tx.objectStore(HIST_STORE);
+      var g = st.get(id);
+      g.onsuccess = function () {
+        var old = g.result;
+        if (!old) return;                        /* 本机没存过，不必凭空造一条 */
+        st.put({ id: id, room: old.room, ts: old.ts, from: old.from, name: old.name, kind: 'recall' });
+      };
     } catch (e) {}
   });
 }
@@ -4332,6 +4341,15 @@ function histRestore() {
     rows.forEach(function (r) {
       if (r.name) histNames.set(r.from, r.name);
       if (document.querySelector('.msg[data-mid="' + r.id + '"]')) return;
+      if (r.kind === 'recall') {                 /* 撤回的只留痕，不还原文 */
+        var t = document.createElement('div');
+        t.className = 'sys hist';
+        t.dataset.seq = String(++S.seqNo);
+        t.dataset.recallOf = r.id;
+        t.textContent = (r.from === S.myId ? '你' : (r.name || '对方')) + '撤回了一条消息';
+        list.appendChild(t);
+        return;
+      }
       var el = bubble(r.from, r.ts, r.id);
       el.classList.add('hist');
       el.querySelector('.body').textContent = r.text;

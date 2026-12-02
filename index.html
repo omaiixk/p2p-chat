@@ -304,6 +304,49 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
 #menu:not(.below) .arrow{bottom:-6px;border-right:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
 #menu.below .arrow{top:-6px;border-left:1px solid rgba(255,255,255,.1);border-top:1px solid rgba(255,255,255,.1)}
 
+/* ============ 图片编辑器 ============ */
+#editor{
+  position:fixed;inset:0;z-index:92;background:#05070a;display:none;flex-direction:column;
+  padding-top:var(--sat);padding-bottom:var(--sab);
+}
+#editor.on{display:flex}
+.ed-top{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px}
+.ed-text{padding:10px 12px;border-radius:10px;font-size:15px;color:var(--dim);transition:background .15s}
+.ed-text:active{background:var(--surface2)}
+.ed-text.primary{color:var(--acc);font-weight:600}
+.ed-tabs{display:flex;gap:3px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.ed-tab{display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:9px;font-size:13px;color:var(--dim);transition:.15s}
+.ed-tab .ic{width:16px;height:16px}
+.ed-tab.on{background:var(--surface3);color:var(--txt);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.ed-stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:14px;touch-action:none}
+#edCanvas{display:block;max-width:100%;max-height:100%;border-radius:4px;background:#000;box-shadow:0 8px 34px rgba(0,0,0,.55);touch-action:none}
+#edCrop{position:absolute;display:none;border:1.5px solid #fff;outline:1px solid rgba(0,0,0,.45);box-shadow:0 0 0 9999px rgba(0,0,0,.52);touch-action:none}
+#edCrop.on{display:block}
+#edCrop i{position:absolute;width:18px;height:18px;background:#fff;border-radius:50%;box-shadow:0 1px 6px rgba(0,0,0,.55)}
+#edCrop i::before{content:"";position:absolute;inset:-15px}
+#edCrop i[data-h="nw"]{left:-9px;top:-9px}
+#edCrop i[data-h="ne"]{right:-9px;top:-9px}
+#edCrop i[data-h="sw"]{left:-9px;bottom:-9px}
+#edCrop i[data-h="se"]{right:-9px;bottom:-9px}
+#edBrush{
+  position:absolute;display:none;border-radius:50%;pointer-events:none;
+  border:1.5px solid rgba(255,255,255,.9);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.45),0 0 10px rgba(0,0,0,.5);
+  transform:translate(-50%,-50%);z-index:2;
+}
+.ed-bar{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:10px 12px 16px}
+.ed-tip{flex:1;min-width:0;font-size:12px;color:var(--dim);opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed-sizes{display:flex;gap:3px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.ed-sizes button{padding:8px 15px;border-radius:9px;font-size:13px;color:var(--dim);transition:.15s}
+.ed-sizes button.on{background:var(--surface3);color:var(--txt)}
+.ed-mini{display:flex;align-items:center;gap:6px;padding:9px 14px;border-radius:11px;
+  background:var(--surface2);border:1px solid var(--line);font-size:13px;color:var(--txt);transition:.15s}
+.ed-mini .ic{width:15px;height:15px}
+.ed-mini:active{background:var(--surface3)}
+.ed-mini[disabled]{opacity:.35;pointer-events:none}
+#edReset,#edUndo{margin-left:auto}
+#edSizes{margin-right:auto}
+
 /* 长按时气泡轻微回弹 + 消息入场动效 */
 .msg .body{transition:transform .12s ease}
 .msg.press .body{transform:scale(.965)}
@@ -325,6 +368,8 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.4" y="10.2" width="15.2" height="10.6" rx="3.4"/><path d="M8.2 10.2V7.3a3.8 3.8 0 0 1 7.6 0v2.9"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.6" y="8.6" width="11.8" height="11.8" rx="3"/><path d="M15.4 5.6a3 3 0 0 0-3-3H6.6a3 3 0 0 0-3 3v5.8a3 3 0 0 0 3 3"/></symbol>
   <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3 8.8A2.8 2.8 0 0 1 5.8 6h1.6l1.2-2h6.8l1.2 2h1.6A2.8 2.8 0 0 1 21 8.8v8.4A2.8 2.8 0 0 1 18.2 20H5.8A2.8 2.8 0 0 1 3 17.2z"/><circle cx="12" cy="13" r="3.4"/></symbol>
+  <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6.4 2.6v13.2a1.8 1.8 0 0 0 1.8 1.8h13.2"/><path d="M2.6 6.4h13.2a1.8 1.8 0 0 1 1.8 1.8v13.2"/></symbol>
+  <symbol id="i-mosaic" viewBox="0 0 24 24"><rect x="3.4" y="3.4" width="7.2" height="7.2" rx="1.4"/><rect x="13.4" y="3.4" width="7.2" height="7.2" rx="1.4"/><rect x="3.4" y="13.4" width="7.2" height="7.2" rx="1.4"/><rect x="13.4" y="13.4" width="7.2" height="7.2" rx="1.4"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3.6 8.6h5.6V3"/><path d="M4.1 8.5A8.7 8.7 0 1 1 3.6 14.2"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.2 5.4v13.2a.7.7 0 0 0 1.06.6l10.1-6.6a.7.7 0 0 0 0-1.2L9.26 4.8a.7.7 0 0 0-1.06.6z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.6" y="4.6" width="3.8" height="14.8" rx="1.6"/><rect x="13.6" y="4.6" width="3.8" height="14.8" rx="1.6"/></symbol>
@@ -438,6 +483,33 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
 <div id="preview">
   <button class="cl" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
   <img alt="">
+</div>
+
+<!-- ================= 图片编辑：裁剪 / 马赛克 ================= -->
+<div id="editor">
+  <div class="ed-top">
+    <button class="ed-text" id="edCancel">取消</button>
+    <div class="ed-tabs">
+      <button class="ed-tab on" data-tool="crop"><svg class="ic"><use href="#i-crop"/></svg>裁剪</button>
+      <button class="ed-tab" data-tool="mosaic"><svg class="ic"><use href="#i-mosaic"/></svg>马赛克</button>
+    </div>
+    <button class="ed-text primary" id="edDone">完成</button>
+  </div>
+  <div class="ed-stage" id="edStage">
+    <canvas id="edCanvas"></canvas>
+    <div id="edCrop">
+      <i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i>
+    </div>
+    <div id="edBrush"></div>
+  </div>
+  <div class="ed-bar">
+    <div class="ed-tip" id="edTip">拖四角调整 · 框内拖动重选</div>
+    <div class="ed-sizes" id="edSizes" style="display:none">
+      <button data-s="12">细</button><button data-s="26" class="on">中</button><button data-s="48">粗</button>
+    </div>
+    <button class="ed-mini" id="edReset"><svg class="ic"><use href="#i-crop"/></svg>整图</button>
+    <button class="ed-mini" id="edUndo" disabled><svg class="ic"><use href="#i-undo"/></svg>撤销</button>
+  </div>
 </div>
 
 <div id="toast"></div>
@@ -998,7 +1070,9 @@ $('#fileImg').onchange = function (e) {
   this.removeAttribute('capture');
   var f = e.target.files && e.target.files[0]; e.target.value = '';
   if (!f) return;
-  enqueue(f, pendingKind, {});
+  var kind = pendingKind;
+  /* 先裁剪/打码，再进发送队列 */
+  openEditor(f, kind, function (out) { enqueue(out, kind, {}); });
 };
 $('#fileVid').onchange = function (e) {
   this.removeAttribute('capture');
@@ -1126,7 +1200,13 @@ function loadBitmap(file) {
       im.src = url;
     };
     if (window.createImageBitmap) {
-      createImageBitmap(file).then(res, fallback);
+      var p = null;
+      try { p = createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { p = null; }
+      if (p) {
+        p.then(res, function () { createImageBitmap(file).then(res, fallback); });
+      } else {
+        createImageBitmap(file).then(res, fallback);
+      }
     } else fallback();
   });
 }
@@ -1774,6 +1854,331 @@ function leave() {
   safeDestroy(S.peer);
   location.reload();
 }
+
+/* ================= 图片编辑：裁剪 / 马赛克 ================= */
+var ED = {
+  on: false, cb: null, kind: 'image',
+  cv: null, ctx: null, tmp: null, tctx: null,
+  tool: 'crop', scale: 1, crop: null, drag: null,
+  brush: 26, undo: [], drawing: false, lastPt: null
+};
+var edEl = $('#editor'), edCv = $('#edCanvas'), edStage = $('#edStage'), edCrop = $('#edCrop'),
+    edBrushEl = $('#edBrush'), edUndoBtn = $('#edUndo'), edResetBtn = $('#edReset'), edSizes = $('#edSizes');
+
+function edClamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+function openEditor(file, kind, cb) {
+  ED.cb = cb; ED.kind = kind || 'image';
+  loadBitmap(file).then(function (src) {
+    var sw = src.width || src.naturalWidth || 1, sh = src.height || src.naturalHeight || 1;
+    var s = Math.min(1, 1600 / Math.max(sw, sh));
+    var w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+
+    if (!ED.cv) { ED.cv = edCv; ED.tmp = document.createElement('canvas'); }
+    var cv = ED.cv;
+    cv.width = w; cv.height = h;
+    ED.ctx = cv.getContext('2d');
+    ED.ctx.imageSmoothingQuality = 'high';
+    ED.ctx.drawImage(src, 0, 0, w, h);
+    ED.tctx = ED.tmp.getContext('2d');
+    if (src.close) { try { src.close(); } catch (e) {} }
+
+    ED.undo = [];
+    ED.tool = 'crop';
+    ED.drawing = false; ED.drag = null;
+    ED.crop = { x: 0, y: 0, w: w, h: h };
+    edSetToolUI('crop');
+    edEl.classList.add('on');
+    ED.on = true;
+    edLayout();                    /* 同步量一次，不依赖 rAF */
+    requestAnimationFrame(edLayout);
+  }).catch(function (e) {
+    toast('读图失败：' + ((e && e.message) || e));
+  });
+}
+
+function edSetToolUI(t) {
+  var tabs = document.querySelectorAll('.ed-tab');
+  for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('on', tabs[i].dataset.tool === t);
+  edCrop.classList.toggle('on', t === 'crop');
+  edSizes.style.display = t === 'mosaic' ? 'flex' : 'none';
+  var tip = $('#edTip');
+  if (tip) {
+    tip.style.display = t === 'crop' ? 'block' : 'none';
+    tip.textContent = t === 'crop' ? '拖四角调整 · 框内拖动重选' : '';
+  }
+  edResetBtn.style.display = t === 'crop' ? 'flex' : 'none';
+  edBrushEl.style.display = 'none';
+  edUndoBtn.disabled = !ED.undo.length;
+}
+
+function edLayout() {
+  var cv = ED.cv;
+  if (!cv || !cv.width || !ED.on) return;
+  var sw = (edStage.clientWidth || window.innerWidth) - 28;
+  var sh = (edStage.clientHeight || window.innerHeight) - 120;
+  var s = Math.min(sw / cv.width, sh / cv.height, 1);
+  if (!isFinite(s) || s <= 0) s = 1;
+  ED.scale = s;
+  edCv.style.width = Math.round(cv.width * s) + 'px';
+  edCv.style.height = Math.round(cv.height * s) + 'px';
+  edPlaceCrop();
+}
+
+function edPlaceCrop() {
+  var c = ED.crop;
+  if (!c || !ED.cv) return;
+  var s = ED.scale || 1;
+  edCrop.style.left = Math.round(edCv.offsetLeft + c.x * s) + 'px';
+  edCrop.style.top = Math.round(edCv.offsetTop + c.y * s) + 'px';
+  edCrop.style.width = Math.round(c.w * s) + 'px';
+  edCrop.style.height = Math.round(c.h * s) + 'px';
+}
+
+function edSetTool(t) {
+  if (t === ED.tool) return;
+  if (ED.tool === 'crop') edApplyCrop();
+  ED.tool = t;
+  edSetToolUI(t);
+  if (t === 'crop') {
+    ED.crop = { x: 0, y: 0, w: ED.cv.width, h: ED.cv.height };
+    edPlaceCrop();
+  }
+}
+
+function edPushUndo() {
+  var cv = ED.cv;
+  var c = document.createElement('canvas');
+  c.width = cv.width; c.height = cv.height;
+  c.getContext('2d').drawImage(cv, 0, 0);
+  ED.undo.push(c);
+  if (ED.undo.length > 5) ED.undo.shift();
+  edUndoBtn.disabled = false;
+}
+
+function edUndo() {
+  var c = ED.undo.pop();
+  if (!c) return;
+  var cv = ED.cv;
+  cv.width = c.width; cv.height = c.height;
+  ED.ctx = cv.getContext('2d');
+  ED.ctx.drawImage(c, 0, 0);
+  ED.crop = { x: 0, y: 0, w: c.width, h: c.height };
+  edLayout();
+  edUndoBtn.disabled = !ED.undo.length;
+}
+
+/* 按选区裁掉，其余像素原样重绘 */
+function edApplyCrop() {
+  var c = ED.crop, cv = ED.cv;
+  if (!c || !cv) return;
+  var full = (c.x <= 1 && c.y <= 1 && c.w >= cv.width - 2 && c.h >= cv.height - 2);
+  if (full) { ED.crop = { x: 0, y: 0, w: cv.width, h: cv.height }; return; }
+  edPushUndo();
+  var w = Math.max(1, Math.round(c.w)), h = Math.max(1, Math.round(c.h));
+  var out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  out.getContext('2d').drawImage(cv, Math.round(c.x), Math.round(c.y), w, h, 0, 0, w, h);
+  cv.width = w; cv.height = h;
+  ED.ctx = cv.getContext('2d');
+  ED.ctx.drawImage(out, 0, 0);
+  ED.crop = { x: 0, y: 0, w: w, h: h };
+  edLayout();
+}
+
+/* 取一小块降采样再按最近邻放大回去 = 马赛克 */
+function edDab(x, y) {
+  var cv = ED.cv, ctx = ED.ctx, tmp = ED.tmp, tctx = ED.tctx;
+  if (!cv || !ctx) return;
+  var r = Math.max(6, ED.brush);
+  var x0 = Math.max(0, Math.round(x - r)), y0 = Math.max(0, Math.round(y - r));
+  var x1 = Math.min(cv.width, Math.round(x + r)), y1 = Math.min(cv.height, Math.round(y + r));
+  var w = x1 - x0, h = y1 - y0;
+  if (w <= 2 || h <= 2) return;
+
+  var block = Math.max(6, Math.round(r / 2.2));
+  var bw = Math.max(1, Math.round(w / block)), bh = Math.max(1, Math.round(h / block));
+  tmp.width = bw; tmp.height = bh;
+  tctx.imageSmoothingEnabled = true;
+  tctx.clearRect(0, 0, bw, bh);
+  tctx.drawImage(cv, x0, y0, w, h, 0, 0, bw, bh);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(tmp, 0, 0, bw, bh, x0, y0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.restore();
+}
+
+function edDabAt(e) {
+  var r = edCv.getBoundingClientRect();
+  var s = ED.scale || 1;
+  var x = (e.clientX - r.left) / s, y = (e.clientY - r.top) / s;
+  if (ED.lastPt) {
+    var dx = x - ED.lastPt.x, dy = y - ED.lastPt.y;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    var step = Math.max(4, ED.brush * 0.55);
+    var n = Math.min(80, Math.floor(d / step));
+    for (var i = 1; i <= n; i++) edDab(ED.lastPt.x + dx * i / n, ED.lastPt.y + dy * i / n);
+    if (!n) edDab(x, y);
+  } else {
+    edDab(x, y);
+  }
+  ED.lastPt = { x: x, y: y };
+}
+
+function edShowBrush(e) {
+  var r = edStage.getBoundingClientRect();
+  var d = Math.max(12, ED.brush * 2 * (ED.scale || 1));
+  edBrushEl.style.display = 'block';
+  edBrushEl.style.width = d + 'px';
+  edBrushEl.style.height = d + 'px';
+  edBrushEl.style.left = (e.clientX - r.left) + 'px';
+  edBrushEl.style.top = (e.clientY - r.top) + 'px';
+}
+
+function edDone() {
+  if (ED.tool === 'crop') edApplyCrop();
+  var cv = ED.cv;
+  var done = function (blob, mime) {
+    if (!blob) return toast('生成图片失败');
+    var ext = mime === 'image/jpeg' ? '.jpg' : (mime === 'image/png' ? '.png' : '.webp');
+    var f = new File([blob], 'edit-' + Date.now() + ext, { type: mime });
+    var cb = ED.cb, kind = ED.kind;
+    edClose();
+    if (cb) cb(f, kind);
+  };
+  try {
+    cv.toBlob(function (b) {
+      if (b) return done(b, 'image/webp');
+      cv.toBlob(function (b2) { done(b2, 'image/jpeg'); }, 'image/jpeg', 0.92);
+    }, 'image/webp', 0.92);
+  } catch (e) { toast('生成图片失败'); }
+}
+
+function edClose() {
+  edEl.classList.remove('on');
+  ED.on = false; ED.cb = null; ED.undo = [];
+  ED.drawing = false; ED.drag = null; ED.lastPt = null;
+  edUndoBtn.disabled = true;
+  edBrushEl.style.display = 'none';
+  if (ED.cv) { ED.cv.width = 1; ED.cv.height = 1; }
+  if (ED.tmp) { ED.tmp.width = 1; ED.tmp.height = 1; }
+}
+
+/* --- 事件 --- */
+$('#edCancel').onclick = function () { edClose(); };
+$('#edDone').onclick = function () { edDone(); };
+$('#edUndo').onclick = function () { edUndo(); };
+$('#edReset').onclick = function () {
+  ED.crop = { x: 0, y: 0, w: ED.cv.width, h: ED.cv.height };
+  edPlaceCrop();
+};
+(function () {
+  var tabs = document.querySelectorAll('.ed-tab');
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].onclick = function () { edSetTool(this.dataset.tool); };
+  }
+  var bs = document.querySelectorAll('#edSizes button');
+  for (var j = 0; j < bs.length; j++) {
+    bs[j].onclick = function () {
+      ED.brush = parseInt(this.dataset.s, 10) || 26;
+      for (var k = 0; k < bs.length; k++) bs[k].classList.toggle('on', bs[k] === this);
+    };
+  }
+})();
+
+edCrop.addEventListener('pointerdown', function (e) {
+  var h = e.target.dataset && e.target.dataset.h;
+  var c = ED.crop, cv = ED.cv;
+  var full = c.x <= 1 && c.y <= 1 && c.w >= cv.width - 2 && c.h >= cv.height - 2;
+  if (!h && full) {
+    /* 还没缩过：从落点开始拉一个新选区 */
+    var rr = edCv.getBoundingClientRect(), sc = ED.scale || 1;
+    var ox = edClamp((e.clientX - rr.left) / sc, 0, cv.width);
+    var oy = edClamp((e.clientY - rr.top) / sc, 0, cv.height);
+    ED.drag = { m: 'new', ox: ox, oy: oy };
+    ED.crop = { x: ox, y: oy, w: 2, h: 2 };
+    edPlaceCrop();
+  } else {
+    ED.drag = { m: h || 'move', sx: e.clientX, sy: e.clientY,
+                r: { x: c.x, y: c.y, w: c.w, h: c.h } };
+  }
+  try { edCrop.setPointerCapture(e.pointerId); } catch (x) {}
+  e.preventDefault(); e.stopPropagation();
+});
+edCrop.addEventListener('pointermove', function (e) {
+  if (!ED.drag) return;
+  var s = ED.scale || 1;
+  var dx = (e.clientX - ED.drag.sx) / s, dy = (e.clientY - ED.drag.sy) / s;
+  var cv = ED.cv, W = cv.width, H = cv.height;
+  var MIN = Math.min(48, W * 0.3, H * 0.3);
+  if (ED.drag.m === 'new') {
+    var rc = edCv.getBoundingClientRect();
+    var cx = edClamp((e.clientX - rc.left) / s, 0, W);
+    var cy = edClamp((e.clientY - rc.top) / s, 0, H);
+    var w0 = Math.max(MIN, Math.abs(cx - ED.drag.ox));
+    var h0 = Math.max(MIN, Math.abs(cy - ED.drag.oy));
+    ED.crop = { x: edClamp(Math.min(ED.drag.ox, cx), 0, W - w0),
+                y: edClamp(Math.min(ED.drag.oy, cy), 0, H - h0), w: w0, h: h0 };
+    edPlaceCrop();
+    e.preventDefault();
+    return;
+  }
+  var r = ED.drag.r;
+  var n = { x: r.x, y: r.y, w: r.w, h: r.h };
+  if (ED.drag.m === 'move') {
+    n.x = edClamp(r.x + dx, 0, W - r.w);
+    n.y = edClamp(r.y + dy, 0, H - r.h);
+  } else {
+    if (ED.drag.m.indexOf('w') >= 0) {
+      var nx = edClamp(r.x + dx, 0, r.x + r.w - MIN);
+      n.w = r.w + (r.x - nx); n.x = nx;
+    }
+    if (ED.drag.m.indexOf('e') >= 0) n.w = edClamp(r.w + dx, MIN, W - r.x);
+    if (ED.drag.m.indexOf('n') >= 0) {
+      var ny = edClamp(r.y + dy, 0, r.y + r.h - MIN);
+      n.h = r.h + (r.y - ny); n.y = ny;
+    }
+    if (ED.drag.m.indexOf('s') >= 0) n.h = edClamp(r.h + dy, MIN, H - r.y);
+  }
+  ED.crop = n;
+  edPlaceCrop();
+  e.preventDefault();
+});
+edCrop.addEventListener('pointerup', function () {
+  if (ED.drag && ED.drag.m === 'new') {
+    var cv = ED.cv, c = ED.crop, MIN = Math.min(48, cv.width * 0.3, cv.height * 0.3);
+    if (c.w <= MIN + 2 && c.h <= MIN + 2) { ED.crop = { x: 0, y: 0, w: cv.width, h: cv.height }; edPlaceCrop(); }
+  }
+  ED.drag = null;
+});
+edCrop.addEventListener('pointercancel', function () { ED.drag = null; });
+
+edCv.addEventListener('pointerdown', function (e) {
+  if (ED.tool !== 'mosaic') return;
+  e.preventDefault();
+  edPushUndo();
+  ED.drawing = true; ED.lastPt = null;
+  try { edCv.setPointerCapture(e.pointerId); } catch (x) {}
+  edDabAt(e);
+});
+edCv.addEventListener('pointermove', function (e) {
+  if (ED.tool !== 'mosaic') return;
+  edShowBrush(e);
+  if (!ED.drawing) return;
+  e.preventDefault();
+  edDabAt(e);
+});
+edCv.addEventListener('pointerup', function () { ED.drawing = false; ED.lastPt = null; });
+edCv.addEventListener('pointercancel', function () { ED.drawing = false; ED.lastPt = null; });
+edCv.addEventListener('pointerleave', function () { if (!ED.drawing) edBrushEl.style.display = 'none'; });
+window.addEventListener('resize', function () { if (ED.on) edLayout(); });
+document.addEventListener('keydown', function (e) { if (ED.on && e.key === 'Escape') { edClose(); } });
+window.addEventListener('orientationchange', function () { setTimeout(function () { if (ED.on) edLayout(); }, 260); });
 
 /* ================= 杂项 ================= */
 /* 系统右键菜单 / 长按菜单 / 文本选中 / 图片拖拽全部拦掉，交互一律自定义 */

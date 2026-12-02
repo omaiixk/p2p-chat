@@ -1939,7 +1939,7 @@ function takeoverRank() {
 /* claimTries：这一节点已经抢过几次（有上限，不是失败一次就出局）
    deadline：抢注的总时限，过了就只重连、不再去争房间号 */
 var HO = { timer: null, tries: 0, canClaim: false, claimPeer: null, claimTries: 0, deadline: 0 };
-var HO_MAX_CLAIM = 3;      /* 每个节点最多抢 3 次 */
+var HO_MAX_CLAIM = 4;      /* 每个节点最多抢 4 次 */
 var HO_CLAIM_MS = 24000;   /* 24 秒还没人抢到，就谁也别抢了，专心重连 */
 var HO_FIRST_MS = 150;     /* 判定房主没了以后，第一拍几乎立刻打出去 */
 
@@ -2035,7 +2035,11 @@ function claimHost() {
     try { p.destroy(); } catch (e) {}
     rejoinAsGuest();
   };
-  var guard = setTimeout(fail, 1200);
+  /* 这个 guard 只兜"真超时"。撞号失败是服务端立刻回的 error 事件，自己不占这个时间。
+     实测冷启动建一次 Peer 到 open 要 1.5s 左右（跨境信令），原来给 1.2s 会把
+     抢注在半路掐掉、还白白记一次失败——人多时看不出来（别人顶上），
+     房间里只剩一个人时就是"房主走了群直接散"。放宽到 5s，给握手留够时间。 */
+  var guard = setTimeout(fail, 5000);
   p.on('open', function (pid) {
     if (done) return; done = true; clearTimeout(guard);
     S.claiming = false; S.closed = false;
@@ -2084,7 +2088,8 @@ function claimHost() {
       var who = el.querySelector('.meta .who');
       if (who) {
         var nm = mine ? TR('我') : (S.members.get(r.owner) || histNames.get(r.owner) || TR('对方'));
-        if (!mine && r.owner === prevHostId) nm = histNames.get(r.owner) || TR('前任房主');
+        /* 不再标"前任房主"：房主这个概念先不提了，能认出是谁发的就够 */
+        if (!mine && r.owner === prevHostId) nm = histNames.get(r.owner) || (r.name || '') || TR('对方');
         var tag = who.querySelector('.htag');
         who.textContent = nm;
         if (tag) who.appendChild(tag);
@@ -2098,7 +2103,8 @@ function claimHost() {
 
     $('#hdCode').dataset.code = S.code;
     renderNotice(); syncChrome();
-    sysMsg('你现在是这个房间的房主了');
+    /* 不播报"你成为房主"：突然被点名会让人紧张到直接关页面，而这个房间靠人扛着 */
+
     /* 接管不重排树：大家各自把断掉的那条上行重新连到房间号就行，
        子树原样保留。只有房主自己的直连（新连进来的）会进 S.down。 */
     S.adoptMode = true;
@@ -2166,7 +2172,7 @@ function rejoinAsGuest() {
       conn.send({ t: 'hello', name: S.myName, id: S.myId, again: S.onceIn ? 1 : 0 });
       S.onceIn = true;
       syncChrome();
-      sysMsg('房主换好了，可以接着聊');
+      /* 同理，不播报换人。遮罩一撤、消息照常，用户看到的就是"又能聊了" */
       stopHandover();
     });
     conn.on('data', function (d) { onData(d, 'host'); });
@@ -2387,6 +2393,9 @@ function syncChrome() {
 /* 房主标识跟着"当前"房主走：查到变化才动 DOM，正常渲染路径零成本。
    移交后新房主抢注的是同一个 peerId（p2pcn-房间号），所以只比 id 就够。 */
 var hostMarkCache = null;
+/* 房主标识先不显示了：谁在扛这个房间是网络层的事，不该挂在某个人头上让人紧张。
+   想恢复就把这里改成 true，皇冠和标签会自己回来。 */
+var SHOW_HOST_BADGE = false;
 function refreshHostMarks(force) {
   var hid = APP + '-' + (S.code || '');
   /* key 里必须带交接代数：移交后 id、角色都没变，只看 id 会以为"没变化"直接跳过 */
@@ -2395,6 +2404,15 @@ function refreshHostMarks(force) {
   hostMarkCache = key;
   var box = $('#list');
   if (!box) return;
+  if (!SHOW_HOST_BADGE) {
+    /* 关掉标识时顺手清一遍，免得切换前后残留 */
+    Array.prototype.forEach.call(box.querySelectorAll('.av.host'), function (av) {
+      av.classList.remove('host'); av.title = '';
+      var hb = av.querySelector('.hb'); if (hb) hb.remove();
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.meta .who .htag'), function (t) { t.remove(); });
+    return;
+  }
   var nodes = box.querySelectorAll('.msg');
   for (var i = 0; i < nodes.length; i++) {
     var el = nodes[i];
@@ -3306,7 +3324,7 @@ function avatarFor(from, ts) {
   av.className = 'av';
   av.style.setProperty('--h', hue);
   av.textContent = (name || '?').slice(0, 1);
-  if (isHostFrom(from, ts)) {
+  if (SHOW_HOST_BADGE && isHostFrom(from, ts)) {
     av.classList.add('host');
     av.title = TR('房主');
     av.insertAdjacentHTML('beforeend', '<i class="hb"><svg><use href="#i-crown"/></svg></i>');
@@ -3326,8 +3344,8 @@ function bubble(from, ts, mid) {
 
   var who = mine ? TR('我') : (S.members.get(from) || histNames.get(from) || TR('对方'));
   /* 现任房主看前任的消息：不能把前任昵称显示成"我"，存哪用哪，没有就标前任 */
-  if (mine && S.hostSince && ts < S.hostSince) who = histNames.get(from) || TR('前任房主');
-  var hostTag = isHostFrom(from, ts) ? TR('<b class="htag">房主</b>') : '';
+  if (mine && S.hostSince && ts < S.hostSince) who = histNames.get(from) || TR('对方');
+  var hostTag = (SHOW_HOST_BADGE && isHostFrom(from, ts)) ? TR('<b class="htag">房主</b>') : '';
   var stack = document.createElement('div');
   stack.className = 'stack';
   stack.innerHTML = '<div class="meta"><span class="who">' + esc(who) + hostTag + '</span><span class="time">' + hhmm(ts) + '</span></div><div class="body"></div>';

@@ -298,9 +298,25 @@ header{
 .flashcard.done .ic{opacity:.42}
 .msg .body.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
 
-/* ============ 输入区 ============ */
-#composer{flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal));background:rgba(14,17,22,.94);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line)}
-#input{flex:1;max-height:112px;resize:none;border-radius:22px;padding:11px 16px;line-height:1.4;background:var(--surface2);border:1px solid var(--line)}
+/* ============ 输入区（微信形态：左语音 · 中圆角框 · 右发送/+ 互斥） ============ */
+#composer{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal));background:rgba(14,17,22,.94);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line)}
+.cin{flex:1;min-width:0;display:flex}
+#input{flex:1;min-width:0;max-height:150px;resize:none;border-radius:8px;padding:10px 12px;line-height:1.45;background:var(--surface2);border:1px solid var(--line);font-size:15px}
+#input:focus{border-color:rgba(63,220,184,.45);background:rgba(22,27,34,.96)}
+#btnSend{display:none}
+#composer.has-text #btnSend{display:flex}
+#composer.has-text #btnPlus{display:none}
+/* 托盘：从输入框上沿浮出，不是全屏底部抽屉 */
+#tray{flex:0 0 auto;background:rgba(18,22,28,.97);border-top:1px solid var(--line);padding:16px 10px 14px;
+  animation:trayUp .16s ease}
+#tray[hidden]{display:none}
+@keyframes trayUp{from{transform:translateY(12px);opacity:.2}to{transform:none;opacity:1}}
+.tray-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 4px;max-width:460px;margin:0 auto;justify-items:center}
+.tray-item{display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11px;color:var(--dim);letter-spacing:.3px}
+.tray-item .box{width:54px;height:54px;border-radius:16px;background:var(--surface2);border:1px solid var(--line);
+  display:flex;align-items:center;justify-content:center;transition:transform .12s,background .15s}
+.tray-item .box .ic{width:24px;height:24px;color:var(--txt);stroke-width:1.7}
+.tray-item:active .box{transform:scale(.93);background:var(--surface3)}
 .cbtn{width:42px;height:42px;flex:0 0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--surface2);border:1px solid var(--line);color:var(--txt);transition:transform .12s,background .15s,opacity .2s}
 .cbtn .ic{width:21px;height:21px}
 .cbtn:active{transform:scale(.92);background:var(--surface3)}
@@ -342,13 +358,6 @@ header{
 .sheet .sbtn:active{transform:scale(.98)}
 .sheet .sbtn.ghost{background:var(--surface2);color:var(--txt);border:1px solid var(--line);font-weight:500;margin-top:10px}
 
-.sheet.actions{padding:16px 12px calc(14px + var(--sab))}
-.sheet.actions button{display:flex;align-items:center;gap:15px;width:100%;padding:15px 14px;border-radius:14px;font-size:15px;text-align:left;transition:background .15s}
-.sheet.actions button:active{background:var(--surface2)}
-.sheet.actions .ic{width:21px;height:21px;color:var(--acc);stroke-width:1.8}
-.sheet.actions button.dim{color:var(--dim)}
-.sheet.actions button.dim .ic{color:var(--dim)}
-.sheet.actions button.disabled{opacity:.4}
 
 /* ============ 闪照 ============ */
 #flashLayer{position:fixed;inset:0;background:#000;display:none;z-index:80;align-items:center;justify-content:center;flex-direction:column;transition:filter .18s;
@@ -373,12 +382,23 @@ header{
   padding:8px 14px;border-radius:999px;opacity:0;transition:opacity .18s;pointer-events:none;white-space:nowrap}
 #pvTip.on{opacity:1}
 #pvTip.bad{color:#ffc9c9;background:rgba(255,90,90,.16)}
+/* 预览底部：中清看够了，想看真·原图时按这个 */
+#pvFull{position:absolute;left:50%;bottom:calc(74px + var(--sab));transform:translateX(-50%);
+  padding:10px 20px;border-radius:999px;font-size:13px;color:#fff;
+  background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.24);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .12s}
+#pvFull:active{transform:translateX(-50%) scale(.95)}
+#pvFull[hidden]{display:none}
 /* 缩略图右下角的「高清可点」角标 */
 .pic-wrap{position:relative;display:inline-block;line-height:0}
 .pic-wrap .hdflag,.album .cell .hdflag{position:absolute;right:6px;bottom:6px;font-size:10px;line-height:1;
   color:#fff;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.28);
   padding:3px 6px;border-radius:6px;letter-spacing:.5px;pointer-events:none}
+.pic-wrap .hdflag.dead,.album .cell .hdflag.dead{opacity:.4;text-decoration:line-through}
 .album .cell{position:relative}
+/* 本机回填的历史：一眼能看出"这不是刚发生的事" */
+#list .msg.hist{opacity:.72}
+#list .hist-tip{margin:10px 0 14px;padding-bottom:12px;border-bottom:1px dashed rgba(255,255,255,.12);line-height:1.5}
 
 #toast{
   position:fixed;left:50%;bottom:92px;transform:translate(-50%,12px) scale(.97);
@@ -722,24 +742,18 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <button class="end" id="btnRecEnd">结束</button>
   </div>
 
+  <div id="tray" hidden>
+    <div class="tray-grid" id="trayGrid"></div>
+  </div>
+
   <div id="composer">
-    <button class="cbtn" id="btnPlus" aria-label="附件"><svg class="ic"><use href="#i-plus"/></svg></button>
     <button class="cbtn" id="btnMic" aria-label="录音"><svg class="ic"><use href="#i-mic"/></svg></button>
-    <textarea id="input" rows="1" placeholder="说点什么…" enterkeyhint="send"></textarea>
+    <div class="cin"><textarea id="input" rows="1" placeholder="说点什么…" enterkeyhint="send"></textarea></div>
     <button class="cbtn send off" id="btnSend" aria-label="发送"><svg class="ic"><use href="#i-send"/></svg></button>
+    <button class="cbtn" id="btnPlus" aria-label="更多"><svg class="ic"><use href="#i-plus"/></svg></button>
   </div>
 </div>
 
-<!-- ================= 附件操作表 ================= -->
-<div class="modal" id="sheetAction">
-  <div class="sheet actions">
-    <button data-act="camera"><svg class="ic"><use href="#i-cam"/></svg>拍照发送</button>
-    <button data-act="rcam"><svg class="ic"><use href="#i-video"/></svg>录像发送</button>
-    <button data-act="image"><svg class="ic"><use href="#i-image"/></svg>从相册选图片（可多选）</button>
-    <button data-act="video"><svg class="ic"><use href="#i-video"/></svg>从相册选视频（≤20MB）</button>
-    <button data-act="flash"><svg class="ic"><use href="#i-lock"/></svg>发送闪照（阅后即焚）</button>
-  </div>
-</div>
 
 <!-- ================= 消息长按气泡菜单 ================= -->
 <div id="menuMask"></div>
@@ -769,6 +783,8 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 
     <div class="sgt">
       <div class="sgt-h"><b>显示</b><i>不动数据</i></div>
+      <div class="row chk"><input type="checkbox" id="cfgHist"><span><b>本机保留聊天记录</b><i>只存文字、最多 200 条，存在这台设备上；关掉后刷新就空</i></span></div>
+      <button type="button" class="ghostbtn" id="btnHistClear">清除本房间的本机记录</button>
       <button type="button" class="ghostbtn" id="btnRerender">重新渲染聊天记录</button>
       <div class="hint">把当前会话里的消息按内存里的顺序重画一遍，并重新标注房主。不会恢复已清空、已撤回或不在本机的内容。</div>
     </div>
@@ -826,6 +842,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 <div id="preview">
   <button class="cl" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
   <img alt="">
+  <button id="pvFull" hidden>看原图</button>
   <div id="pvTip"></div>
 </div>
 
@@ -869,8 +886,14 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 /* ================= 常量 ================= */
 var APP = 'p2pcn';                 // 房间号命名空间
 var CHUNK = 12 * 1024;
-var THUMB_SIDE = 520, THUMB_Q = 0.62;   /* 先发的那张：单张 20–60KB，秒到 */
-var HD_CACHE_MAX = 24;                  /* 本机替别人缓存的原图张数 */             // 单块 12KB，避开 PeerJS 内部 16300 分片
+var THUMB_SIDE = 520, THUMB_Q = 0.62;   /* 随消息先发的那张：20–60KB，秒到 */
+var MID_SIDE = 1024, MID_Q = 0.70;      /* 点开先要的"中清"：约 80–120KB，够看清 */
+var FULL_SIDE = 1600, FULL_Q = 0.82;    /* 真·原图，只有明确点"看原图"才拉 */
+var ALB_FULL_SIDE = 1280;               /* 相册每格比单图再小一档 */
+var HD_KEEP = 20;                       /* 发送端最多留几张待拉的原图 */
+var HD_CACHE_MAX = 16;                  /* 本机留存"自己看过的中清/原图"张数 */
+var HD_WAIT_MS = 12000;                 /* 等原图的超时（3 跳内 400KB 够用） */
+var HD_COOL_MS = 5000;                  /* 同一张图两次应答的最小间隔 */
 var FILE_MAX = 20 * 1024 * 1024;   // 单文件上限 20MB
 var HIGH = 1 << 20;                // 背压高水位 1MB
 var LOW = 256 << 10;               // 背压低水位 256KB
@@ -961,9 +984,11 @@ var S = {
   queue: [], sending: false,
   joined: false, closed: false, notice: '', noticeImg: '', intro: '', seqNo: 0,
   noticeHd: '', noticeHdId: '',        /* 公告原图：只留在房主手里，谁点开给谁 */
-  fulls: new Map(),                    /* fid -> { blob, mime }：我自己发的原图，等着按需给人 */
-  hdCache: new Map(),                  /* fid -> blob：我收过的原图，顺带能替别人应答 */
-  hdWant: new Map(),                   /* fid -> { ts }：我请求过、还没到的原图 */
+  noticeHdBlob: null, noticeHdTier: 0, /* 公告原图单独一个槽位，绝不进 fulls 的淘汰队列 */
+  fulls: new Map(),                    /* fid -> { thumb, mid, full, mime }：我自己发的，等着按需给人 */
+  hdCache: new Map(),                  /* fid|tier -> blob：我自己看过的，只给自己再看，不再替别人应答 */
+  hdWant: new Map(),                   /* fid|tier -> { ts }：我请求过、还没到的 */
+  hdCool: new Map(),                   /* fid|tier -> ts：应答冷却，防同一张图被反复索要 */
   pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
   abortFids: new Set(),      // 已撤回、需要中止传输的 fid
   seen: new Map(),           // peerId -> 最后一次收到数据的时间（心跳判活）
@@ -1309,8 +1334,11 @@ $('#btnJoin').onclick = function () {
   var last = loadLastRoom();
   if (!last) return;
   resuming = true;
-  var nm = lastNick() || (last.role === 'host' ? '房主' : '访客');
-  if (lastNick()) $('#nick').value = lastNick();
+  /* 没存过昵称就给个随机的，并记下来：刷新后还是同一个人，
+     别再退回"访客/房主"这种一看就不是名字的东西 */
+  var nm = lastNick() || randomNick('');
+  if (!lastNick()) saveNick(nm);
+  $('#nick').value = nm;
   $('#roomCode').value = last.code;
   S.code = last.code; S.myName = nm;
   setTimeout(function () {
@@ -1372,7 +1400,7 @@ function startHost(attempt) {
     S.noticeHd = nt.hd || ''; S.noticeHdId = nt.id || '';
     if (S.noticeHd && S.noticeHdId) {
       var hb = dataUrlToBlob(S.noticeHd);
-      if (hb) S.fulls.set(S.noticeHdId, { blob: hb, mime: hb.type || 'image/jpeg' });
+      if (hb) { S.noticeHdBlob = hb; S.noticeHdTier = 2; }   /* 单独存，不进 fulls 的淘汰队列 */
     }
     S.members.set(pid, S.myName);
     enterApp();
@@ -1867,6 +1895,7 @@ function enterApp() {
   renderNotice();
   syncVH();
   setTimeout(function () { scrollBottom(true); }, 60);
+  setTimeout(histRestore, 420);
 }
 
 function updateHeader() {
@@ -2159,11 +2188,11 @@ $('#ntSave').onclick = function () {
   S.noticeHd = NT_HD;
   /* 一张公告图一个 id：换了图就换 id，老的原图自然作废，不会串到上一张 */
   if (NT_HD && NT_IMG) {
-    if (!S.noticeHdId || !S.fulls.has(S.noticeHdId)) S.noticeHdId = 'nt-' + S.code + '-' + Date.now();
+    if (!S.noticeHdId) S.noticeHdId = 'nt-' + S.code + '-' + Date.now();
     var b = dataUrlToBlob(NT_HD);
-    if (b) S.fulls.set(S.noticeHdId, { blob: b, mime: b.type || 'image/jpeg' });
+    if (b) { S.noticeHdBlob = b; S.noticeHdTier = 2; }
   } else {
-    S.noticeHdId = '';
+    S.noticeHdId = ''; S.noticeHdBlob = null; S.noticeHdTier = 0;
   }
   noticeStore(v, NT_IMG, NT_HD, S.noticeHdId);
   $('#modalNotice').classList.remove('on');
@@ -2174,7 +2203,7 @@ $('#ntSave').onclick = function () {
 };
 $('#ntClear').onclick = function () {
   if (S.role !== 'host') return;
-  if (S.noticeHdId) S.fulls.delete(S.noticeHdId);
+  S.noticeHdBlob = null; S.noticeHdTier = 0;
   S.notice = ''; S.noticeImg = ''; S.noticeHd = ''; S.noticeHdId = ''; NT_IMG = ''; NT_HD = '';
   noticeStore('', '', '', '');
   $('#modalNotice').classList.remove('on');
@@ -2233,7 +2262,8 @@ function onData(d, from) {
       S.noticeImg = String(d.img || '').slice(0, 400000);
       if (S.noticeImg.indexOf('data:image/') !== 0) S.noticeImg = '';
       S.noticeHdId = String(d.nid || '');
-      S.hdWant.delete(S.noticeHdId);
+      S.hdWant.delete(S.noticeHdId + '|full');
+      hdCacheDeletePrefix(S.noticeHdId);
       renderNotice(true);
       scrollBottom(false);
       break;
@@ -2324,7 +2354,7 @@ function onData(d, from) {
 var DATA_T = {
   msg: 1, 'file-begin': 1, 'file-chunk': 1, 'file-end': 1,
   'file-abort': 1, 'file-cancel': 1, flash: 1, 'flash-burned': 1, recall: 1, sys: 1,
-  'hd-need': 1
+  'hd-need': 1, 'hd-nope': 1
 };
 
 /* 把 onData 的 from 参数还原成连接对象 */
@@ -2447,16 +2477,36 @@ function ingest(d, fromConn) {
 function forward(d, fromConn) {
   d.hop = (d.hop || 0) + 1;
   if (d.hop > 12) return;                             /* 环保险 */
-  var outs = outLinks(), i;
+  var cand = [], i;
+  var outs = outLinks();
   for (i = 0; i < outs.length; i++) {
-    if (fromConn && outs[i] === fromConn) continue;
-    tx(outs[i], d);
+    if (outs[i] && outs[i].open && outs[i] !== fromConn && cand.indexOf(outs[i]) < 0) cand.push(outs[i]);
   }
   if (S.role !== 'host') {
     S.down.forEach(function (c) {
-      if (c && c.open && c !== fromConn) tx(c, d);
+      if (c && c.open && c !== fromConn && cand.indexOf(c) < 0) cand.push(c);
     });
   }
+
+  /* 带 to 的帧（hd-need / 原图分块）只走一条路：直连目标就只发那条，
+     不直连就往上游走、房主再按分支扇出。别让一张原图顺着整棵树跑 */
+  if (d.to) {
+    var direct = cand.filter(function (c) { return c.peer === d.to; });
+    if (direct.length) {
+      direct.forEach(function (c) { tx(c, d); });
+    } else if (S.role === 'host') {
+      cand.forEach(function (c) { tx(c, d); });        /* 房主没有上游，按分支找（扇出很小） */
+    } else {
+      if (S.up && S.up.open && S.up !== fromConn) tx(S.up, d);
+      if (fromConn === S.up) {                         /* 上游下来的：目标在自己下游，朝下找 */
+        cand.forEach(function (c) { if (c !== S.up) tx(c, d); });
+      }
+    }
+    S.stat.fwd++;
+    return;
+  }
+
+  for (i = 0; i < cand.length; i++) tx(cand[i], d);
   S.stat.fwd++;
 }
 
@@ -2467,6 +2517,7 @@ function deliver(d) {
     case 'file-chunk': pushChunk(d); break;
     case 'file-end': endIncoming(d.fid); break;
     case 'hd-need': onHdNeed(d); break;
+    case 'hd-nope': onHdNope(d); break;
     case 'file-abort': abortIncoming(d.fid, d.reason); break;
     case 'file-cancel': abortIncoming(d.fid, 'cancel'); break;
     /* 旧版对端可能还在广播「这张烧了」：忽略即可，每人一份各看各的 */
@@ -2673,8 +2724,9 @@ function sysMsg(text) {
 
 function isHostFrom(from) { return from === APP + '-' + (S.code || ''); }
 
+var histNames = new Map();     /* 本机记录里的昵称：不能塞进 S.members，那会算进在线人数 */
 function avatarFor(from) {
-  var name = from === S.myId ? (S.myName || '我') : (S.members.get(from) || '?');
+  var name = from === S.myId ? (S.myName || '我') : (S.members.get(from) || histNames.get(from) || '?');
   var h = 0;
   for (var i = 0; i < from.length; i++) h = (h * 31 + from.charCodeAt(i)) >>> 0;
   var hue = from === S.myId ? 168 : [196, 214, 262, 292, 326, 18, 42, 138][h % 8];
@@ -2700,7 +2752,7 @@ function bubble(from, ts, mid) {
   el.dataset.mid = mid;
   el.dataset.seq = String(++S.seqNo);
 
-  var who = mine ? '我' : (S.members.get(from) || '对方');
+  var who = mine ? '我' : (S.members.get(from) || histNames.get(from) || '对方');
   var hostTag = isHostFrom(from) ? '<b class="htag">房主</b>' : '';
   var stack = document.createElement('div');
   stack.className = 'stack';
@@ -2719,6 +2771,14 @@ function renderText(d) {
   el.querySelector('.body').textContent = d.text;
   regMsg(d.mid, el, d.from, d.ts, 'text', null);
   var rec = S.msgs.get(d.mid); if (rec) rec.text = d.text;
+  if (!d.hist) {
+    histPut({
+      id: d.mid, room: S.code, ts: d.ts, from: d.from,
+      name: (d.from === S.myId ? S.myName : (S.members.get(d.from) || '')),
+      text: String(d.text || '').slice(0, 4000), kind: 'text'
+    });
+    histTrim(S.code);
+  }
   scrollBottom();
   if (d.from !== S.myId) buzz(6);
 }
@@ -2762,13 +2822,17 @@ function setFail(el, msg) {
 var input = $('#input');
 function autosize() {
   input.style.height = 'auto';
-  input.style.height = Math.min(input.scrollHeight, 110) + 'px';
+  input.style.height = Math.min(input.scrollHeight, 148) + 'px';
 }
 function syncSend() {
-  $('#btnSend').classList.toggle('off', !input.value.trim());
+  var has = !!input.value.trim();
+  $('#btnSend').classList.toggle('off', !has);
+  $('#composer').classList.toggle('has-text', has);
 }
 
 input.addEventListener('input', function () { autosize(); syncSend(); });
+input.addEventListener('focus', function () { openTray(false); });
+$('#list').addEventListener('pointerdown', function () { openTray(false); });
 input.addEventListener('keydown', function (e) {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
   e.preventDefault(); sendText();   /* 手机上回车也是发送，换行用 Shift+Enter */
@@ -2786,23 +2850,59 @@ function sendText() {
 }
 $('#btnSend').onclick = sendText;
 
-/* ================= 附件选择 ================= */
+/* ================= 附件：动作注册表 ================= */
+/* 托盘里的每一项都是一条注册：id / 文案 / 图标 / 何时可见 / 干什么。
+   以后加投票、位置、接龙，只往这张表里加一行，composer 不用改。 */
+var ATTACH_ACTS = [
+  { id: 'image',  label: '相册', icon: 'image', run: 'pick-many' },
+  { id: 'camera', label: '拍摄', icon: 'cam',   run: 'pick-one', capture: 'image' },
+  { id: 'flash',  label: '闪照', icon: 'lock',  run: 'pick-flash' },
+  { id: 'video',  label: '视频', icon: 'video', run: 'pick-video' },
+  { id: 'rcam',   label: '录像', icon: 'video', run: 'pick-video', capture: 'video' }
+];
 var pendingKind = 'image';
-$('#btnPlus').onclick = function () { $('#sheetAction').classList.add('on'); };
-$('#sheetAction').onclick = function (e) {
-  if (e.target === this) { this.classList.remove('on'); return; }
-  var btn = e.target.closest('[data-act]');
-  if (!btn) return;
-  this.classList.remove('on');
-  var act = btn.dataset.act;
+
+function renderTray() {
+  var g = $('#trayGrid');
+  if (!g) return;
+  g.innerHTML = ATTACH_ACTS.map(function (a) {
+    return '<button class="tray-item" data-act="' + a.id + '">' +
+      '<span class="box">' + ic(a.icon) + '</span><span>' + esc(a.label) + '</span></button>';
+  }).join('');
+}
+function openTray(on) {
+  var t = $('#tray');
+  if (!t) return;
+  t.hidden = !on;
+  if (on) { input.blur(); scrollBottom(false); }
+}
+function doAttach(id) {
+  var a = null;
+  for (var i = 0; i < ATTACH_ACTS.length; i++) if (ATTACH_ACTS[i].id === id) a = ATTACH_ACTS[i];
+  if (!a) return;
+  openTray(false);
   var fi = $('#fileImg'), fv = $('#fileVid');
   /* capture 只在当次生效，用完立刻摘掉，否则相册选择会被强制走摄像头 */
   fi.removeAttribute('capture'); fv.removeAttribute('capture'); fi.removeAttribute('multiple');
-  if (act === 'camera') { pendingKind = 'image'; fi.setAttribute('capture', 'environment'); fi.click(); }
-  else if (act === 'rcam') { fv.setAttribute('capture', 'environment'); fv.click(); }
-  else if (act === 'image') { pendingKind = 'image'; fi.setAttribute('multiple', ''); fi.click(); }
-  else if (act === 'flash') { pendingKind = 'flash'; fi.click(); }
-  else if (act === 'video') { fv.click(); }
+  if (a.run === 'pick-many') { pendingKind = 'image'; fi.setAttribute('multiple', ''); fi.click(); }
+  else if (a.run === 'pick-flash') { pendingKind = 'flash'; fi.click(); }
+  else if (a.run === 'pick-video') {
+    if (a.capture) fv.setAttribute('capture', 'environment');
+    fv.click();
+  } else {
+    pendingKind = 'image';
+    if (a.capture) fi.setAttribute('capture', 'environment');
+    fi.click();
+  }
+}
+renderTray();
+$('#trayGrid').onclick = function (e) {
+  var b = e.target.closest('[data-act]');
+  if (b) doAttach(b.dataset.act);
+};
+$('#btnPlus').onclick = function () {
+  var t = $('#tray');
+  openTray(t.hidden);
 };
 $('#fileImg').onchange = function (e) {
   this.removeAttribute('capture');
@@ -2886,16 +2986,19 @@ function runJob(job) {
   var name = job.file.name || kind, dur = job.extra.dur || 0;
   var aborted = false;
 
-  /* 图片走两级：先把缩略图发出去（几十 KB，几乎立刻到），原图只留在发送者手里，
-     谁点开谁再来要。群聊里最贵的从来不是"看得清"，是"每条消息都把原图推给所有人"。 */
+  /* 图片走三档：520 缩略随消息走，1024 中清点开才拉，1600 原图再点一次才拉。
+     群聊里最贵的从来不是"看得清"，是"每条消息都把原图推给所有人"。 */
   var prep;
   if (kind === 'image') {
-    prep = compressImage(job.file, alb ? 1280 : 1600, alb ? 0.78 : 0.82).then(function (full) {
-      return compressImage(job.file, THUMB_SIDE, THUMB_Q).then(function (thumb) {
-        S.fulls.set(fid, { blob: full, mime: full.type || 'image/jpeg' });
-        trimHdCache(S.fulls, 40);
-        return { send: thumb || full, full: full };
-      });
+    prep = compressMulti(job.file, [
+      { side: alb ? ALB_FULL_SIDE : FULL_SIDE, q: alb ? 0.78 : FULL_Q },
+      { side: MID_SIDE, q: MID_Q },
+      { side: THUMB_SIDE, q: THUMB_Q }
+    ]).then(function (r) {
+      var full = r[0], mid = r[1], thumb = r[2];
+      S.fulls.set(fid, { full: full, mid: mid, thumb: thumb, mime: (full && full.type) || 'image/jpeg' });
+      trimMap(S.fulls, HD_KEEP);
+      return { send: thumb || mid || full, full: full, mid: mid };
     });
   } else if (kind === 'flash') {
     prep = compressImage(job.file, 1440, 0.82).then(function (b) { return { send: b, full: b }; });
@@ -2910,7 +3013,8 @@ function runJob(job) {
     if ((kind === 'image' || kind === 'flash') && blob.size > 5 * 1024 * 1024)
       throw new Error('图片压缩后仍超过 5MB');
     if (blob.size > FILE_MAX) throw new Error('超过 20MB');
-    var hasHd = kind === 'image' && !!fullBlob ? 1 : 0;
+    var hasHd = kind === 'image' ? 1 : 0;                     /* 有中清可拉 */
+    var hasFull = kind === 'image' && !!fullBlob ? 1 : 0;      /* 有原图可拉 */
 
     var size = blob.size;
     var total = Math.max(1, Math.ceil(size / CHUNK));
@@ -2928,7 +3032,7 @@ function runJob(job) {
       t: 'file-begin', fid: fid, mid: mid, from: S.myId, ts: ts,
       kind: kind, name: name, mime: mime, size: size, total: total,
       ttl: kind === 'flash' ? FLASH_TTL : 0, dur: dur,
-      alb: alb, idx: idx, cnt: acnt, hasHd: hasHd
+      alb: alb, idx: idx, cnt: acnt, hasHd: hasHd, hasFull: hasFull
     });
 
     var targets = outLinks();
@@ -2979,16 +3083,22 @@ function runJob(job) {
         return;
       }
       if (alb) {
-        var au = URL.createObjectURL(fullBlob || blob);
+        var au = URL.createObjectURL(fullBlob || pick.mid || blob);
         var ar = S.msgs.get(mid);
         if (ar) { ar.urls = ar.urls || []; ar.urls.push(au); }
-        fillSlot(slot, au, fid);
+        fillSlot(slot, au, fid, hasHd, hasFull);
         blob = null; fullBlob = null;
         return;
       }
-      attachMedia(el, kind, fullBlob || blob, mime, dur);
+      attachMedia(el, kind, fullBlob || blob, mime, dur, { hasHd: hasHd, hasFull: hasFull });
+      var selfFl = el.querySelector('.hdflag');
+      if (selfFl) selfFl.remove();          /* 自己发的本地就是原图，不用提示"可点高清" */
       var selfRec = S.msgs.get(mid);
-      if (selfRec && hasHd) { selfRec.hasHd = 1; selfRec.fullUrl = selfRec.url; }   /* 自己发的：本地就是原图 */
+      if (selfRec && hasHd) {
+        selfRec.hasHd = 1; selfRec.hasFull = !!hasFull;
+        selfRec.hdTier = hasFull ? 2 : 1;
+        selfRec.fullUrl = selfRec.url;      /* 自己发的：本地就是原图 */
+      }
       blob = null; fullBlob = null;
     });
   });
@@ -3016,27 +3126,45 @@ function loadBitmap(file) {
   });
 }
 
-function compressImage(file, maxSide, quality) {
+function canvasBlob(c, quality, fallback) {
+  return new Promise(function (res) {
+    c.toBlob(function (b1) {
+      if (b1 && b1.type === 'image/webp') return res(b1);
+      c.toBlob(function (b2) { res(b2 || fallback || null); }, 'image/jpeg', quality);
+    }, 'image/webp', quality);
+  });
+}
+
+/* 一张图一次解码，出多档尺寸。发图要 520/1024/1600 三份，
+   解码三次在手机上要 1 秒以上，这里只 decode 一次 */
+function compressMulti(file, specs) {
   return loadBitmap(file).then(function (src) {
-    var sw = src.width || 1, sh = src.height || 1;
-    var s = Math.min(1, maxSide / Math.max(sw, sh));
-    var w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
-    var c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    var ctx = c.getContext('2d');
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(src, 0, 0, w, h);
-    if (src.close) try { src.close(); } catch (e) {}
-    return new Promise(function (res) {
-      c.toBlob(function (b1) {
-        if (b1 && b1.type === 'image/webp') { c.width = c.height = 0; return res(b1); }
-        c.toBlob(function (b2) {
+    var sw = src.width || 1, sh = src.height || 1, out = [];
+    var chain = Promise.resolve();
+    specs.forEach(function (sp) {
+      chain = chain.then(function () {
+        var s = Math.min(1, sp.side / Math.max(sw, sh));
+        var w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        var ctx = c.getContext('2d');
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(src, 0, 0, w, h);
+        return canvasBlob(c, sp.q, file).then(function (b) {
           c.width = c.height = 0;
-          res(b2 || file);
-        }, 'image/jpeg', quality);
-      }, 'image/webp', quality);
+          out.push(b || file);
+        });
+      });
+    });
+    return chain.then(function () {
+      if (src.close) try { src.close(); } catch (e) {}
+      return out;
     });
   });
+}
+
+function compressImage(file, maxSide, quality) {
+  return compressMulti(file, [{ side: maxSide, q: quality }]).then(function (a) { return a[0]; });
 }
 
 /* ================= 相册气泡 ================= */
@@ -3060,21 +3188,28 @@ function albumEnsure(o) {
   return el;
 }
 function albumSlot(el, i) { return el ? el.querySelector('.cell[data-i="' + i + '"]') : null; }
-function fillSlot(cell, url, fid, hasHd) {
+function fillSlot(cell, url, fid, hasHd, hasFull) {
   if (!cell) return;
   cell.classList.remove('loading', 'err');
   if (fid) { cell.dataset.fid = fid; cell.dataset.thumb = url; }
   if (hasHd) cell.dataset.hd = '1';
+  if (hasFull) cell.dataset.full = '1';
   var p = cell.querySelector('.pct'); if (p) p.remove();
   var img = document.createElement('img');
   img.loading = 'lazy'; img.src = url;
   img.onclick = function (e) {
     e.stopPropagation();
     var box = cell.closest('.msg');
-    openPreview(url, { fid: cell.dataset.fid, mid: box ? box.dataset.mid : '', hd: cell.dataset.hd === '1' });
+    var c = cell;
+    openPreview(url, {
+      fid: c.dataset.fid, mid: box ? box.dataset.mid : '',
+      hd: c.dataset.hd === '1', full: c.dataset.full === '1',
+      tier: c.dataset.tier ? Number(c.dataset.tier) : 0
+    });
   };
   cell.appendChild(img);
-  if (hasHd && !cell.querySelector('.hdflag')) cell.insertAdjacentHTML('beforeend', '<span class="hdflag">HD</span>');
+  if (hasHd && !cell.querySelector('.hdflag'))
+    cell.insertAdjacentHTML('beforeend', '<span class="hdflag">高清</span>');
 }
 function failSlot(cell, msg) {
   if (!cell) return;
@@ -3090,10 +3225,13 @@ function beginIncoming(d) {
     abortLocal(d.fid);
     return;
   }
-  /* 原图按需传：只有被点名的那一端才收下来，中间节点转发完就丢 */
+  /* 中清/原图按需传：只有被点名的那一端才收下来，中间节点转发完就丢。
+     每档流的 fid 都带随机后缀，重复请求不会撞上上一次的缓冲 */
   if (d.hd) {
     if (d.to && d.to !== S.myId) return;
-    if (S.incoming.has(d.fid)) return;
+    if (S.incoming.has(d.fid)) {
+      S.incoming.delete(d.fid);
+    }
     var hbuf;
     try { hbuf = new Uint8Array(d.size); } catch (e) { return; }
     S.incoming.set(d.fid, { meta: d, buf: hbuf, got: 0, el: null, seen: new Uint8Array(Math.max(1, d.total || 1)) });
@@ -3165,7 +3303,7 @@ function endIncoming(fid) {
     var au = URL.createObjectURL(blob);
     var arec = S.msgs.get(meta.mid);
     if (arec) { arec.urls = arec.urls || []; arec.urls.push(au); }
-    fillSlot(el, au, fid, meta.hasHd);
+    fillSlot(el, au, fid, meta.hasHd, meta.hasFull);
     scrollBottom(false);
     return;
   }
@@ -3213,6 +3351,7 @@ function attachMedia(el, kind, blob, mime, dur, meta) {
   rec.el = el;
   rec.url = url;
   if (meta && meta.hasHd) rec.hasHd = 1;
+  if (meta && meta.hasFull) rec.hasFull = true;
   if (meta && meta.fid) rec.fid = rec.fid || meta.fid;
   S.msgs.set(mid, rec);
   var body = el.querySelector('.body');
@@ -3222,11 +3361,16 @@ function attachMedia(el, kind, blob, mime, dur, meta) {
     body.classList.add('pad0');
     var img = document.createElement('img');
     img.className = 'pic'; img.loading = 'lazy'; img.src = url;
-    img.onclick = function () { openPreview(rec.fullUrl || url, { fid: el.dataset.fid, mid: mid }); };
+    img.onclick = function () {
+      openPreview(rec.fullUrl || url, {
+        fid: el.dataset.fid, mid: mid,
+        hd: !!rec.hasHd, full: !!rec.hasFull, tier: rec.hdTier || 0
+      });
+    };
     var wrap = document.createElement('div');
     wrap.className = 'pic-wrap';
     wrap.appendChild(img);
-    if (meta && meta.hasHd) wrap.insertAdjacentHTML('beforeend', '<span class="hdflag">HD</span>');
+    if (meta && meta.hasHd) wrap.insertAdjacentHTML('beforeend', '<span class="hdflag">高清</span>');
     body.appendChild(wrap);
   } else if (kind === 'video') {
     body.classList.add('pad0');
@@ -3502,7 +3646,8 @@ function removeMsg(mid, silent) {
   var rec = S.msgs.get(mid);
   if (!rec) return;
 
-  if (rec.fid) S.fulls.delete(rec.fid);
+  if (rec.fid) { S.fulls.delete(rec.fid); hdCacheDeletePrefix(rec.fid); }
+  histDel(mid);                     /* 本机记录一起删，否则刷新后撤回的消息会"复活" */
   if (rec.fid) {
     var it = S.incoming.get(rec.fid);
     if (it) { it.buf = null; S.incoming.delete(rec.fid); }
@@ -3728,8 +3873,12 @@ window.addEventListener('focus', function () {
 });
 
 /* ================= 图片预览 ================= */
-/* 预览器：先显示手里这张（缩略），原图到位了原地换掉，不重开、不闪 */
-var pvKey = '', pvTipTimer = null;
+/* 三档：0=缩略(520) 1=中清(1024) 2=原图(1600)。点开只拉中清，想再清楚要再按一次"看原图"。
+   为什么分三档：多数人点开只是想看清，1024 就够；把"原图"变成显式动作，
+   一次拉取的体积从 300KB+ 降到 100KB 以内，链路上的代价跟着降一个量级。 */
+var pvKey = '', pvTier = 0, pvTipTimer = null;
+var pvFid = '', pvMid = '', pvTo = '', pvCanFull = false, pvIsNotice = false;
+
 function pvTip(text, bad) {
   var t = $('#pvTip');
   if (!t) return;
@@ -3738,72 +3887,157 @@ function pvTip(text, bad) {
   clearTimeout(pvTipTimer);
   if (text && !bad) pvTipTimer = setTimeout(function () { t.className = ''; }, 2400);
 }
+function pvSyncFullBtn() {
+  var b = $('#pvFull');
+  if (!b) return;
+  b.hidden = !(pvTier === 1 && pvCanFull && !!pvFid);
+}
+function pvClose() {
+  var p = $('#preview');
+  if (!p) return;
+  p.classList.remove('on');
+  p.querySelector('img').src = '';
+  pvKey = ''; pvTier = 0; pvFid = ''; pvCanFull = false; pvIsNotice = false;
+  pvSyncFullBtn(); pvTip('');
+}
+function hasFullFor(fid) {
+  var yes = false;
+  S.msgs.forEach(function (r) { if (r.fid === fid && r.hasFull && (r.hdTier || 0) < 2) yes = true; });
+  return yes;
+}
 function openPreview(url, opt) {
   opt = opt || {};
   var p = $('#preview'), im = p.querySelector('img');
-  pvKey = opt.fid || '';
-  var rec = opt.mid ? S.msgs.get(opt.mid) : null;
-  if (rec && rec.fullUrl) { im.src = rec.fullUrl; pvTip('已是最清晰'); }
-  else { im.src = url; }
+  pvFid = opt.fid || '';
+  pvMid = opt.mid || '';
+  pvKey = pvFid;
+  pvIsNotice = !!opt.nt;
+  var rec = pvMid ? S.msgs.get(pvMid) : null;
+  pvTo = (rec && rec.owner) ? rec.owner : '';
+  pvTier = (rec && rec.hdTier) || opt.tier || 0;
+  pvCanFull = !!(opt.full || (rec && rec.hasFull));
+  im.src = (rec && rec.fullUrl) || url;
   p.classList.add('on');
-  if (opt.nt) {
-    var bid = S.noticeHdId, ownB = bid ? S.fulls.get(bid) : null;
-    if (ownB) { im.src = URL.createObjectURL(ownB.blob); pvTip('已是最清晰'); return; }
-    if (bid) { pvTip('高清加载中…'); requestHd(bid, '', S.hostId || (APP + '-' + S.code)); }
+
+  if (pvIsNotice) {
+    pvFid = opt.fid || S.noticeHdId;
+    pvTo = S.hostId || (APP + '-' + S.code);
+    pvCanFull = false;
+    if (S.noticeHdBlob) { im.src = URL.createObjectURL(S.noticeHdBlob); pvTier = 2; pvSyncFullBtn(); pvTip(''); return; }
+    pvTip('高清加载中…');
+    requestHd(pvFid, '', pvTo, 'full');
+    pvSyncFullBtn();
     return;
   }
-  if (opt.fid) {
-    var hasHd = (rec && rec.hasHd) || opt.hd;
-    if (hasHd && !(rec && rec.fullUrl)) {
-      pvTip('高清加载中…');
-      requestHd(opt.fid, opt.mid, rec ? rec.owner : '');
-    }
+  pvSyncFullBtn();
+  if (pvTier >= 1) { pvTip(pvTier >= 2 ? '' : ''); return; }
+  if (opt.hd || (rec && rec.hasHd)) {
+    pvTip('高清加载中…');
+    requestHd(pvFid, pvMid, pvTo, 'mid');
   }
 }
 $('#preview').onclick = function (e) {
   if (e.target.tagName === 'IMG') return;
-  this.classList.remove('on');
-  this.querySelector('img').src = '';
-  pvKey = ''; pvTip('');
+  pvClose();
+};
+$('#pvFull').onclick = function (e) {
+  e.stopPropagation();
+  if (!pvFid) return;
+  this.hidden = true;
+  pvTip('原图加载中…');
+  requestHd(pvFid, pvMid, pvTo, 'full');
 };
 
-/* ================= 原图按需拉取 ================= */
-/* 缩略图先到，原图留在发送者手里。谁点开谁发一条 hd-need，
-   只有被点名的那个节点会应答，中间节点只转发、不落地。 */
-function requestHd(fid, mid, to) {
+/* 角标降级：这张图再也拉不到更清楚的了，把"高清"标签压灰 */
+function hdFlagDead(fid) {
+  document.querySelectorAll('.hdflag').forEach(function (f) {
+    var host = f.closest('.msg');
+    if (!host) return;
+    var want = fid ? (host.dataset.fid === fid || host.dataset.album) : true;
+    if (fid && !want) return;
+    if (host.dataset.album && fid) {
+      var cell = host.querySelector('.cell[data-fid="' + fid + '"]');
+      if (cell) { var cf = cell.querySelector('.hdflag'); if (cf) cf.classList.add('dead'); return; }
+    }
+    f.classList.add('dead');
+  });
+}
+
+/* ================= 中清 / 原图按需拉取 ================= */
+/* 只有原图持有者才会应答：中间节点收到 hd-need 只转发，不替人答。
+   代价是发送者离线就只能看缩略图——这一点在界面上明说，不装作能拿到。 */
+function requestHd(fid, mid, to, tier) {
   if (!fid) return;
+  tier = tier === 'full' ? 'full' : 'mid';
+  var key = fid + '|' + tier;
+
   var own = S.fulls.get(fid);
-  if (own) { applyHd({ ofid: fid }, own.blob); return; }   /* 图本来就是我这台机器上的，不用求人 */
-  if (!to) return;
-  if (S.hdWant.has(fid)) return;
+  if (own) {
+    var b = tier === 'full' ? own.full : (own.mid || own.full);
+    if (b) { applyHd({ ofid: fid, tier: tier }, b); return; }
+  }
+  var cached = S.hdCache.get(key);
+  if (cached) { applyHd({ ofid: fid, tier: tier }, cached); return; }
+
+  if (!to) { pvTip('这张图没有可用的清晰版本', true); return; }
+  if (to !== S.myId && S.members.size >= 1 && !S.members.has(to)) {
+    pvTip('发送者不在线，只能看这张小图', true);
+    hdFlagDead(fid);
+    return;
+  }
+  if (S.hdWant.has(key)) return;
   if (mid) {
     var rec = S.msgs.get(mid);
-    if (rec && rec.fullUrl) return;
+    if (rec && (rec.hdTier || 0) >= (tier === 'full' ? 2 : 1)) return;
   }
-  S.hdWant.set(fid, { ts: Date.now() });
-  routeSend({ t: 'hd-need', fid: fid, mid: mid || '', to: to });
+  S.hdWant.set(key, { ts: Date.now() });
+  routeSend({ t: 'hd-need', fid: fid, mid: mid || '', to: to, tier: tier });
   setTimeout(function () {
-    var w = S.hdWant.get(fid);
-    if (!w) return;
-    S.hdWant.delete(fid);
-    if (pvKey === fid) pvTip('原图没取到（对方可能已离线）', true);
-  }, 20000);
+    if (!S.hdWant.has(key)) return;
+    S.hdWant.delete(key);
+    if (pvKey === fid) pvTip('没取到，发送者可能已离线', true);
+    hdFlagDead(fid);
+  }, HD_WAIT_MS);
 }
 
 function onHdNeed(d) {
   if (!d.to || d.to !== S.myId || !d.fid) return;
-  var own = S.fulls.get(d.fid);
-  var blob = own ? own.blob : S.hdCache.get(d.fid);
-  if (!blob) return;
-  setTimeout(function () { sendFull(d.fid, blob, d.mid, d.from || ''); }, 100 + Math.random() * 240);
+  var tier = d.tier === 'full' ? 'full' : 'mid';
+  var blob = null;
+  if (d.fid && d.fid === S.noticeHdId && S.noticeHdBlob) blob = S.noticeHdBlob;
+  if (!blob) {
+    var own = S.fulls.get(d.fid);
+    if (own) blob = tier === 'full' ? own.full : (own.mid || own.full);
+  }
+  if (!blob) {
+    routeSend({ t: 'hd-nope', ofid: d.fid, tier: tier, to: d.from || '' });
+    return;
+  }
+  var ck = d.fid + '|' + tier;
+  var last = S.hdCool.get(ck) || 0;
+  if (Date.now() - last < HD_COOL_MS) return;      /* 刚给过同一张，别重复推 */
+  S.hdCool.set(ck, Date.now());
+  setTimeout(function () {
+    sendTier(d.fid, blob, d.mid || '', d.from || '', tier);
+  }, 80 + Math.random() * 160);
 }
 
-function sendFull(ofid, blob, mid, to) {
-  var fid = ofid + '#hd';
-  if (S.incoming.has(fid)) return;                 /* 已经在传给谁了，别重开一条 */
+/* 没图可给：立刻回绝，别让对面干等 12 秒 */
+function onHdNope(d) {
+  if (!d.to || d.to !== S.myId) return;
+  var key = d.ofid + '|' + (d.tier === 'full' ? 'full' : 'mid');
+  if (!S.hdWant.has(key)) return;
+  S.hdWant.delete(key);
+  if (pvKey === d.ofid) pvTip('这张图已经没有更清晰的版本了', true);
+  hdFlagDead(d.ofid);
+}
+
+/* 每一档的流都用一个不重复的 fid：同一个 ofid 反复请求不会撞上上一次的接收缓冲 */
+function sendTier(ofid, blob, mid, to, tier) {
+  var fid = ofid + '#' + (tier === 'full' ? 'f' : 'm') + '#' + Math.random().toString(36).slice(2, 7);
   var total = Math.max(1, Math.ceil(blob.size / CHUNK));
   routeSend({
-    t: 'file-begin', fid: fid, ofid: ofid, mid: mid || '', to: to || '', hd: true,
+    t: 'file-begin', fid: fid, ofid: ofid, mid: mid || '', to: to || '', hd: true, tier: tier,
     kind: 'image', name: 'hd', mime: blob.type || 'image/jpeg',
     size: blob.size, total: total, from: S.myId, ts: Date.now()
   });
@@ -3820,7 +4054,7 @@ function sendFull(ofid, blob, mid, to) {
             p = p.then(function () {
               if (!c.open) return;
               return waitLow(c.dataChannel).then(function () {
-                tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk });
+                tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk, to: to || '' });
               });
             });
           });
@@ -3832,55 +4066,213 @@ function sendFull(ofid, blob, mid, to) {
   }).then(function () { routeSend({ t: 'file-end', fid: fid }); });
 }
 
-function trimHdCache(map, max) {
+function trimMap(map, max) {
   while (map.size > max) {
     var k = map.keys().next().value;
     if (k === undefined) break;
     map.delete(k);
   }
 }
-function hdCachePut(fid, blob) {
-  if (S.hdCache.has(fid)) S.hdCache.delete(fid);
-  S.hdCache.set(fid, blob);
-  trimHdCache(S.hdCache, HD_CACHE_MAX);
+function hdCacheDeletePrefix(fid) {
+  if (!fid) return;
+  Array.from(S.hdCache.keys()).forEach(function (k) {
+    if (k.indexOf(fid + '|') === 0) S.hdCache.delete(k);
+  });
+}
+function hdCachePut(key, blob) {
+  if (S.hdCache.has(key)) S.hdCache.delete(key);
+  S.hdCache.set(key, blob);
+  trimMap(S.hdCache, HD_CACHE_MAX);
 }
 
-/* 原图到齐：换掉气泡里的图、换掉预览里的图，并把这份留在本机好替别人应答 */
+/* 中清/原图到齐：换掉气泡里的图、换掉预览里的图。只升不降。 */
 function applyHd(meta, blob) {
   var ofid = meta.ofid || '';
-  S.hdWant.delete(ofid);
+  var tier = meta.tier === 'full' ? 'full' : 'mid';
+  var lvl = tier === 'full' ? 2 : 1;
+  S.hdWant.delete(ofid + '|' + tier);
+
   if (meta.nt || String(ofid).indexOf('nt-') === 0) {
-    var nu = URL.createObjectURL(blob);
-    noticeApplyHd(nu);
+    S.noticeHdBlob = blob; S.noticeHdTier = 2;
+    noticeApplyHd(URL.createObjectURL(blob));
     return;
   }
-  hdCachePut(ofid, blob);
-  var url = URL.createObjectURL(blob);
+  hdCachePut(ofid + '|' + tier, blob);
+
   var cell = document.querySelector('.cell[data-fid="' + ofid + '"]');
-  if (cell) {
+  if (cell && lvl > Number(cell.dataset.tier || 0)) {
+    var cu = URL.createObjectURL(blob);
     var ci = cell.querySelector('img');
-    if (ci) ci.src = url; else fillSlot(cell, url, ofid);
-    cell.dataset.thumb = url;
-    cell.removeAttribute('data-hd');
-    var cf = cell.querySelector('.hdflag');
-    if (cf) cf.remove();
-  }
-  S.msgs.forEach(function (rec) {
-    if (rec.fid === ofid) {
-      if (rec.url) { try { URL.revokeObjectURL(rec.url); } catch (e) {} }
-      rec.url = url;
-      rec.fullUrl = url;
-      var im = rec.el && rec.el.querySelector('.body img.pic');
-      if (im) im.src = url;
-      var fl = rec.el && rec.el.querySelector('.hdflag');
-      if (fl) fl.remove();
+    if (ci) ci.src = cu; else fillSlot(cell, cu, ofid);
+    cell.dataset.tier = String(lvl);
+    if (lvl >= 1) {
+      var cf = cell.querySelector('.hdflag');
+      if (cf) cf.remove();
+      if (lvl >= 2) { cell.removeAttribute('data-hd'); cell.removeAttribute('data-full'); }
     }
-  });
-  if (pvKey === ofid) {
-    var pim = $('#preview img');
-    if (pim) pim.src = url;
-    pvTip('已加载原图');
   }
+
+  var keepFull = false;
+  S.msgs.forEach(function (rec) {
+    if (rec.fid !== ofid) return;
+    if ((rec.hdTier || 0) >= lvl) { if (rec.hasFull && lvl < 2) keepFull = true; return; }
+    var url = URL.createObjectURL(blob);
+    if (rec.url) { try { URL.revokeObjectURL(rec.url); } catch (e) {} }
+    rec.url = url;
+    rec.hdTier = lvl;
+    if (lvl >= 2) { rec.fullUrl = url; rec.hasFull = false; } else { keepFull = keepFull || !!rec.hasFull; }
+    var im = rec.el && rec.el.querySelector('.body img.pic');
+    if (im) im.src = url;
+    var fl = rec.el && rec.el.querySelector('.hdflag');
+    if (fl) fl.remove();            /* 已经有中清了，角标不再有意义 */
+  });
+
+  if (pvKey === ofid && lvl > pvTier) {
+    var pim = $('#preview img');
+    if (pim) pim.src = URL.createObjectURL(blob);
+    pvTier = lvl;
+    pvCanFull = lvl === 1 && (keepFull || hasFullFor(ofid));
+    pvSyncFullBtn();
+    pvTip(lvl >= 2 ? '已加载原图' : '已加载高清');
+  }
+}
+
+/* ================= 本机历史（只在这台设备上，不参与同步） ================= */
+/* 为什么不存服务器：本来就没有服务器。为什么能存本机：刷新后至少别白屏。
+   只留文本，每条带房间号；最多 200 条，可在设置里关掉。 */
+var HIST_DB = 'p2pcn', HIST_STORE = 'msgs', HIST_MAX = 200, HIST_ON = true;
+var histDBCache = null;
+
+function histEnabled() {
+  try { var v = localStorage.getItem(APP + '.hist'); return v === null ? true : v === '1'; } catch (e) { return true; }
+}
+function histSetEnabled(on) { try { localStorage.setItem(APP + '.hist', on ? '1' : '0'); } catch (e) {} }
+
+function histDB() {
+  if (histDBCache) return Promise.resolve(histDBCache);
+  return new Promise(function (res) {
+    if (!window.indexedDB) return res(null);
+    var req;
+    try { req = indexedDB.open(HIST_DB, 1); } catch (e) { return res(null); }
+    req.onupgradeneeded = function () {
+      var db = req.result;
+      if (!db.objectStoreNames.contains(HIST_STORE)) {
+        var st = db.createObjectStore(HIST_STORE, { keyPath: 'id' });
+        st.createIndex('room', 'room', { unique: false });
+      }
+    };
+    req.onsuccess = function () { histDBCache = req.result; res(req.result); };
+    req.onerror = function () { res(null); };
+  });
+}
+
+function histPut(rec) {
+  if (!histEnabled() || !rec || !rec.id || !rec.room) return;
+  if (rec.kind !== 'text') return;                 /* 媒体不落盘：体积不可控，也不该替用户留证据 */
+  histDB().then(function (db) {
+    if (!db) return;
+    try {
+      var tx = db.transaction(HIST_STORE, 'readwrite');
+      tx.objectStore(HIST_STORE).put(rec);
+    } catch (e) {}
+  });
+}
+
+function histDel(id) {
+  histDB().then(function (db) {
+    if (!db) return;
+    try {
+      var tx = db.transaction(HIST_STORE, 'readwrite');
+      tx.objectStore(HIST_STORE).delete(id);
+    } catch (e) {}
+  });
+}
+
+function histList(room, cb) {
+  if (!histEnabled()) return cb([]);
+  histDB().then(function (db) {
+    if (!db) return cb([]);
+    var out = [];
+    try {
+      var tx = db.transaction(HIST_STORE, 'readonly');
+      var idx = tx.objectStore(HIST_STORE).index('room');
+      var rq = idx.openCursor(IDBKeyRange.only(room));
+      rq.onsuccess = function () {
+        var cur = rq.result;
+        if (cur) { out.push(cur.value); cur.continue(); }
+        else {
+          out.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+          cb(out.slice(-HIST_MAX));
+        }
+      };
+      rq.onerror = function () { cb([]); };
+    } catch (e) { cb([]); }
+  });
+}
+
+function histTrim(room) {
+  histDB().then(function (db) {
+    if (!db) return;
+    try {
+      var tx = db.transaction(HIST_STORE, 'readwrite');
+      var idx = tx.objectStore(HIST_STORE).index('room');
+      var rq = idx.openCursor(IDBKeyRange.only(room));
+      var all = [];
+      rq.onsuccess = function () {
+        var cur = rq.result;
+        if (cur) { all.push(cur.primaryKey); cur.continue(); return; }
+        if (all.length <= HIST_MAX) return;
+        var drop = all.length - HIST_MAX;
+        var tx2 = db.transaction(HIST_STORE, 'readwrite');
+        var st2 = tx2.objectStore(HIST_STORE);
+        for (var i = 0; i < drop; i++) st2.delete(all[i]);
+      };
+    } catch (e) {}
+  });
+}
+
+function histClearRoom(room, cb) {
+  histDB().then(function (db) {
+    if (!db) return cb && cb();
+    try {
+      var tx = db.transaction(HIST_STORE, 'readwrite');
+      var idx = tx.objectStore(HIST_STORE).index('room');
+      var rq = idx.openCursor(IDBKeyRange.only(room));
+      rq.onsuccess = function () {
+        var cur = rq.result;
+        if (cur) { cur.delete(); cur.continue(); return; }
+        if (cb) cb();
+      };
+      rq.onerror = function () { if (cb) cb(); };
+    } catch (e) { if (cb) cb(); }
+  });
+}
+
+/* 进房后回填一次：有记录就在最上面插一条说明，别让人以为这是完整历史 */
+var histLoaded = '';
+function histRestore() {
+  if (!S.code || histLoaded === S.code) return;
+  histLoaded = S.code;
+  if (!histEnabled()) return;
+  histList(S.code, function (rows) {
+    if (!rows.length || !S.joined) return;
+    if (document.querySelector('#list .msg')) return;      /* 已经有实时消息了，别插到中间 */
+    var bar = document.createElement('div');
+    bar.className = 'sys hist-tip';
+    bar.textContent = '以下是本机保存的最近 ' + rows.length + ' 条（只在这台设备上，可能不完整）';
+    bar.dataset.seq = String(0);
+    list.appendChild(bar);
+    rows.forEach(function (r) {
+      if (r.name) histNames.set(r.from, r.name);
+      if (document.querySelector('.msg[data-mid="' + r.id + '"]')) return;
+      var el = bubble(r.from, r.ts, r.id);
+      el.classList.add('hist');
+      el.querySelector('.body').textContent = r.text;
+      regMsg(r.id, el, r.from, r.ts, 'text', null);
+      var rec = S.msgs.get(r.id); if (rec) { rec.text = r.text; rec.hist = true; }
+    });
+    scrollBottom(true);
+  });
 }
 
 /* ================= 设置 ================= */
@@ -3894,6 +4286,7 @@ function openSettings() {
   $('#cfgIce').value = c.ice.join('\n');
   var isHost = S.role === 'host';
   $('#cfgIntro').value = S.joined ? (S.intro || '') : loadIntro(S.code);
+  $('#cfgHist').checked = histEnabled();
   $('#cfgMax').value = (S.joined && !isHost) ? S.max : c.max;
   $('#cfgRelay').checked = (S.joined && !isHost) ? !!S.relayOn : c.relay !== false;
   $('#grpRoom').hidden = !isHost;              /* 房间配置只有房主看得见 */
@@ -3932,6 +4325,7 @@ $('#cfgSave').onclick = function () {
     handover: S.joined ? !!S.handover : hoPick,   /* 只作为下次建房的默认值，改不了当前房间 */
     ice: ice.length ? ice : DEF_CFG.ice.slice()
   });
+  histSetEnabled(!!$('#cfgHist').checked);
   $('#modalSet').classList.remove('on');
   if (S.joined && isHost) {
     var relayChanged = !!S.relayOn !== relayV;
@@ -3998,6 +4392,13 @@ $('#btnShare').onclick = function () {
   });
 };
 
+$('#btnHistClear').onclick = function () {
+  histClearRoom(S.code, function () {
+    toast('本机记录已清除，刷新后不会再出现');
+    document.querySelectorAll('#list .hist, #list .hist-tip').forEach(function (e) { e.remove(); });
+  });
+};
+
 $('#btnRerender').onclick = function () {
   $('#modalSet').classList.remove('on');
   rerenderChat();
@@ -4020,7 +4421,7 @@ function leave() {
   } catch (e) {}
   S.flash.forEach(function (r) { clearTimeout(r.timer); r.blob = null; });
   S.flash.clear();
-  S.fulls.clear(); S.hdCache.clear(); S.hdWant.clear();
+  S.fulls.clear(); S.hdCache.clear(); S.hdWant.clear(); S.hdCool.clear(); S.noticeHdBlob = null; S.noticeHdTier = 0;
   /* 移交时留半秒把 bye 发出去，再断开信令 */
   setTimeout(function () {
     S.msgs.forEach(function (m) { if (m.url) URL.revokeObjectURL(m.url); });

@@ -5792,7 +5792,7 @@ window.addEventListener('beforeunload', function () {
    2) 拦掉 F12 / Ctrl+Shift+I·J·C / Ctrl+U 这些常规入口；
    3) 尺寸差检测到开发者工具停靠打开，就锁住聊天区（模糊 + 断交互）并提示，关掉自动恢复；
    4) 控制台留一条警告，针对"把代码粘进控制台"的自我攻击；
-   5) 真在房里被人停住断点调试，不锁也不提示，直接把这个站的站点数据清干净再抹掉页面。 */
+   5) 真在房里被人停住断点调试（连续 9 秒以上），不锁也不提示，直接把这个站的站点数据清干净再抹掉页面。 */
 var GUARD = { on: false };
 
 function guardApply(on) {
@@ -5863,27 +5863,17 @@ window.addEventListener('storage', function (e) {
   function devOpen() {
     var t0 = performance.now();
     debugger;
-    return (performance.now() - t0) > 250;
+    /* 正常浏览器里 debugger 是空操作，实测 0ms；只有真被断点停住才会跨过百毫秒。
+       阈值放到 1.2 秒，是为了把 GC、主线程长任务这类偶发抖动挡在外面。 */
+    return (performance.now() - t0) > 1200;
   }
-  /* 关键 API 被改写 = 有人在控制台里挂了钩子抓 candidate / SDP。
-     正常浏览器和常见扩展都不会动这几个，所以命中就按调试处理。 */
-  function apiHooked() {
+  /* 只认 eruda / vConsole 这类移动端调试面板 —— 它们加载了就是明摆着"把内部摊开"。
+     不再检查 RTCPeerConnection / WebSocket 有没有被包过：PeerJS 自己就会改写
+     createDataChannel，任何正常的第三方库也可能包一层，这条永远是误报。 */
+  function devToolOpen() {
     try {
-      var fns = [window.RTCPeerConnection, window.RTCIceCandidate, window.RTCSessionDescription, window.WebSocket];
-      for (var i = 0; i < fns.length; i++) {
-        if (fns[i] && !/\[native code\]/.test(Function.prototype.toString.call(fns[i]))) return true;
-      }
-      var pc = window.RTCPeerConnection && window.RTCPeerConnection.prototype;
-      if (pc) {
-        var m = ['createDataChannel', 'createOffer', 'setLocalDescription', 'addIceCandidate'];
-        for (var j = 0; j < m.length; j++) {
-          if (pc[m[j]] && !/\[native code\]/.test(Function.prototype.toString.call(pc[m[j]]))) return true;
-        }
-      }
-      /* 移动端常用的 eruda / vConsole 也是"把内部摊开给人看"的入口 */
-      if (window.eruda || window.vConsole || document.getElementById('__vconsole')) return true;
+      return !!(window.eruda || window.vConsole || document.getElementById('__vconsole'));
     } catch (e) { return false; }
-    return false;
   }
   var hookHits = 0;
   function tick() {
@@ -5892,7 +5882,7 @@ window.addEventListener('storage', function (e) {
     if (!S.role) { hookHits = 0; guardApply(devOpen()); return; }
     /* 切到后台的标签会被浏览器节流，debugger 计时会失真，这时候不采样 */
     if (document.visibilityState && document.visibilityState !== 'visible') return;
-    hookHits = apiHooked() ? hookHits + 1 : 0;
+    hookHits = devToolOpen() ? hookHits + 1 : 0;
     /* 进房之后就是不可逆的清理了，条件比"锁屏"更紧：钩子连续三次命中（约 9 秒）才算 */
     if (devOpen() || hookHits >= 3) { guardPurge(); return; }
     guardApply(false);

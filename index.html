@@ -102,6 +102,15 @@ input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
 h1{font-size:23px;margin:0 0 7px;letter-spacing:.4px;font-weight:700}
 .sub{color:var(--dim);font-size:13px;margin:0 0 28px;letter-spacing:.2px}
 .gwrap input{margin-bottom:11px;text-align:center;height:50px;border-radius:14px}
+.nickrow{position:relative;margin-bottom:11px}
+.nickrow input{margin-bottom:0;padding-right:46px;padding-left:46px}
+.nickrow input.swap{animation:nickSwap .26s cubic-bezier(.22,1,.36,1)}
+@keyframes nickSwap{from{opacity:.15;transform:translateY(5px)}to{opacity:1;transform:none}}
+.dice{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:38px;border:0;
+  border-radius:11px;background:rgba(255,255,255,.045);color:var(--dim);display:flex;align-items:center;justify-content:center;
+  transition:background .15s,color .15s,transform .25s}
+.dice .ic{width:19px;height:19px}
+.dice:active{background:rgba(255,255,255,.07);color:var(--acc);transform:translateY(-50%) rotate(-18deg)}
 .link{display:block;width:100%;color:var(--dim);font-size:13px;padding:11px;transition:color .15s}
 .link:active{color:var(--txt)}
 .link[hidden]{display:none}
@@ -569,6 +578,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15.4V3.6"/><path d="M7.7 7.9L12 3.6l4.3 4.3"/><path d="M5.5 13.6v5a1.9 1.9 0 0 0 1.9 1.9h9.2a1.9 1.9 0 0 0 1.9-1.9v-5"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9.2 3.4h5.6l-.9 5.1 3.1 2.6v2.1H7v-2.1l3.1-2.6z"/><path d="M12 13.2v7.4"/></symbol>
   <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 8.6l4.2 3L12 5.4l4.8 6.2L21 8.6l-1.7 9.4a1.6 1.6 0 0 1-1.6 1.4H6.3a1.6 1.6 0 0 1-1.6-1.4z"/></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3.6" y="3.6" width="16.8" height="16.8" rx="4.4"/><circle cx="8.6" cy="8.6" r="1.15" fill="currentColor" stroke="none"/><circle cx="15.4" cy="8.6" r="1.15" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.15" fill="currentColor" stroke="none"/><circle cx="8.6" cy="15.4" r="1.15" fill="currentColor" stroke="none"/><circle cx="15.4" cy="15.4" r="1.15" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.6 19.4h3.2l9.4-9.4a2.26 2.26 0 0 0-3.2-3.2l-9.4 9.4z"/><path d="M13.2 7.6l3.2 3.2"/></symbol>
 </svg>
 
@@ -584,7 +594,12 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     </div>
     <h1>P2P 闪聊</h1>
     <p class="sub">无需注册 · 不经服务器 · 阅后即焚</p>
-    <input id="nick" maxlength="12" placeholder="你的昵称（可留空）" autocomplete="off">
+    <div class="nickrow">
+      <input id="nick" maxlength="12" placeholder="你的昵称（不填就随机起一个）" autocomplete="off" spellcheck="false">
+      <button type="button" class="dice" id="btnNickDice" aria-label="换一个昵称" title="换一个">
+        <svg class="ic"><use href="#i-dice"/></svg>
+      </button>
+    </div>
 
     <!-- 一张卡一个任务，不再共用输入框 -->
     <div class="modes" id="modes">
@@ -1065,7 +1080,50 @@ $('#roomCode').addEventListener('blur', paintCode);
 var NICK_KEY = APP + '.nick';
 function lastNick() { try { return localStorage.getItem(NICK_KEY) || ''; } catch (e) { return ''; } }
 function saveNick(n) { try { if (n) localStorage.setItem(NICK_KEY, n); } catch (e) {} }
-$('#nick').value = lastNick();
+
+/* 随机昵称：两个字的形容词 + 两个字的名词，固定四字，48×48 = 2304 种。
+   通用做法就是这个形状（Docker 的形容词+名词、GitHub 的 adjective-noun），
+   中文里落成"安静的狐狸"这种读起来像人起的名，而不是一串随机码。 */
+var NICK_A = ['安静', '明亮', '暴躁', '温柔', '迟钝', '机灵', '沉默', '雀跃',
+  '慵懒', '认真', '迷糊', '清醒', '大胆', '谨慎', '古怪', '乖巧',
+  '冷淡', '热烈', '朴素', '花哨', '轻快', '缓慢', '刁钻', '老实',
+  '慌张', '镇定', '骄傲', '腼腆', '油腻', '清爽', '沙哑', '嘹亮',
+  '弯曲', '笔直', '潮湿', '干燥', '锋利', '圆滑', '松软', '坚硬',
+  '陈旧', '崭新', '稀疏', '稠密', '遥远', '邻近', '固执', '随和'];
+var NICK_N = ['狐狸', '山雀', '浣熊', '海獭', '刺猬', '蜗牛', '甲虫', '蜻蜓',
+  '鲤鱼', '乌鸦', '麋鹿', '山羊', '兔子', '松鼠', '企鹅', '蜥蜴',
+  '橘子', '石头', '云朵', '铁钉', '茶杯', '路灯', '苔藓', '竹笋',
+  '蘑菇', '松果', '铃铛', '木箱', '纸鹤', '陶罐', '钥匙', '火柴',
+  '邮差', '木匠', '渔夫', '船长', '园丁', '裁缝', '画师', '铁匠',
+  '鼓手', '水手', '钟表匠', '守夜人', '向导', '旅人', '收藏家', '学徒'];
+function randomNick(not) {
+  for (var i = 0; i < 12; i++) {
+    var n = NICK_A[Math.floor(Math.random() * NICK_A.length)]
+          + NICK_N[Math.floor(Math.random() * NICK_N.length)];
+    if (n !== not) return n;
+  }
+  return '路人';
+}
+/* 用户手动改过才记住：随手点出来的随机名不该被当成"我的昵称"长期存下来 */
+var nickEdited = false;
+function fillNick(n) {
+  var el = $('#nick');
+  el.value = n;
+  el.classList.remove('swap');
+  void el.offsetWidth;
+  el.classList.add('swap');
+}
+$('#btnNickDice').onclick = function () {
+  fillNick(randomNick($('#nick').value));
+  nickEdited = false;
+  setGateTip('');
+  try { $('#nick').blur(); } catch (e) {}
+};
+$('#nick').addEventListener('input', function () { nickEdited = true; });
+(function () {
+  var saved = lastNick();
+  $('#nick').value = saved || randomNick('');
+})();
 
 function inviteCodeFromURL() {
   var m = location.hash.match(/r=(\d{6})/) || location.search.match(/r=(\d{6})/);
@@ -1119,8 +1177,9 @@ function roomFail(msg, p) {
   setGateTip('上次的房间没恢复成功：' + String(msg).replace(/[。.]+$/, '') + '。已回到首页，可以重新建房或输入房间号。');
 }
 
-function doJoin(code, name) {
-  S.code = code; S.myName = name; saveNick(name);
+function doJoin(code, name, keep) {
+  S.code = code; S.myName = name;
+  if (keep) saveNick(name);     /* 只有手动填过的昵称才记下来 */
   setGateTip('');
   startGuest();
 }
@@ -1145,8 +1204,10 @@ $('#btnCreate').onclick = function () {
   var code = ($('#newCode').textContent || '').replace(/\D/g, '');
   if (code.length !== 6) { rollCode(); setGateTip('房间号重新生成了，再点一次'); return; }
   clearInviteURL();
-  S.code = code; S.myName = ($('#nick').value || '').trim().slice(0, 12) || '房主';
-  saveNick(S.myName);
+  S.code = code;
+  var raw = ($('#nick').value || '').trim().slice(0, 12);
+  S.myName = raw || randomNick('');
+  if (raw && nickEdited) saveNick(raw);   /* 空着让他随机，就别把这个随机名记成"我的昵称" */
   roomHoSet(code, hoPick);
   startHost(0);
 };
@@ -1155,7 +1216,8 @@ $('#btnJoin').onclick = function () {
   var code = ($('#roomCode').value || '').replace(/\D/g, '');
   if (code.length !== 6) { setGateTip('房间号是 6 位数字'); shakeCode(); return; }
   blurCode();
-  doJoin(code, ($('#nick').value || '').trim().slice(0, 12) || '访客');
+  var raw = ($('#nick').value || '').trim().slice(0, 12);
+  doJoin(code, raw || randomNick(''), raw && nickEdited);
 };
 
 /* 带邀请链接进来：有记住的昵称就直接连，没有就停在一步之遥 */
@@ -1164,9 +1226,9 @@ $('#btnJoin').onclick = function () {
   if (inv) {
     applyInvite(inv);
     var nk = lastNick();
-    if (!nk) return;
+    if (!nk) { $('#nick').value = randomNick(''); return; }   /* 没记忆就摆一个随机名，点一下就能进 */
     $('#nick').value = nk;
-    setTimeout(function () { doJoin(inv, nk); }, 260);
+    setTimeout(function () { doJoin(inv, nk, true); }, 260);
     return;
   }
   /* 没有邀请链接：刷新/重开后回到上次的房间 */
@@ -1174,7 +1236,7 @@ $('#btnJoin').onclick = function () {
   if (!last) return;
   resuming = true;
   var nm = lastNick() || (last.role === 'host' ? '房主' : '访客');
-  $('#nick').value = lastNick();
+  if (lastNick()) $('#nick').value = lastNick();
   $('#roomCode').value = last.code;
   S.code = last.code; S.myName = nm;
   setTimeout(function () {

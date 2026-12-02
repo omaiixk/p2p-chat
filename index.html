@@ -475,6 +475,17 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
 .msg.press .body{transform:scale(.965)}
 @keyframes msgIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
 .msg.new{animation:msgIn .18s ease-out}
+
+/* 调试防护：检测到开发者工具时锁住敏感区 */
+#guardBar{position:fixed;left:0;right:0;top:0;z-index:120;display:none;
+  padding:calc(9px + var(--sat)) 16px 9px;background:linear-gradient(180deg,#3a1317,#261013);
+  border-bottom:1px solid #5d2128;color:#f3c7c7;font-size:12.5px;line-height:1.45;text-align:center}
+#guardBar.on{display:block}
+#guardBar b{display:block;color:#ff9090;font-size:13.5px;margin-bottom:3px;letter-spacing:.3px}
+body.guarded #list{filter:blur(9px);pointer-events:none}
+body.guarded #pin{filter:blur(3px);pointer-events:none}
+body.guarded #composer{pointer-events:none;opacity:.45}
+body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条让位，别压住房间名 */
 </style>
 </head>
 <body>
@@ -1433,7 +1444,9 @@ function wireGuestDown(p) {
     conn.on('error', function () {});
   });
 }
-try { window.__p2p = S; } catch (e) {}
+/* 调试句柄只挂在本地开发主机上；线上 window 上没有任何通往内部状态的门 */
+var DEV_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/.test(location.hostname) || location.protocol === 'file:';
+if (DEV_HOST) { try { window.__p2p = S; } catch (e) {} }
 
 /* 心跳：每个节点每 8 秒探活一次自己的直连。
    静默 30 秒 = 可疑（可能是手机切后台被节流，不踢，只把它从中继位置挪开，
@@ -3692,6 +3705,63 @@ document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
 window.addEventListener('beforeunload', function () {
   if (S.peer) { try { S.peer.destroy(); } catch (e) {} }
 });
+
+/* ================= 调试防护 =================
+   纯前端拦不住"改代码、抓包、禁 JS"这类对手，这里做的是把门槛抬到"随手打开控制台也拿不到东西"：
+   1) 线上不往 window 挂任何内部句柄，所有状态只在闭包里；
+   2) 拦掉 F12 / Ctrl+Shift+I·J·C / Ctrl+U 这些常规入口；
+   3) 尺寸差检测到开发者工具停靠打开，就锁住聊天区（模糊 + 断交互）并提示，关掉自动恢复；
+   4) 控制台留一条警告，针对"把代码粘进控制台"的自我攻击。 */
+var GUARD = { on: false };
+
+function guardApply(on) {
+  if (on === GUARD.on) return;
+  GUARD.on = on;
+  var bar = document.getElementById('guardBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'guardBar';
+    bar.innerHTML = '<b>已暂停敏感操作</b><span>检测到开发者工具。关掉之后会自动恢复。</span>';
+    document.body.appendChild(bar);
+  }
+  bar.classList.toggle('on', on);
+  document.body.classList.toggle('guarded', on);
+  if (on) {
+    /* 正在看闪照就顺手销毁，别让人一边按住画面一边在控制台里取像素 */
+    if (flashFid) { try { closeFlashSilent(); } catch (e) {} }
+  }
+}
+
+(function () {
+  if (DEV_HOST) { try { window.__guard = guardApply; } catch (e) {} return; }
+
+  /* 手机上 outer/inner 差异不可靠，一律不做尺寸判断，避免误锁 */
+  function devOpen() {
+    if (window.matchMedia && matchMedia('(pointer:coarse)').matches) return false;
+    var dw = Math.abs(window.outerWidth - window.innerWidth);
+    var dh = Math.abs(window.outerHeight - window.innerHeight);
+    return dw > 160 || dh > 160;
+  }
+  function tick() { guardApply(devOpen()); }
+  setInterval(tick, 900);
+  window.addEventListener('resize', tick);
+
+  /* 控制台警告：只打一次，针对"粘贴代码"这类自我攻击 */
+  try {
+    console.clear();
+    console.log('%c停一下', 'font-size:26px;font-weight:800;color:#ff5c5c;text-shadow:0 0 12px rgba(255,92,92,.4)');
+    console.log('%c这个页面不需要你在控制台里做任何事。\n别人发来的"复制这段代码"就是冲着你的会话来的。\n聊天内容只存在你和对方的浏览器里，这里看不到更多。', 'font-size:13px;color:#8b95a3;line-height:1.6');
+  } catch (e) {}
+})();
+
+/* 常规开控制台的快捷键全拦掉（不拦 Ctrl+C/V，别影响复制文本） */
+document.addEventListener('keydown', function (e) {
+  var k = (e.key || '').toLowerCase();
+  var mod = e.ctrlKey || e.metaKey;
+  if (k === 'f12') { e.preventDefault(); e.stopPropagation(); return; }
+  if (mod && e.shiftKey && (k === 'i' || k === 'j' || k === 'c' || k === 'k')) { e.preventDefault(); e.stopPropagation(); return; }
+  if (mod && k === 'u') { e.preventDefault(); e.stopPropagation(); return; }
+}, true);
 
 /* 生成随机房间号提示 */
 (function () {

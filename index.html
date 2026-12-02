@@ -574,6 +574,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     <div class="row chk"><input type="checkbox" id="cfgSecure"><span>使用 wss / https</span></div>
     <label>房间人数上限（含房主，2–20，仅房主生效）<input id="cfgMax" type="number" inputmode="numeric" min="2" max="20"></label>
     <div class="row chk"><input type="checkbox" id="cfgRelay"><span>成员互助转发（房主只发几个下级，由成员接力分发，减轻房主上行压力）</span></div>
+    <div class="row chk"><input type="checkbox" id="cfgHandover"><span>房主离开后自动移交房主（关闭则房间直接解散；仅房主可改，立即生效）</span></div>
     <div class="hint" id="relayInfo"></div>
     <label>ICE 服务器（每行一个，turn 可加账号密码：<code>turn:host:port 用户 密码</code>）
       <textarea id="cfgIce" rows="5" spellcheck="false"></textarea>
@@ -685,7 +686,7 @@ function isDesktop() { return window.matchMedia('(pointer:fine)').matches; }
 
 /* ================= 配置 ================= */
 var DEF_CFG = {
-  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 8, relay: true,
+  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 8, relay: true, handover: false,
   ice: ['stun:stun.qq.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun.miwifi.com:3478']
 };
 function loadCfg() {
@@ -699,6 +700,7 @@ function loadCfg() {
     secure: c.secure !== false,
     max: Math.min(20, Math.max(2, Number(c.max) || DEF_CFG.max)),
     relay: c.relay !== false,
+    handover: c.handover === true,
     ice: Array.isArray(c.ice) && c.ice.length ? c.ice : DEF_CFG.ice.slice()
   };
 }
@@ -748,7 +750,11 @@ var S = {
   got: new Map(),            // 帧指纹 -> 时间（去重）
   txq: new Map(),            // peerId -> 待发帧队列（下行背压）
   stat: { out: 0, fwd: 0, recv: 0, drop: 0 },
-  menuMid: null
+  menuMid: null,
+  handover: false,           // 房主离开后是否自动移交（房间级，房主决定）
+  snap: null,                // 访客缓存的最新房间快照（交接时恢复公告/上限等）
+  gen: 0,                    // 房间代次，每次接管 +1
+  claiming: false, rejoining: false, hostLostAt: 0, rejoinTimer: null
 };
 
 /* ================= 平台识别 ================= */
@@ -966,12 +972,15 @@ function startHost(attempt) {
   p.on('open', function (pid) {
     opened = true; clearTimeout(guard);
     S.role = 'host'; S.myId = pid; S.joined = true;
+    S.handover = loadCfg().handover === true;
+    S.gen = 1; S.hostLostAt = 0;
     var nt = noticeLoad();
     S.notice = nt.text; S.noticeImg = nt.img;
     S.members.set(pid, S.myName);
     enterApp();
     sysMsg('房间已创建');
     updateHeader();
+    broadcastSnap();
   });
 
   p.on('error', function (e) {
@@ -989,6 +998,11 @@ function startHost(attempt) {
     roomFail(errText(e));
   });
 
+  wireHostPeer(p);
+}
+
+/* 房主侧连接装配：建房与接管共用 */
+function wireHostPeer(p) {
   p.on('connection', function (conn) {
     conn.on('open', function () {
       var capSlots = Math.max(1, S.max - 1);              /* 上限算总人数，含房主自己 */
@@ -1050,13 +1064,161 @@ function startGuest() {
     });
     conn.on('data', function (d) { onData(d, 'host'); });
     conn.on('close', function () {
-      if (!S.closed) sysMsg('与房主的连接已断开');
+      if (S.closed) return;
       updateHeader();
+      hostLost();
     });
     conn.on('error', function () {});
   });
 
-  /* 访客也要能被别人连：房主可能把它排成某个成员的下级 */
+  wireGuestDown(p);
+
+  p.on('error', function (e) {
+    if (e.type === 'peer-unavailable') {
+      clearTimeout(guard);
+      roomFail('房间不存在，或房主已经离开');
+      return;
+    }
+    clearTimeout(guard); roomFail(errText(e));
+  });
+}
+
+function safeDestroy(p) { try { p && p.destroy(); } catch (e) {} }
+
+/* ================= 房主交接 ================= */
+function hstr(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
+
+/* 房主把房间快照发给所有人，成员缓存下来，接管时用来恢复公告/上限/开关 */
+function broadcastSnap() {
+  if (S.role !== 'host') return;
+  fanout({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
+           max: S.max, relay: S.relayOn, handover: S.handover });
+}
+
+/* 交接排序：所有成员按 peerId 哈希排序，第 0 位先动手，后面的依次等待，避免同时抢注 */
+function takeoverRank() {
+  var hostId = APP + '-' + S.code, ids = [];
+  S.members.forEach(function (n, id) { if (id !== hostId) ids.push(id); });
+  if (ids.indexOf(S.myId) < 0) ids.push(S.myId);
+  ids.sort(function (a, b) { var ha = hstr(a), hb = hstr(b); return ha === hb ? (a < b ? -1 : 1) : ha - hb; });
+  var i = ids.indexOf(S.myId);
+  return i < 0 ? ids.length : i;
+}
+
+/* 房主没了：开自动移交就选一个人抢注房间号，否则房间就此结束 */
+var HO = { timer: null, tries: 0, canClaim: false };
+
+function stopHandover() {
+  if (HO.timer) { clearTimeout(HO.timer); HO.timer = null; }
+  HO.tries = 0;
+}
+
+function hostLost() {
+  if (S.closed || S.role === 'host' || S.hostLostAt) return;
+  S.hostLostAt = Date.now();
+  updateHeader();
+  sysMsg('房主已离开');
+  if (!S.handover) { sysMsg('房间已关闭'); return; }
+  S.joined = false;
+  sysMsg('正在把房主移交给在线成员…');
+  HO.tries = 0;
+  HO.canClaim = takeoverRank() === 0;   /* 排第一的先抢注，其余人先等它 */
+  stopHandover();
+  HO.timer = setTimeout(handoverStep, 500);
+}
+
+/* 交接调度：每 3.5 秒一拍；抢注失败（房间号被别人拿了）就转为普通重连 */
+function handoverStep() {
+  if (S.closed || S.role === 'host' || S.joined) { stopHandover(); return; }
+  HO.tries++;
+  if ((HO.canClaim && HO.tries <= 2) || HO.tries === 6) claimHost();
+  else rejoinAsGuest();
+  if (HO.timer) clearTimeout(HO.timer);
+  HO.timer = setTimeout(handoverStep, 3500);
+}
+
+/* 抢注原房间号，成功即成为新房主 */
+function claimHost() {
+  if (S.claiming || S.role === 'host' || S.closed) return;
+  S.claiming = true;
+  safeDestroy(S.peer);
+  var p = new Peer(APP + '-' + S.code, buildPeerOpts());
+  S.peer = p;
+  var done = false;
+  var fail = function () {
+    if (done) return; done = true;
+    S.claiming = false;
+    HO.canClaim = false;
+    try { p.destroy(); } catch (e) {}
+    rejoinAsGuest();
+  };
+  var guard = setTimeout(fail, 12000);
+  p.on('open', function (pid) {
+    if (done) return; done = true; clearTimeout(guard);
+    S.claiming = false; S.closed = false;
+    var sn = S.snap || {};
+    S.role = 'host'; S.myId = pid; S.joined = true;
+    S.conns = new Map(); S.seen = new Map(); S.members = new Map();
+    S.members.set(pid, S.myName);
+    S.up = null; S.down = new Map(); S.order = []; S.got = new Map();
+    S.lastSq = new Map(); S.txq = new Map(); S.suspects = new Set();
+    S.hostLostAt = 0;
+    stopHandover();
+    S.notice = sn.notice || '';
+    S.noticeImg = sn.noticeImg || '';
+    S.max = Math.min(20, Math.max(2, Number(sn.max) || loadCfg().max));
+    S.relayOn = sn.relay === undefined ? loadCfg().relay : !!sn.relay;
+    S.handover = sn.handover === undefined ? true : !!sn.handover;
+    S.gen = (Number(sn.gen) || 0) + 1;
+    S.treeEpoch = S.gen;
+    wireHostPeer(p);
+    saveLastRoom(S.code, 'host');
+    $('#gate').style.display = 'none'; $('#app').classList.add('on');
+    $('#hdCode').textContent = '房间 ' + S.code;
+    renderNotice(); updateHeader(); updateRelayInfo();
+    sysMsg('你已接管房间，成为新房主');
+    toast('已接管房间');
+    applyHostTree(); broadcastRoster(); broadcastSnap();
+  });
+  p.on('error', function (e) {
+    if (e && e.type === 'unavailable-id') { fail(); return; }
+    fail();
+  });
+}
+
+/* 重新以访客身份连回房间（移交期间反复重试） */
+function rejoinAsGuest() {
+  if (S.role === 'host' || S.closed || S.rejoining || S.claiming) return;
+  if (!S.code) return;
+  S.rejoining = true;
+  safeDestroy(S.peer);
+  var p = new Peer(undefined, buildPeerOpts());
+  S.peer = p;
+  var guard = setTimeout(function () { S.rejoining = false; try { p.destroy(); } catch (e) {} }, 7000);
+  p.on('open', function (pid) {
+    S.role = 'guest'; S.myId = pid; S.joined = false;
+    S.conns = new Map(); S.down = new Map(); S.up = null;
+    wireGuestDown(p);
+    var conn = p.connect(APP + '-' + S.code, { reliable: true, serialization: 'binary' });
+    S.conns.set('host', conn);
+    conn.on('open', function () {
+      clearTimeout(guard);
+      S.rejoining = false; S.hostLostAt = 0; S.joined = true;
+      S.up = conn; S.seen.set('host', Date.now());
+      conn.send({ t: 'hello', name: S.myName, id: pid });
+      updateHeader(); updateRelayInfo();
+      sysMsg('已重新连上房间');
+      stopHandover();
+    });
+    conn.on('data', function (d) { onData(d, 'host'); });
+    conn.on('close', function () { if (!S.closed) hostLost(); });
+    conn.on('error', function () {});
+  });
+  p.on('error', function () { clearTimeout(guard); S.rejoining = false; });
+}
+
+/* 访客也能被别人连（房主可能把它排成某个成员的下级） */
+function wireGuestDown(p) {
   p.on('connection', function (conn) {
     conn.on('data', function (d) {
       if (!d || typeof d !== 'object') return;
@@ -1080,25 +1242,14 @@ function startGuest() {
     });
     conn.on('error', function () {});
   });
-
-  p.on('error', function (e) {
-    if (e.type === 'peer-unavailable') {
-      clearTimeout(guard);
-      roomFail('房间不存在，或房主已经离开');
-      return;
-    }
-    clearTimeout(guard); roomFail(errText(e));
-  });
 }
-
-function safeDestroy(p) { try { p && p.destroy(); } catch (e) {} }
 try { window.__p2p = S; } catch (e) {}
 
 /* 心跳：每个节点每 8 秒探活一次自己的直连。
    静默 30 秒 = 可疑（可能是手机切后台被节流，不踢，只把它从中继位置挪开，
    让它当叶子）；静默 5 分钟才算死，才断开。这样罕见节点掉线不会拖死整棵子树 */
 var hbTimer = null;
-var HB_MS = 8000, SUSPECT_MS = 30000, DEAD_MS = 5 * 60 * 1000, UP_STALE_MS = 45000;
+var HB_MS = 8000, SUSPECT_MS = 30000, DEAD_MS = 5 * 60 * 1000, UP_STALE_MS = 45000, HOST_QUIET_MS = 16000;
 var suspKey = '';
 
 function directConns() {
@@ -1149,6 +1300,13 @@ function hostHealth() {
 /* 访客：上行（某个成员）不吭声就改走房主，并请房主重排 */
 function guestHealth() {
   var now = Date.now();
+  /* 房主 16 秒没有任何帧 = 判为掉线，触发移交（若对方只是被后台节流，
+     抢注会因房间号占用失败而自动退回，属于可自愈的误判） */
+  if (S.joined && S.role === 'guest' && !S.hostLostAt &&
+      now - (S.seen.get('host') || 0) > HOST_QUIET_MS) {
+    hostLost();
+    return;
+  }
   if (S.up && S.up !== S.conns.get('host')) {
     var age = now - (S.seen.get(S.up.peer) || 0);
     if (age > UP_STALE_MS) {
@@ -1397,6 +1555,7 @@ $('#ntSave').onclick = function () {
   $('#modalNotice').classList.remove('on');
   renderNotice();
   fanout({ t: 'notice', text: v, img: NT_IMG });
+  broadcastSnap();
   toast(!v && !NT_IMG ? '公告已清空' : '公告已推送给在线的人');
 };
 $('#ntClear').onclick = function () {
@@ -1406,6 +1565,7 @@ $('#ntClear').onclick = function () {
   $('#modalNotice').classList.remove('on');
   renderNotice();
   fanout({ t: 'notice', text: '', img: '' });
+  broadcastSnap();
   toast('公告已清空');
 };
 
@@ -1422,6 +1582,8 @@ function onData(d, from) {
       if (S.order.indexOf(from) < 0) S.order.push(from);
       var nc = S.conns.get(from);
       if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
+      if (nc && nc.open) nc.send({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
+        max: S.max, relay: S.relayOn, handover: S.handover });
       broadcastRoster();
       applyHostTree();                     /* 新人进来：重排中继树并下发 */
       var jn = S.members.get(from);
@@ -1440,8 +1602,30 @@ function onData(d, from) {
     case 'roster':
       S.members = new Map((d.members || []).map(function (m) { return [m.id, m.name]; }));
       if (d.max) S.max = d.max;
+      if (typeof d.handover === 'boolean') S.handover = d.handover;
+      if (d.gen) S.gen = d.gen;
       updateHeader();
       updateRelayInfo();
+      break;
+
+    case 'snap':
+      S.snap = { gen: d.gen, notice: d.notice, noticeImg: d.noticeImg,
+                 max: d.max, relay: d.relay, handover: d.handover };
+      if (typeof d.handover === 'boolean') S.handover = d.handover;
+      if (d.max) S.max = d.max;
+      /* 新进房间/交接后新人都要能看到当前公告，否则公告只在房主本地 */
+      if (typeof d.notice === 'string' && (d.notice || S.notice !== d.notice)) {
+        S.notice = String(d.notice || '').slice(0, NT_MAX);
+        S.noticeImg = String(d.noticeImg || '').slice(0, 400000);
+        if (S.noticeImg.indexOf('data:image/') !== 0) S.noticeImg = '';
+        renderNotice(true);
+        scrollBottom(false);
+      }
+      break;
+
+    case 'bye':
+      if (typeof d.handover === 'boolean') S.handover = d.handover;
+      hostLost();
       break;
 
     case 'ping':
@@ -1517,7 +1701,8 @@ function outLinks() {
 /* 帧指纹：chunk 按 fid+seq，其它按 类型+mid/fid+发送方+序号 */
 function fkey(d) {
   if (d.t === 'file-chunk') return 'c|' + d.fid + '|' + d.seq;
-  return d.t + '|' + (d.mid || d.fid || '') + '|' + (d.from || '') + '|' + (d.sq || 0);
+  /* 房间号会在交接后由新房主复用，所以指纹里必须带"代次"，否则新房主的第一帧会被当成旧帧丢掉 */
+  return d.t + '|' + (d.mid || d.fid || '') + '|' + (d.from || '') + '|' + (d.g || 0) + '|' + (d.sq || 0);
 }
 function markGot(k) {
   if (S.got.size >= DEDUP_MAX) {
@@ -1573,6 +1758,7 @@ function drain(conn) {
 /* 发一条自己产生的业务帧（打上序号，并登记指纹防回环） */
 function routeSend(d) {
   d.from = d.from || S.myId;
+  d.g = S.gen || 0;              /* 房间代次：交接后新房主的帧不会和旧帧混淆 */
   d.sq = ++S.sq;
   d.hop = 0;
   markGot(fkey(d));
@@ -1593,9 +1779,10 @@ function ingest(d, fromConn) {
   if (seenAlready(k)) { S.stat.drop++; return; }      /* 重复到达：既不渲染也不转发 */
   markGot(k);
   if (d.t !== 'file-chunk' && d.sq) {
-    var last = S.lastSq.get(d.from) || 0;
+    var sk = (d.from || '') + '#' + (d.g || 0);
+    var last = S.lastSq.get(sk) || 0;
     if (d.sq <= last) { S.stat.drop++; return; }       /* 旧帧/乱序帧：丢掉 */
-    S.lastSq.set(d.from, d.sq);
+    S.lastSq.set(sk, d.sq);
   }
   S.stat.recv++;
   forward(d, fromConn);
@@ -1780,7 +1967,7 @@ function broadcastRoster() {
   S.conns.forEach(function (c, id) {
     if (S.members.has(id)) members.push({ id: id, name: S.members.get(id) });
   });
-  fanout({ t: 'roster', members: members, max: S.max });
+  fanout({ t: 'roster', members: members, max: S.max, handover: S.handover, gen: S.gen });
   updateHeader();
 }
 
@@ -2843,6 +3030,9 @@ function openSettings() {
   $('#cfgIce').value = c.ice.join('\n');
   $('#cfgMax').value = c.max;
   $('#cfgRelay').checked = c.relay !== false;
+  var ho = S.joined ? !!S.handover : c.handover === true;
+  $('#cfgHandover').checked = ho;
+  $('#cfgHandover').disabled = !!(S.joined && S.role !== 'host');
   updateRelayInfo();
   $('#modalSet').classList.add('on');
 }
@@ -2860,10 +3050,18 @@ $('#cfgSave').onclick = function () {
     secure: $('#cfgSecure').checked,
     max: Math.min(20, Math.max(2, Number($('#cfgMax').value) || DEF_CFG.max)),
     relay: $('#cfgRelay').checked,
+    handover: $('#cfgHandover').checked,
     ice: ice.length ? ice : DEF_CFG.ice.slice()
   });
   $('#modalSet').classList.remove('on');
-  toast('已保存，重新进入房间后生效');
+  if (S.joined && S.role === 'host') {
+    S.handover = $('#cfgHandover').checked;
+    S.max = Math.min(20, Math.max(2, Number($('#cfgMax').value) || DEF_CFG.max));
+    broadcastRoster(); broadcastSnap();
+    toast(S.handover ? '已开启自动移交：房主离开时房间交给在线成员' : '已关闭自动移交：房主离开时房间解散');
+  } else {
+    toast('已保存，重新进入房间后生效');
+  }
 };
 
 /* ================= 离开 ================= */
@@ -2910,16 +3108,28 @@ $('#btnLeave').onclick = function () {
   leave();
 };
 function leave() {
+  var isHost = S.role === 'host';
+  var handoff = isHost && S.handover && S.conns.size > 0;
   S.closed = true;
-  try { routeSend({ t: 'sys', text: '房主已离开，房间关闭' }); } catch (e) {}
-  S.msgs.forEach(function (m) { if (m.url) URL.revokeObjectURL(m.url); });
-  S.msgs.clear();
+  try {
+    if (isHost) {
+      fanout({ t: 'bye', handover: handoff });
+      routeSend({ t: 'sys', text: handoff ? '房主已离开，正在移交房间' : '房主已离开，房间关闭' });
+    } else {
+      routeSend({ t: 'sys', text: '有人离开了房间' });
+    }
+  } catch (e) {}
   S.flash.forEach(function (r) { clearTimeout(r.timer); r.blob = null; });
   S.flash.clear();
-  safeDestroy(S.peer);
-  clearInviteURL();
-  clearLastRoom();
-  location.reload();
+  /* 移交时留半秒把 bye 发出去，再断开信令 */
+  setTimeout(function () {
+    S.msgs.forEach(function (m) { if (m.url) URL.revokeObjectURL(m.url); });
+    S.msgs.clear();
+    safeDestroy(S.peer);
+    clearInviteURL();
+    clearLastRoom();
+    location.reload();
+  }, handoff ? 600 : 0);
 }
 
 /* ================= 图片编辑：裁剪 / 马赛克 ================= */

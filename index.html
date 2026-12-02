@@ -255,12 +255,14 @@ header{
 @keyframes wv{from{transform:scaleY(.52)}to{transform:scaleY(1.12)}}
 .voice .vdur{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;flex:0 0 auto}
 
-/* 闪照按钮 */
-.flashbtn{display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:10px 16px;color:#e7ecf4;font-size:13.5px;font-weight:500;transition:background .15s}
-.flashbtn .ic{width:15px;height:15px;opacity:.75}
-.flashbtn:active{background:rgba(255,255,255,.14)}
-.flashdone{display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05);border-radius:12px;padding:9px 14px;color:var(--dim2);font-size:12.5px}
-.flashdone .ic{width:14px;height:14px;opacity:.7}
+/* 闪照方形占位气泡 */
+.flashcard{width:124px;height:124px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;
+  background:linear-gradient(155deg,#333b46,#222932);border:1px solid rgba(255,255,255,.075);
+  color:#dfe6f0;font-size:13px;letter-spacing:.5px;transition:transform .12s,background .15s}
+.flashcard .ic{width:23px;height:23px;opacity:.72}
+.flashcard:active{transform:scale(.965);background:linear-gradient(155deg,#3a4450,#252d37)}
+.flashcard.done{background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.05);color:var(--dim2);font-size:12px}
+.flashcard.done .ic{opacity:.42}
 .msg .body.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
 
 /* ============ 输入区 ============ */
@@ -316,19 +318,17 @@ header{
 .sheet.actions button.disabled{opacity:.4}
 
 /* ============ 闪照 ============ */
-#flashLayer{position:fixed;inset:0;background:#000;display:none;z-index:80;align-items:center;justify-content:center;flex-direction:column;transition:filter .18s}
+#flashLayer{position:fixed;inset:0;background:#000;display:none;z-index:80;align-items:center;justify-content:center;flex-direction:column;transition:filter .18s;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
 #flashLayer.on{display:flex}
 #flashLayer.hide{filter:blur(30px) brightness(.18)}
-#flashCanvas{max-width:100%;max-height:82vh;display:block}
-#flashBar{position:absolute;left:0;top:0;height:2px;width:100%;background:linear-gradient(90deg,#ff9a7a,#e2644f);z-index:3;transition:width 1s linear}
-#flashCount{
-  position:absolute;top:calc(22px + var(--sat));left:50%;transform:translateX(-50%);z-index:2;
-  display:flex;align-items:baseline;gap:4px;padding:7px 14px;border-radius:999px;
-  background:rgba(255,255,255,.10);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
-}
-#flashCount b{font-size:17px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums;line-height:1}
-#flashCount i{font-style:normal;font-size:11.5px;color:rgba(255,255,255,.66)}
-#flashHint{position:absolute;bottom:calc(26px + var(--sab));color:#6d7583;font-size:12px;z-index:2;letter-spacing:.3px}
+#flashCanvas{max-width:100%;max-height:82vh;display:block;opacity:0;transition:opacity .06s}
+#flashLayer.show #flashCanvas{opacity:1}
+#flashHold{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#7b8493;font-size:13px;letter-spacing:.6px;pointer-events:none}
+#flashHold .ic{width:30px;height:30px;opacity:.55}
+#flashLayer.show #flashHold{display:none}
+#flashHint{position:absolute;bottom:calc(30px + var(--sab));color:#8b93a1;font-size:12px;z-index:2;letter-spacing:.3px;opacity:0;transition:opacity .1s}
+#flashLayer.show #flashHint{opacity:1}
 
 /* ============ 预览 ============ */
 #preview{position:fixed;inset:0;background:rgba(0,0,0,.96);display:none;z-index:70;align-items:center;justify-content:center}
@@ -605,10 +605,9 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
 
 <!-- ================= 闪照 ================= -->
 <div id="flashLayer">
-  <div id="flashBar"></div>
-  <div id="flashCount"><b id="flashTimer">5</b><i>秒后销毁</i></div>
   <canvas id="flashCanvas"></canvas>
-  <div id="flashHint">轻触关闭 · 关闭即销毁</div>
+  <div id="flashHold"><svg class="ic"><use href="#i-lock"/></svg><span>长按查看</span></div>
+  <div id="flashHint">松手即焚</div>
 </div>
 
 <!-- ================= 图片预览 ================= -->
@@ -2449,8 +2448,8 @@ function stopRec() {
 var flashFid = null, flashIv = null, flashOwn = false;
 
 function flashBubbleHTML(done) {
-  if (done) return '<div class="flashdone">' + ic('lock') + '<span>闪照已查看</span></div>';
-  return '<button class="flashbtn" title="点击查看，仅能看一次">' + ic('lock') + '<span>闪照</span></button>';
+  if (done) return '<div class="flashcard done">' + ic('lock') + '<span>已查看</span></div>';
+  return '<button class="flashcard" title="点击查看，仅能看一次">' + ic('lock') + '<span>闪照</span></button>';
 }
 
 function openFlash(fid) {
@@ -2462,28 +2461,9 @@ function openFlash(fid) {
   var layer = $('#flashLayer');
   layer.classList.add('on');
   layer.classList.remove('hide');
+  layer.classList.remove('show');
 
-  var canvas = $('#flashCanvas');
-  drawFlash(canvas, rec.blob);
-
-  var bar = $('#flashBar');
-  bar.style.transition = 'none';
-  bar.style.width = '100%';
-  requestAnimationFrame(function () {
-    requestAnimationFrame(function () {
-      bar.style.transition = 'width ' + (rec.ttl || 10) + 's linear';
-      bar.style.width = '0%';
-    });
-  });
-
-  var left = rec.ttl;
-  $('#flashTimer').textContent = left;
-  clearInterval(flashIv);
-  flashIv = setInterval(function () {
-    left--;
-    $('#flashTimer').textContent = Math.max(left, 0);
-    if (left <= 0) closeFlash(true);
-  }, 1000);
+  drawFlash($('#flashCanvas'), rec.blob);
 }
 
 function drawFlash(canvas, blob) {
@@ -2534,6 +2514,8 @@ function drawWatermark(ctx, w, h) {
 function closeFlashSilent() {
   flashFid = null;
   flashOwn = false;
+  flashHolding = false; flashShown = false;
+  if (flashHoldTimer) { clearTimeout(flashHoldTimer); flashHoldTimer = null; }
   clearInterval(flashIv); flashIv = null;
   var layer = $('#flashLayer');
   layer.classList.remove('on');
@@ -2542,17 +2524,15 @@ function closeFlashSilent() {
   var ctx = c.getContext('2d');
   ctx.clearRect(0, 0, c.width, c.height);
   c.width = 0; c.height = 0;
-  var bar = $('#flashBar');
-  bar.style.transition = 'none';
-  bar.style.width = '100%';
+  layer.classList.remove('show');
 }
 
-function closeFlash(expired) {
+function closeFlash() {
   if (!flashFid) return;
   var fid = flashFid;
   closeFlashSilent();
   burnLocal(fid, !flashOwn);
-  if (expired) toast('闪照已销毁');
+  toast('闪照已销毁');
 }
 
 /* 销毁本地副本，气泡变「已查看」，并通知对端（自己发的不用通知） */
@@ -2791,7 +2771,38 @@ menuEl.addEventListener('click', function (e) {
 window.addEventListener('resize', closeMsgMenu);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', closeMsgMenu);
 
-$('#flashLayer').onclick = function () { closeFlash(false); };
+/* 长按才显示画面，松手立即销毁；轻点不显示、不销毁 */
+var flashHolding = false, flashHoldTimer = null, flashShown = false;
+(function () {
+  var layer = $('#flashLayer');
+  function stopHoldTimer() {
+    if (flashHoldTimer) { clearTimeout(flashHoldTimer); flashHoldTimer = null; }
+  }
+  layer.addEventListener('pointerdown', function (e) {
+    if (!flashFid) return;
+    flashHolding = true;
+    flashShown = false;
+    try { layer.setPointerCapture(e.pointerId); } catch (err) {}
+    if (e.cancelable) e.preventDefault();
+    stopHoldTimer();
+    flashHoldTimer = setTimeout(function () {
+      if (!flashHolding) return;
+      flashShown = true;
+      layer.classList.add('show');
+    }, 160);
+  });
+  function release() {
+    if (!flashFid || !flashHolding) return;
+    flashHolding = false;
+    stopHoldTimer();
+    if (flashShown) { flashShown = false; closeFlash(); }
+    else { toast('要按住才能看'); }
+  }
+  layer.addEventListener('pointerup', release);
+  layer.addEventListener('pointercancel', release);
+  layer.addEventListener('pointerleave', release);
+  window.addEventListener('blur', function () { if (flashHolding) release(); });
+})();
 
 /* 切后台时遮住闪照内容 */
 document.addEventListener('visibilitychange', function () {

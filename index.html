@@ -203,6 +203,22 @@ header{
 .pic{display:block;max-width:100%;max-height:44vh;border-radius:13px;object-fit:contain;background:#05070a}
 .vid{display:block;max-width:100%;max-height:44vh;border-radius:13px;background:#05070a}
 
+/* 多图格子（相册） */
+.album{display:grid;gap:3px;width:min(238px,62vw);border-radius:14px;overflow:hidden}
+.album .cell{position:relative;overflow:hidden;background:#0a0e13;aspect-ratio:1}
+.album .cell img{display:block;width:100%;height:100%;object-fit:cover}
+.album.n2{grid-template-columns:1fr 1fr}
+.album.n3{grid-template-columns:1.55fr 1fr;grid-template-rows:1fr 1fr;aspect-ratio:3/2}
+.album.n3 .cell{aspect-ratio:auto}
+.album.n3 .cell:first-child{grid-row:span 2}
+.album.n4{grid-template-columns:1fr 1fr}
+.album.n5{grid-template-columns:repeat(3,1fr)}
+.album .cell.loading::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,rgba(255,255,255,.03),rgba(255,255,255,.13),rgba(255,255,255,.03));background-size:200% 100%;animation:shim 1.3s linear infinite}
+@keyframes shim{from{background-position:200% 0}to{background-position:-100% 0}}
+.album .pct{position:absolute;left:0;right:0;bottom:5px;text-align:center;font-size:10.5px;font-weight:600;color:#d8f6ee;text-shadow:0 1px 4px rgba(0,0,0,.85);pointer-events:none;font-variant-numeric:tabular-nums}
+.album .cell.err{display:flex;align-items:center;justify-content:center;background:rgba(226,100,79,.10)}
+.album .cell.err .pct{position:static;color:var(--danger);font-size:11px}
+
 /* 语音 */
 .voice{display:flex;align-items:center;gap:11px;min-width:158px;padding:1px 0}
 .voice .vbtn{width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.13);display:flex;align-items:center;justify-content:center;flex:0 0 auto;transition:background .15s}
@@ -501,7 +517,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
   <div class="sheet actions">
     <button data-act="camera"><svg class="ic"><use href="#i-cam"/></svg>拍照发送</button>
     <button data-act="rcam"><svg class="ic"><use href="#i-video"/></svg>录像发送</button>
-    <button data-act="image"><svg class="ic"><use href="#i-image"/></svg>从相册选图片</button>
+    <button data-act="image"><svg class="ic"><use href="#i-image"/></svg>从相册选图片（可多选）</button>
     <button data-act="video"><svg class="ic"><use href="#i-video"/></svg>从相册选视频（≤20MB）</button>
     <button data-act="flash"><svg class="ic"><use href="#i-lock"/></svg>发送闪照（阅后即焚）</button>
   </div>
@@ -604,7 +620,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
 
 <div id="toast"></div>
 
-<input type="file" id="fileImg" accept="image/*" hidden>
+<input type="file" id="fileImg" accept="image/*" multiple hidden>
 <input type="file" id="fileVid" accept="video/*" hidden>
 
 <script src="./vendor/peerjs.min.js"></script>
@@ -1341,6 +1357,7 @@ function setProgress(el, pct) {
 }
 
 function setFail(el, msg) {
+  if (!el) return;
   var ph = el.querySelector('.ph');
   if (!ph) return;
   ph.classList.add('err');
@@ -1386,20 +1403,27 @@ $('#sheetAction').onclick = function (e) {
   var act = btn.dataset.act;
   var fi = $('#fileImg'), fv = $('#fileVid');
   /* capture 只在当次生效，用完立刻摘掉，否则相册选择会被强制走摄像头 */
-  fi.removeAttribute('capture'); fv.removeAttribute('capture');
+  fi.removeAttribute('capture'); fv.removeAttribute('capture'); fi.removeAttribute('multiple');
   if (act === 'camera') { pendingKind = 'image'; fi.setAttribute('capture', 'environment'); fi.click(); }
   else if (act === 'rcam') { fv.setAttribute('capture', 'environment'); fv.click(); }
-  else if (act === 'image') { pendingKind = 'image'; fi.click(); }
+  else if (act === 'image') { pendingKind = 'image'; fi.setAttribute('multiple', ''); fi.click(); }
   else if (act === 'flash') { pendingKind = 'flash'; fi.click(); }
   else if (act === 'video') { fv.click(); }
 };
 $('#fileImg').onchange = function (e) {
   this.removeAttribute('capture');
-  var f = e.target.files && e.target.files[0]; e.target.value = '';
-  if (!f) return;
+  var files = Array.prototype.slice.call(e.target.files || []);
+  e.target.value = '';
+  if (!files.length) return;
   var kind = pendingKind;
-  /* 先裁剪/打码，再进发送队列 */
-  openEditor(f, kind, function (out) { enqueue(out, kind, {}); });
+  if (files.length > 1) {
+    /* 多选=相册模式：不逐张进编辑器，直接压缩成一组发出 */
+    if (kind === 'flash') { kind = 'image'; toast('闪照只能单张发送'); }
+    sendAlbum(files);
+    return;
+  }
+  /* 单张：先裁剪/打码，再进发送队列 */
+  openEditor(files[0], kind, function (out) { enqueue(out, kind, {}); });
 };
 $('#fileVid').onchange = function (e) {
   this.removeAttribute('capture');
@@ -1407,6 +1431,22 @@ $('#fileVid').onchange = function (e) {
   if (!f) return;
   enqueue(f, 'video', {});
 };
+
+/* ================= 相册发送 ================= */
+var ALBUM_MAX = 9;
+function sendAlbum(files) {
+  if (!S.joined) return toast('还没连上');
+  var list = files.filter(function (f) { return f.size <= FILE_MAX; });
+  if (list.length < files.length) toast('有 ' + (files.length - list.length) + ' 张超过 20MB，已跳过');
+  if (list.length > ALBUM_MAX) { list = list.slice(0, ALBUM_MAX); toast('一次最多 9 张'); }
+  if (!list.length) return;
+  if (list.length === 1) { enqueue(list[0], 'image', {}); return; }
+  var alb = uid(), mid = uid(), ts = Date.now();
+  list.forEach(function (f, i) {
+    S.queue.push({ file: f, kind: 'image', extra: { alb: alb, idx: i, cnt: list.length, mid: mid, ts: ts } });
+  });
+  pump();
+}
 
 /* ================= 发送队列 ================= */
 function enqueue(file, kind, extra) {
@@ -1446,13 +1486,14 @@ function waitLow(dc) {
 }
 
 function runJob(job) {
-  var fid = uid(), mid = uid(), ts = Date.now();
+  var fid = uid(), mid = job.extra.mid || uid(), ts = job.extra.ts || Date.now();
+  var alb = job.extra.alb || '', idx = job.extra.idx || 0, acnt = job.extra.cnt || 0;
   var kind = job.kind, blob = job.file, mime = job.file.type || 'application/octet-stream';
   var name = job.file.name || kind, dur = job.extra.dur || 0;
   var aborted = false;
 
   var prep = (kind === 'image' || kind === 'flash')
-    ? compressImage(job.file, kind === 'flash' ? 1440 : 1600, 0.82)
+    ? compressImage(job.file, kind === 'flash' ? 1440 : (alb ? 1280 : 1600), alb ? 0.78 : 0.82)
     : Promise.resolve(blob);
 
   return prep.then(function (b) {
@@ -1464,12 +1505,21 @@ function runJob(job) {
 
     var size = blob.size;
     var total = Math.max(1, Math.ceil(size / CHUNK));
-    var el = placeholderBubble({ from: S.myId, ts: ts, mid: mid, fid: fid, kind: kind });
+    var el, slot = null;
+    if (alb) {
+      el = albumEnsure({ from: S.myId, ts: ts, mid: mid, cnt: acnt, alb: alb });
+      slot = albumSlot(el, idx);
+      var arec = S.msgs.get(mid);
+      if (arec) { arec.fids = arec.fids || []; arec.fids.push(fid); }
+    } else {
+      el = placeholderBubble({ from: S.myId, ts: ts, mid: mid, fid: fid, kind: kind });
+    }
 
     fanout({
       t: 'file-begin', fid: fid, mid: mid, from: S.myId, ts: ts,
       kind: kind, name: name, mime: mime, size: size, total: total,
-      ttl: kind === 'flash' ? FLASH_TTL : 0, dur: dur
+      ttl: kind === 'flash' ? FLASH_TTL : 0, dur: dur,
+      alb: alb, idx: idx, cnt: acnt
     });
 
     var targets = [];
@@ -1493,7 +1543,10 @@ function runJob(job) {
               });
             });
             return p.then(function () {
-              if (seq % 24 === 0 || seq === total - 1) setProgress(el, (seq + 1) / total);
+              if (seq % 24 === 0 || seq === total - 1) {
+                if (alb) setSlotProgress(slot, (seq + 1) / total);
+                else setProgress(el, (seq + 1) / total);
+              }
             });
           });
         })(seq);
@@ -1508,6 +1561,14 @@ function runJob(job) {
         var body = el.querySelector('.body');
         body.innerHTML = '<div class="ph"><div class="row">' + ic('lock') + '<span>闪照已发送 · 阅后即焚</span></div></div>';
         el.dataset.fid = fid;
+        return;
+      }
+      if (alb) {
+        var au = URL.createObjectURL(blob);
+        var ar = S.msgs.get(mid);
+        if (ar) { ar.urls = ar.urls || []; ar.urls.push(au); }
+        fillSlot(slot, au);
+        blob = null;
         return;
       }
       attachMedia(el, kind, blob, mime, dur);
@@ -1561,6 +1622,44 @@ function compressImage(file, maxSide, quality) {
   });
 }
 
+/* ================= 相册气泡 ================= */
+function albumEnsure(o) {
+  if (S.recalledAlb && S.recalledAlb.has(o.alb)) return null;
+  var el = $('.msg[data-alb="' + o.alb + '"]');
+  if (el) return el;
+  el = bubble(o.from, o.ts, o.mid);
+  el.dataset.alb = o.alb;
+  var cnt = Math.max(2, Math.min(o.cnt || 2, 9));
+  var cls = cnt === 2 ? 'n2' : cnt === 3 ? 'n3' : cnt === 4 ? 'n4' : 'n5';
+  var body = el.querySelector('.body');
+  body.classList.add('pad0');
+  var html = '<div class="album ' + cls + '">';
+  for (var i = 0; i < cnt; i++) html += '<div class="cell loading" data-i="' + i + '"><b class="pct">0%</b></div>';
+  body.innerHTML = html + '</div>';
+  regMsg(o.mid, el, o.from, o.ts, 'album', null);
+  var rec = S.msgs.get(o.mid);
+  rec.urls = []; rec.fids = []; rec.cnt = cnt; rec.album = o.alb;
+  scrollBottom();
+  return el;
+}
+function albumSlot(el, i) { return el ? el.querySelector('.cell[data-i="' + i + '"]') : null; }
+function fillSlot(cell, url) {
+  if (!cell) return;
+  cell.classList.remove('loading', 'err');
+  var p = cell.querySelector('.pct'); if (p) p.remove();
+  var img = document.createElement('img');
+  img.loading = 'lazy'; img.src = url;
+  img.onclick = function (e) { e.stopPropagation(); openPreview(url); };
+  cell.appendChild(img);
+}
+function failSlot(cell, msg) {
+  if (!cell) return;
+  cell.classList.remove('loading');
+  cell.classList.add('err');
+  var p = cell.querySelector('.pct');
+  if (p) p.textContent = msg || '失败';
+}
+
 /* ================= 接收 ================= */
 function beginIncoming(d) {
   if (d.size > FILE_MAX) {
@@ -1573,8 +1672,15 @@ function beginIncoming(d) {
     toast('内存不足，无法接收该文件');
     return;
   }
-  var el = placeholderBubble({ from: d.from, ts: d.ts, mid: d.mid, fid: d.fid, kind: d.kind });
-  S.incoming.set(d.fid, { meta: d, buf: buf, got: 0, el: el });
+  var el = null, ael = null;
+  if (d.alb) {
+    ael = albumEnsure({ from: d.from, ts: d.ts, mid: d.mid, cnt: d.cnt || 2, alb: d.alb });
+    el = albumSlot(ael, d.idx || 0);
+    if (el) el.classList.add('loading');
+  } else {
+    el = placeholderBubble({ from: d.from, ts: d.ts, mid: d.mid, fid: d.fid, kind: d.kind });
+  }
+  S.incoming.set(d.fid, { meta: d, buf: buf, got: 0, el: el, albEl: ael });
 }
 
 function pushChunk(d) {
@@ -1585,7 +1691,10 @@ function pushChunk(d) {
   if (it.got + u.length > it.buf.length) return;
   it.buf.set(u, it.got);
   it.got += u.length;
-  if (it.meta.total > 1) setProgress(it.el, it.got / it.meta.size);
+  if (it.meta.total > 1) {
+    if (it.meta.alb) setSlotProgress(it.el, it.got / it.meta.size);
+    else setProgress(it.el, it.got / it.meta.size);
+  }
 }
 
 function endIncoming(fid) {
@@ -1593,6 +1702,7 @@ function endIncoming(fid) {
   if (!it) return;
   S.incoming.delete(fid);
   var meta = it.meta, el = it.el;
+  if (!el) { if (it.buf) it.buf = null; return; }
 
   if (it.got !== meta.size) {
     setFail(el, '传输不完整，请让对方重发');
@@ -1601,6 +1711,15 @@ function endIncoming(fid) {
   var blob;
   try { blob = new Blob([it.buf], { type: meta.mime }); } catch (e) { setFail(el, '重组失败'); return; }
   it.buf = null;
+
+  if (meta.alb) {
+    var au = URL.createObjectURL(blob);
+    var arec = S.msgs.get(meta.mid);
+    if (arec) { arec.urls = arec.urls || []; arec.urls.push(au); }
+    fillSlot(el, au);
+    scrollBottom(false);
+    return;
+  }
 
   if (meta.kind === 'flash') {
     var body = el.querySelector('.body');
@@ -1622,9 +1741,15 @@ function endIncoming(fid) {
 function abortIncoming(fid, reason) {
   var it = S.incoming.get(fid);
   if (it) {
-    setFail(it.el, reason === 'congested' ? '对方网络拥塞，传输中断' : '传输已中止');
+    var msg = reason === 'congested' ? '网络拥塞' : '已中止';
+    if (it.meta.alb) failSlot(it.el, msg); else setFail(it.el, msg);
+    if (it.buf) it.buf = null;
     S.incoming.delete(fid);
   }
+}
+function setSlotProgress(cell, pct) {
+  var b = cell && cell.querySelector('.pct');
+  if (b) b.textContent = Math.round(pct * 100) + '%';
 }
 function abortLocal(fid) {
   var el = $('.msg[data-fid="' + fid + '"]');
@@ -1903,6 +2028,7 @@ function recallMsg(mid) {
   var payload = { t: 'recall', mid: mid, from: S.myId, ts: Date.now() };
 
   if (rec.fid) S.abortFids.add(rec.fid);   // 中止仍在传输的文件
+  if (rec.fids) rec.fids.forEach(function (f) { S.abortFids.add(f); });
 
   var allOpen = true;
   S.conns.forEach(function (c) { if (!c.open) allOpen = false; });
@@ -1947,6 +2073,8 @@ function removeMsg(mid, silent) {
   }
   if (rec.audio) { try { rec.audio.pause(); } catch (e) {} }
   if (rec.url) { try { URL.revokeObjectURL(rec.url); } catch (e) {} }
+  if (rec.album) { S.recalledAlb = S.recalledAlb || new Set(); S.recalledAlb.add(rec.album); }
+  if (rec.urls) rec.urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
 
   var el = rec.el;
   if (el && el.parentNode) {

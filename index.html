@@ -574,7 +574,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .pblock{margin-bottom:13px}
 .plabel{font-size:11.5px;color:var(--dim2);letter-spacing:.7px;margin-bottom:7px}
 .pacode{display:flex;align-items:center;gap:10px;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:11px 12px 11px 16px}
-.pacode b{flex:1;font-size:24px;font-weight:600;letter-spacing:.26em;padding-left:.26em;font-variant-numeric:tabular-nums;color:var(--txt)}
+.pacode input{flex:1;min-width:0;width:100%;background:none;border:0;outline:none;font:inherit;
+  font-size:24px;font-weight:600;letter-spacing:.26em;padding-left:.26em;font-variant-numeric:tabular-nums;
+  color:var(--txt);caret-color:var(--acc)}
+.pacode input::placeholder{color:var(--dim2);font-size:15px;letter-spacing:0;font-weight:400}
 .pacode button{border:0;background:rgba(255,255,255,.07);color:var(--acc);font-size:12px;padding:8px 11px;
   border-radius:9px;font-family:inherit;transition:background .15s;flex:0 0 auto}
 .pacode button:active{background:rgba(255,255,255,.13)}
@@ -688,9 +691,11 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
       <div class="pblock">
         <div class="plabel">房间号</div>
         <div class="pacode">
-          <b id="newCode">------</b>
+          <input id="newCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字"
+                 autocomplete="off" spellcheck="false" aria-label="房间号，可自己填">
           <button id="btnReroll" type="button">换一个</button>
         </div>
+        <div class="hint" style="margin-top:7px">点右侧「换一个」随机生成，也可以自己填 6 位数字</div>
       </div>
       <div class="pblock">
         <div class="plabel">房主离线后</div>
@@ -1038,6 +1043,7 @@ var S = {
   hoDefer: null,             // 房主失联但上级还活着时的等待计时器
   snap: null,                // 访客缓存的最新房间快照（交接时恢复公告/上限等）
   gen: 0,                    // 房间代次，每次接管 +1
+  hostSince: 0,              // 当前这任房主是什么时候接手的（0=原始房主），用来给旧房主的气泡摘皇冠
   claiming: false, rejoining: false, hostLostAt: 0, rejoinTimer: null
 };
 
@@ -1130,7 +1136,7 @@ function gateMode(m) {
   g.classList.remove('invite');
   g.classList.toggle('mc', m === 'create');
   g.classList.toggle('mj', m === 'join');
-  if (m === 'create' && !/^\d{6}$/.test($('#newCode').textContent || '')) rollCode();
+  if (m === 'create' && !/^\d{6}$/.test($('#newCode').value || '')) rollCode();
   if (m === 'join') setTimeout(function () { try { $('#roomCode').focus(); } catch (e) {} }, 70);
   setGateTip('');
 }
@@ -1153,11 +1159,21 @@ $('#btnModeJoin').onclick = function () { gateMode('join'); };
 $('#backCreate').onclick = gateBack;
 $('#backJoin').onclick = gateBack;
 
+/* 房间号：默认随机一个，但允许自己填。填的时候只留数字，满 6 位就停 */
+function newCodeVal() { return String(Math.floor(100000 + Math.random() * 900000)); }
 function rollCode() {
-  $('#newCode').textContent = String(Math.floor(100000 + Math.random() * 900000));
+  $('#newCode').value = newCodeVal();
   setGateTip('');
 }
 $('#btnReroll').onclick = rollCode;
+$('#newCode').addEventListener('input', function () {
+  var v = (this.value || '').replace(/\D/g, '').slice(0, 6);
+  if (v !== this.value) this.value = v;
+  if (v) setGateTip('');
+});
+$('#newCode').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') { e.preventDefault(); $('#btnCreate').click(); }
+});
 
 /* 6 个格子只是显示层，真值在这个透明 input 里：粘贴、退格、键盘全交给浏览器 */
 function paintCode() {
@@ -1210,21 +1226,61 @@ var NICK_A = ['安静', '明亮', '暴躁', '温柔', '迟钝', '机灵', '沉�
   '冷淡', '热烈', '朴素', '花哨', '轻快', '缓慢', '刁钻', '老实',
   '慌张', '镇定', '骄傲', '腼腆', '油腻', '清爽', '沙哑', '嘹亮',
   '弯曲', '笔直', '潮湿', '干燥', '锋利', '圆滑', '松软', '坚硬',
-  '陈旧', '崭新', '稀疏', '稠密', '遥远', '邻近', '固执', '随和'];
+  '陈旧', '崭新', '稀疏', '稠密', '遥远', '邻近', '固执', '随和',
+  '饿着', '撑着', '走神', '早起', '熬夜', '怕冷', '怕热', '爱笑',
+  '话少', '嘴硬', '心软', '手抖'];
 var NICK_N = ['狐狸', '山雀', '浣熊', '海獭', '刺猬', '蜗牛', '甲虫', '蜻蜓',
   '鲤鱼', '乌鸦', '麋鹿', '山羊', '兔子', '松鼠', '企鹅', '蜥蜴',
   '橘子', '石头', '云朵', '铁钉', '茶杯', '路灯', '苔藓', '竹笋',
   '蘑菇', '松果', '铃铛', '木箱', '纸鹤', '陶罐', '钥匙', '火柴',
   '邮差', '木匠', '渔夫', '船长', '园丁', '裁缝', '画师', '铁匠',
-  '鼓手', '水手', '钟表匠', '守夜人', '向导', '旅人', '收藏家', '学徒'];
-function randomNick(not) {
-  for (var i = 0; i < 12; i++) {
-    var n = NICK_A[Math.floor(Math.random() * NICK_A.length)]
-          + NICK_N[Math.floor(Math.random() * NICK_N.length)];
-    if (n !== not) return n;
-  }
-  return '路人';
+  '鼓手', '水手', '钟表匠', '守夜人', '向导', '旅人', '收藏家', '学徒',
+  '豆腐', '馒头', '面汤', '陈皮', '桂圆', '山楂', '栗子', '柿子',
+  '油菜', '南瓜', '海带', '木耳', '胡椒', '姜片', '蒜头', '豆芽'];
+
+/* 随机源：优先 crypto，拿不到再退回 Math.random。
+   之前几个名字总一样，就是因为随机名被存进了 localStorage，之后每次都读它。 */
+function rndInt(n) {
+  n = n | 0;
+  if (n <= 1) return 0;
+  try {
+    var buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return buf[0] % n;
+  } catch (e) { return Math.floor(Math.random() * n); }
 }
+/* 三次模板轮着来：五字「安静的狐狸」为主，四字「安静狐狸」次之，偶尔三字「小狐狸」，
+   60×64 的词池再乘三种形状，够一个人刷很多次都不重样 */
+function randomNick(not) {
+  for (var i = 0; i < 24; i++) {
+    var a = NICK_A[rndInt(NICK_A.length)], n2 = NICK_N[rndInt(NICK_N.length)];
+    var t = rndInt(10);
+    var n = t < 6 ? (a + '的' + n2) : (t < 9 ? (a + n2) : ('小' + n2));
+    if (n !== not && n.length <= 12) return n;
+  }
+  return '路人' + (100 + rndInt(900));
+}
+/* 自动生成的名字只活在当前标签页（sessionStorage）：刷新还是同一个人，
+   关掉重开、或另开一个标签，就换一个全新的。
+   用户手动填过的才进 localStorage，那样才是"我的昵称"。 */
+var NICK_SKEY = APP + '.nick.s';
+function sessNick() {
+  try { var n = (sessionStorage.getItem(NICK_SKEY) || '').trim().slice(0, 12); return NICK_BAD[n] ? '' : n; }
+  catch (e) { return ''; }
+}
+function saveSessNick(n) {
+  n = (n || '').trim().slice(0, 12);
+  try { sessionStorage.setItem(NICK_SKEY, n); } catch (e) {}
+}
+/* 本次标签页的默认名：有就复用，没有就现生一个 */
+function autoNick(not) {
+  var s2 = sessNick();
+  if (s2 && s2 !== not) return s2;
+  var n = randomNick(not);
+  saveSessNick(n);
+  return n;
+}
+
 /* 用户手动改过才记住：随手点出来的随机名不该被当成"我的昵称"长期存下来 */
 var nickEdited = false;
 function fillNick(n) {
@@ -1235,15 +1291,17 @@ function fillNick(n) {
   el.classList.add('swap');
 }
 $('#btnNickDice').onclick = function () {
-  fillNick(randomNick($('#nick').value));
+  var nn = randomNick($('#nick').value);
+  saveSessNick(nn);
+  fillNick(nn);
   nickEdited = false;
   setGateTip('');
   try { $('#nick').blur(); } catch (e) {}
 };
 $('#nick').addEventListener('input', function () { nickEdited = true; });
 (function () {
-  var saved = lastNick();
-  $('#nick').value = saved || randomNick('');
+  $('#nick').value = lastNick() || autoNick('');
+  if (!$('#newCode').value) rollCode();   /* 一进来就有个号，不用等点卡片 */
 })();
 
 function inviteCodeFromURL() {
@@ -1325,13 +1383,17 @@ var hoPick = false;
 })();
 
 $('#btnCreate').onclick = function () {
-  var code = ($('#newCode').textContent || '').replace(/\D/g, '');
-  if (code.length !== 6) { rollCode(); setGateTip('房间号重新生成了，再点一次'); return; }
+  var code = ($('#newCode').value || '').replace(/\D/g, '');
+  if (code.length !== 6) {
+    setGateTip('房间号要 6 位数字：自己填 6 位，或点「换一个」随机生成');
+    try { $('#newCode').focus(); } catch (e) {}
+    return;
+  }
   clearInviteURL();
   S.code = code;
   S.intro = loadIntro(code);          /* 同一个房间号沿用本机写过的简介 */
   var raw = ($('#nick').value || '').trim().slice(0, 12);
-  S.myName = raw || randomNick('');
+  S.myName = raw || autoNick('');
   if (raw && nickEdited) saveNick(raw);   /* 空着让他随机，就别把这个随机名记成"我的昵称" */
   roomHoSet(code, hoPick);
   startHost(0);
@@ -1343,7 +1405,7 @@ $('#btnJoin').onclick = function () {
   blurCode();
   var raw = ($('#nick').value || '').trim().slice(0, 12);
   clearInviteURL();
-  doJoin(code, raw || randomNick(''), raw && nickEdited);
+  doJoin(code, raw || autoNick(''), raw && nickEdited);
 };
 
 /* 带邀请链接进来：有记住的昵称就直接连，没有就停在一步之遥 */
@@ -1352,7 +1414,7 @@ $('#btnJoin').onclick = function () {
   if (inv) {
     applyInvite(inv);
     /* 被邀请进来只预填，不自动进房：点「进入房间」才算答应 */
-    $('#nick').value = lastNick() || randomNick('');
+    $('#nick').value = lastNick() || autoNick('');
     return;
   }
   /* 没有邀请链接：刷新/重开后回到上次的房间 */
@@ -1361,8 +1423,7 @@ $('#btnJoin').onclick = function () {
   resuming = true;
   /* 没存过昵称就给个随机的，并记下来：刷新后还是同一个人，
      别再退回"访客/房主"这种一看就不是名字的东西 */
-  var nm = lastNick() || randomNick('');
-  if (!lastNick()) saveNick(nm);
+  var nm = lastNick() || autoNick('');
   $('#nick').value = nm;
   $('#roomCode').value = last.code;
   S.code = last.code; S.myName = nm;
@@ -1420,7 +1481,7 @@ function startHost(attempt) {
     var hoSaved = roomHoGet(S.code);
     S.handover = hoSaved === null ? hoPick : hoSaved;   /* 房间策略创建后锁定，恢复房间时沿用当时的选择 */
     S.hoLocked = true;
-    S.gen = 1; S.hostLostAt = 0;
+    S.gen = 1; S.hostSince = 0; S.hostLostAt = 0;
     var nt = noticeLoad();
     S.notice = nt.text; S.noticeImg = nt.img;
     S.noticeHd = nt.hd || ''; S.noticeHdId = nt.id || '';
@@ -1545,8 +1606,8 @@ function hstr(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31
 /* 房主把房间快照发给所有人，成员缓存下来，接管时用来恢复公告/上限/开关 */
 function broadcastSnap() {
   if (S.role !== 'host') return;
-  fanout({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg, nid: S.noticeHdId, intro: S.intro,
-           max: S.max, relay: S.relayOn, handover: S.handover, brief: S.brief });
+  fanout({ t: 'snap', gen: S.gen, hs: S.hostSince, notice: S.notice, noticeImg: S.noticeImg, nid: S.noticeHdId,
+           intro: S.intro, max: S.max, relay: S.relayOn, handover: S.handover, brief: S.brief });
 }
 
 /* 交接排序：所有成员按 peerId 哈希排序，第 0 位先动手，后面的依次等待，避免同时抢注 */
@@ -1658,6 +1719,7 @@ function claimHost() {
     S.hoLocked = true;
     S.gen = (Number(sn.gen) || 0) + 1;
     S.treeEpoch = S.gen;
+    S.hostSince = Date.now();          /* 这一任房主从此刻算起，之前的都算"前任" */
     /* 新房主抢注的是上一任房主的同一个 peerId，光比 id 分不出谁是谁：
        把交接前归属这个 id 的消息标成历史房主，皇冠才能从旧人身上摘下来、落到自己头上。 */
     var prevHostId = APP + '-' + S.code;
@@ -1938,7 +2000,8 @@ function updateHeader() {
 var hostMarkCache = null;
 function refreshHostMarks(force) {
   var hid = APP + '-' + (S.code || '');
-  var key = hid + '|' + (S.myId || '') + '|' + (S.role || '');
+  /* key 里必须带交接代数：移交后 id、角色都没变，只看 id 会以为"没变化"直接跳过 */
+  var key = hid + '|' + (S.myId || '') + '|' + (S.role || '') + '|' + (S.gen || 0) + '|' + (S.hostSince || 0);
   if (!force && key === hostMarkCache) return;
   hostMarkCache = key;
   var box = $('#list');
@@ -1947,7 +2010,9 @@ function refreshHostMarks(force) {
   for (var i = 0; i < nodes.length; i++) {
     var el = nodes[i];
     var rec = S.msgs.get(el.dataset.mid);
-    var isH = !!rec && !rec.exHost &&
+    /* 同一个 peerId 换过人：交接时刻之前的那段算前任，不能再戴皇冠 */
+    var inTerm = !S.hostSince || (rec && (rec.ts || 0) >= S.hostSince);
+    var isH = !!rec && !rec.exHost && inTerm &&
       (rec.owner === hid || (S.role === 'host' && rec.owner === S.myId));
     var av = el.querySelector('.av');
     if (av) {
@@ -2299,15 +2364,22 @@ function onData(d, from) {
       S.members = new Map((d.members || []).map(function (m) { return [m.id, m.name]; }));
       if (d.max) S.max = d.max;
       if (typeof d.handover === 'boolean') S.handover = d.handover;
-      if (d.gen) S.gen = d.gen;
+      var genChanged = false;
+      if (d.gen && d.gen !== S.gen) { S.gen = d.gen; genChanged = true; }
+      if (typeof d.hs === 'number' && d.hs !== S.hostSince) {
+        S.hostSince = d.hs; genChanged = true;
+      }
+      /* 换过房主：新一任的时间线之前都算前任，皇冠要立刻从旧气泡上摘下来 */
+      if (genChanged) refreshHostMarks(true);
       updateHeader();
       updateRelayInfo();
       break;
 
     case 'snap':
       if (!hostCtl(from)) return;
-      S.snap = { gen: d.gen, notice: d.notice, noticeImg: d.noticeImg, nid: d.nid,
+      S.snap = { gen: d.gen, hs: d.hs, notice: d.notice, noticeImg: d.noticeImg, nid: d.nid,
                  intro: d.intro, max: d.max, relay: d.relay, handover: d.handover };
+      if (typeof d.hs === 'number' && d.hs !== S.hostSince) { S.hostSince = d.hs; refreshHostMarks(true); }
       if (typeof d.nid === 'string') S.noticeHdId = d.nid;
       if (typeof d.intro === 'string') { S.intro = d.intro.slice(0, INTRO_MAX); renderIntro(); }
       if (typeof d.handover === 'boolean') S.handover = d.handover;
@@ -2717,7 +2789,7 @@ function broadcastRoster() {
   S.conns.forEach(function (c, id) {
     if (S.members.has(id)) members.push({ id: id, name: S.members.get(id) });
   });
-  fanout({ t: 'roster', members: members, max: S.max, handover: S.handover, gen: S.gen });
+  fanout({ t: 'roster', members: members, max: S.max, handover: S.handover, gen: S.gen, hs: S.hostSince });
   updateHeader();
 }
 
@@ -2751,7 +2823,16 @@ function scrollBottom(force) {
   requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
 }
 
+/* 交接时抢注会来回失败几次，"房主已离开 / 正在移交 / 已重新连上"会连着刷三遍。
+   只给这几句做节流，其余系统消息照常。 */
+var SYS_ONCE = { '房主已离开': 1, '正在把房主移交给在线成员…': 1, '已重新连上房间': 1 };
+var sysEcho = {};
 function sysMsg(text) {
+  if (SYS_ONCE[text]) {
+    var now = Date.now();
+    if (sysEcho[text] && now - sysEcho[text] < 20000) return;
+    sysEcho[text] = now;
+  }
   var el = document.createElement('div');
   el.className = 'sys';
   el.dataset.seq = String(++S.seqNo);

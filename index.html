@@ -818,6 +818,36 @@ function applyInvite(code) {
   $('#gate .sub').textContent = '房间 ' + code + ' · 点对点直连，房主需在线';
 }
 
+/* ---- 上次房间记忆：刷新后自动回到群里 ---- */
+var ROOM_KEY = APP + '.last';
+var ROOM_TTL = 12 * 3600 * 1000;      /* 超过 12 小时不再自动恢复 */
+var resuming = false;
+
+function loadLastRoom() {
+  var o = null;
+  try { o = JSON.parse(localStorage.getItem(ROOM_KEY) || 'null'); } catch (e) { o = null; }
+  if (!o || !/^\d{6}$/.test(String(o.code || ''))) return null;
+  if (Date.now() - (o.ts || 0) > ROOM_TTL) return null;
+  return o;
+}
+function saveLastRoom(code, role) {
+  try { localStorage.setItem(ROOM_KEY, JSON.stringify({ code: code, role: role, ts: Date.now() })); } catch (e) {}
+}
+function clearLastRoom() { try { localStorage.removeItem(ROOM_KEY); } catch (e) {} }
+
+/* 恢复失败：销毁连接、回首页并说明原因 */
+function roomFail(msg, p) {
+  if (p) safeDestroy(p);
+  S.joined = false;
+  if (!resuming) { setGateBusy(false); setGateTip(msg); return; }
+  resuming = false;
+  clearLastRoom();
+  setGateBusy(false);
+  $('#roomCode').value = '';
+  $('#roomCode').readOnly = false;
+  setGateTip('上次的房间没恢复成功：' + String(msg).replace(/[。.]+$/, '') + '。已回到首页，可以重新建房或输入房间号。');
+}
+
 function doJoin(code, name) {
   S.code = code; S.myName = name; saveNick(name);
   setGateTip('');
@@ -842,12 +872,26 @@ $('#btnJoin').onclick = function () {
 /* 带邀请链接进来：有记住的昵称就直接连，没有就停在一步之遥 */
 (function () {
   var inv = inviteCodeFromURL();
-  if (!inv) return;
-  applyInvite(inv);
-  var nk = lastNick();
-  if (!nk) return;
-  $('#nick').value = nk;
-  setTimeout(function () { doJoin(inv, nk); }, 260);
+  if (inv) {
+    applyInvite(inv);
+    var nk = lastNick();
+    if (!nk) return;
+    $('#nick').value = nk;
+    setTimeout(function () { doJoin(inv, nk); }, 260);
+    return;
+  }
+  /* 没有邀请链接：刷新/重开后回到上次的房间 */
+  var last = loadLastRoom();
+  if (!last) return;
+  resuming = true;
+  var nm = lastNick() || (last.role === 'host' ? '房主' : '访客');
+  $('#nick').value = lastNick();
+  $('#roomCode').value = last.code;
+  S.code = last.code; S.myName = nm;
+  setTimeout(function () {
+    if (!resuming) return;
+    if (last.role === 'host') startHost(0); else startGuest();
+  }, 300);
 })();
 
 function errText(e) {
@@ -861,15 +905,15 @@ function errText(e) {
 /* ----------------- 房主 ----------------- */
 function startHost(attempt) {
   attempt = attempt || 0;
-  setGateBusy(true, '正在创建房间…');
+  setGateBusy(true, resuming ? '正在恢复房间 ' + S.code + '…' : '正在创建房间…');
   var id = APP + '-' + S.code;
   var opts = buildPeerOpts();
   var p;
-  try { p = new Peer(id, opts); } catch (e) { setGateBusy(false); setGateTip(errText(e)); return; }
+  try { p = new Peer(id, opts); } catch (e) { roomFail(errText(e)); return; }
   S.peer = p;
   var opened = false;
   var guard = setTimeout(function () {
-    if (!opened) { safeDestroy(p); setGateBusy(false); setGateTip('信令服务器 15 秒无响应，可能被网络拦截。去「网络设置」换上自建 PeerServer。'); }
+    if (!opened) { roomFail('信令服务器 15 秒无响应，可能被网络拦截。去「网络设置」换上自建 PeerServer。', p); }
   }, 15000);
 
   p.on('open', function (pid) {
@@ -891,12 +935,11 @@ function startHost(attempt) {
         setTimeout(function () { startHost(attempt + 1); }, 1500);
         return;
       }
-      setGateBusy(false);
-      setGateTip('房间号 ' + S.code + ' 正被占用，换一个吧');
+      roomFail('房间号 ' + S.code + ' 正被占用，换一个吧');
       return;
     }
     if (e.type === 'peer-unavailable') return;
-    setGateBusy(false); setGateTip(errText(e));
+    roomFail(errText(e));
   });
 
   p.on('connection', function (conn) {
@@ -917,17 +960,16 @@ function startHost(attempt) {
 
 /* ----------------- 访客 ----------------- */
 function startGuest() {
-  setGateBusy(true, '正在加入…');
+  setGateBusy(true, resuming ? '正在回到房间 ' + S.code + '…' : '正在加入…');
   var opts = buildPeerOpts();
   var p;
-  try { p = new Peer(undefined, opts); } catch (e) { setGateBusy(false); setGateTip(errText(e)); return; }
+  try { p = new Peer(undefined, opts); } catch (e) { roomFail(errText(e)); return; }
   S.peer = p;
   var guard = setTimeout(function () {
     if (!S.joined) {
-      safeDestroy(p); setGateBusy(false);
-      setGateTip('连接超时。可能是房间不存在、信令不可达，或 P2P 打洞失败（需要 TURN）。');
+      roomFail('连接超时，可能是房间已关闭、信令不可达，或 P2P 打洞失败（需要 TURN）。', p);
     }
-  }, 20000);
+  }, resuming ? 12000 : 20000);
 
   p.on('open', function (pid) {
     S.role = 'guest'; S.myId = pid;
@@ -953,11 +995,11 @@ function startGuest() {
 
   p.on('error', function (e) {
     if (e.type === 'peer-unavailable') {
-      clearTimeout(guard); setGateBusy(false);
-      setGateTip('房间不存在，或房主已经离开');
+      clearTimeout(guard);
+      roomFail('房间不存在，或房主已经离开');
       return;
     }
-    clearTimeout(guard); setGateBusy(false); setGateTip(errText(e));
+    clearTimeout(guard); roomFail(errText(e));
   });
 }
 
@@ -965,6 +1007,8 @@ function safeDestroy(p) { try { p && p.destroy(); } catch (e) {} }
 
 /* ================= 进入主界面 ================= */
 function enterApp() {
+  resuming = false;
+  saveLastRoom(S.code, S.role);
   setGateBusy(false); setGateTip('');
   $('#gate').style.display = 'none';
   $('#app').classList.add('on');
@@ -2348,6 +2392,7 @@ function leave() {
   S.flash.clear();
   safeDestroy(S.peer);
   clearInviteURL();
+  clearLastRoom();
   location.reload();
 }
 

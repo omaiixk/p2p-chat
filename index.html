@@ -125,15 +125,36 @@ header{
 .pin-act.icon-only .ic{width:14px;height:14px}
 #pinMore[hidden],.pin-act[hidden]{display:none}
 .pin-body{
+  display:flex;gap:10px;align-items:flex-start;
   padding:1px 12px 9px;font-size:13px;line-height:1.5;color:#c7cfda;
-  white-space:pre-wrap;word-break:break-word;
-  max-height:calc(3 * 1.5em + 18px);overflow:hidden;
 }
+.pin-text{
+  flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;
+  max-height:calc(3 * 1.5em + 2px);overflow:hidden;
+}
+#pin.open .pin-text{max-height:40vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.pin-thumb{
+  flex:0 0 auto;width:64px;height:64px;border-radius:10px;object-fit:contain;
+  border:1px solid var(--line2);background:#0b0b0b;
+  -webkit-user-drag:none;
+}
+.pin-thumb[hidden]{display:none}
+#pin.imgonly .pin-body{justify-content:center;padding-bottom:12px}
+#pin.imgonly .pin-text{display:none}
+#pin.imgonly .pin-thumb{width:112px;height:112px}
 #pin.empty .pin-body{color:var(--dim2);padding-bottom:9px}
-#pin.open .pin-body{max-height:40vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+
 #pin.fresh{animation:pinIn .5s cubic-bezier(.22,1,.36,1)}
 @keyframes pinIn{0%{transform:translateY(-6px);opacity:0}60%{opacity:1}100%{transform:none;opacity:1}}
 .nt-count{display:flex;justify-content:flex-end;font-size:11.5px;color:var(--dim2);margin:-4px 2px 4px}
+.nt-img{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 8px}
+.nt-img img{width:64px;height:64px;border-radius:10px;object-fit:contain;border:1px solid var(--line2);background:#000}
+.nt-img img[hidden]{display:none}
+.nt-pick{display:flex;align-items:center;gap:6px;height:38px;padding:0 12px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);font-size:13px;color:var(--txt)}
+.nt-pick[hidden]{display:none}
+.nt-pick .ic{width:16px;height:16px;opacity:.75}
+.nt-pick.del{color:var(--danger);border-color:rgba(226,100,79,.3);background:rgba(226,100,79,.08)}
+.nt-pick:active{transform:scale(.97)}
 
 #list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px calc(12px + var(--sar)) 14px calc(12px + var(--sal));overscroll-behavior:contain;position:relative}
 .sys{text-align:center;color:#6c7480;font-size:11.5px;margin:12px 0;user-select:none;letter-spacing:.2px}
@@ -449,7 +470,10 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
       <button class="pin-act" id="pinMore" hidden>展开</button>
       <button class="pin-act icon-only" id="pinEdit" aria-label="编辑公告" hidden><svg class="ic"><use href="#i-edit"/></svg></button>
     </div>
-    <div class="pin-body" id="pinBody"></div>
+    <div class="pin-body" id="pinBody">
+      <div class="pin-text" id="pinText"></div>
+      <img class="pin-thumb" id="pinThumb" alt="公告图片" hidden>
+    </div>
   </div>
 
   <div id="list"></div>
@@ -509,12 +533,18 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
 </div>
 
 <!-- ================= 群公告编辑 ================= -->
+<input type="file" id="ntFile" accept="image/*" hidden>
 <div class="modal" id="modalNotice">
   <div class="sheet">
     <h3>群公告</h3>
     <label>新进来的人一进门就会看到这段说明
       <textarea id="ntText" rows="5" maxlength="300" spellcheck="false" placeholder="例如：这个房间是临时用的，只聊正事；晚 12 点散房，别发隐私内容。"></textarea>
     </label>
+    <div class="nt-img" id="ntImgRow">
+      <img id="ntImgPrev" alt="" hidden>
+      <button class="nt-pick" id="ntPick"><svg class="ic"><use href="#i-image"/></svg>添加图片</button>
+      <button class="nt-pick del" id="ntDelImg" hidden>移除图片</button>
+    </div>
     <div class="nt-count"><span id="ntLeft">0 / 300</span></div>
     <button class="sbtn" id="ntSave">保存并推送</button>
     <button class="sbtn ghost" id="ntClear">清空公告</button>
@@ -651,7 +681,7 @@ var S = {
   incoming: new Map(),   // fid -> { meta, buf, got, el }
   flash: new Map(),      // fid -> { blob, ttl, el, mid, timer }
   queue: [], sending: false,
-  joined: false, closed: false, notice: '',
+  joined: false, closed: false, notice: '', noticeImg: '',
   pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
   abortFids: new Set(),      // 已撤回、需要中止传输的 fid
   menuMid: null
@@ -779,7 +809,8 @@ function startHost(attempt) {
   p.on('open', function (pid) {
     opened = true; clearTimeout(guard);
     S.role = 'host'; S.myId = pid; S.joined = true;
-    S.notice = noticeLoad();
+    var nt = noticeLoad();
+    S.notice = nt.text; S.noticeImg = nt.img;
     S.members.set(pid, S.myName);
     enterApp();
     sysMsg('房间已创建。把房间号 ' + S.code + ' 发给对方');
@@ -886,36 +917,56 @@ function updateHeader() {
 /* ================= 群公告 ================= */
 /* 公告只存在房主这里：新房号沿用本机上次写的内容，进人时补发一份，不落服务器 */
 var NOTICE_KEY = APP + '.notice';
-function noticeLoad() { try { return localStorage.getItem(NOTICE_KEY) || ''; } catch (e) { return ''; } }
-function noticeStore(v) {
-  try { v ? localStorage.setItem(NOTICE_KEY, v) : localStorage.removeItem(NOTICE_KEY); } catch (e) {}
+var NT_MAX = 300;
+var NT_IMG_MAX = 90000;          /* base64 字符上限，约 66KB 图 */
+var NT_IMG = '';                 /* 编辑中的公告图（dataURL） */
+
+function noticeLoad() {
+  try {
+    var raw = localStorage.getItem(NOTICE_KEY) || '';
+    if (!raw) return { text: '', img: '' };
+    if (raw.charAt(0) === '{') {
+      var o = JSON.parse(raw) || {};
+      return { text: String(o.t || ''), img: String(o.i || '') };
+    }
+    return { text: raw, img: '' };     /* 兼容旧的纯文本格式 */
+  } catch (e) { return { text: '', img: '' }; }
+}
+function noticeStore(text, img) {
+  try {
+    if (!text && !img) localStorage.removeItem(NOTICE_KEY);
+    else localStorage.setItem(NOTICE_KEY, JSON.stringify({ t: text, i: img }));
+  } catch (e) {}
 }
 
 function renderNotice(fresh) {
   var pin = $('#pin');
   if (!pin) return;
-  var body = $('#pinBody'), more = $('#pinMore'), edit = $('#pinEdit');
+  var textEl = $('#pinText'), thumb = $('#pinThumb'), more = $('#pinMore'), edit = $('#pinEdit');
   var txt = String(S.notice || '').trim();
+  var img = S.noticeImg || '';
   var isHost = S.role === 'host';
   edit.hidden = !isHost;
+  thumb.hidden = !img;
+  if (img) thumb.src = img; else thumb.removeAttribute('src');
 
-  if (!txt) {
+  if (!txt && !img) {
     if (!isHost) { pin.hidden = true; return; }
     pin.hidden = false;
     pin.classList.add('empty');
-    pin.classList.remove('open');
+    pin.classList.remove('open', 'imgonly');
     more.hidden = true;
-    body.textContent = '点这里写群公告，新进来的人会先看到';
+    textEl.textContent = '点这里写群公告，新进来的人会先看到';
     return;
   }
   pin.hidden = false;
   pin.classList.remove('empty', 'open');
-  body.textContent = txt;
+  pin.classList.toggle('imgonly', !txt && !!img);
+  textEl.textContent = txt;
   requestAnimationFrame(function () {
     /* scrollHeight 是全高，跟当前收起/展开无关，用它判断有没有被截断 */
-    var lh = parseFloat(getComputedStyle(body).lineHeight) || 19.5;
-    var cut = body.scrollHeight > lh * 3 + 11;
-    pin.dataset.cut = cut ? '1' : '';
+    var lh = parseFloat(getComputedStyle(textEl).lineHeight) || 19.5;
+    var cut = textEl.scrollHeight > lh * 3 + 3;
     more.hidden = !cut;
     more.textContent = pin.classList.contains('open') ? '收起' : '展开';
   });
@@ -930,44 +981,116 @@ function togglePin() {
   if (!more.hidden) more.textContent = open ? '收起' : '展开';
 }
 
+/* 公告图：压到 560px、base64 控制在 ~66KB 内，够二维码和截图看 */
+function ntEncode(cv, quality) {
+  var url = cv.toDataURL('image/webp', quality);
+  if (url.indexOf('data:image/webp') !== 0) url = cv.toDataURL('image/jpeg', quality);
+  return url;
+}
+function ntCompress(file) {
+  return loadBitmap(file).then(function (src) {
+    var sw = src.width || src.naturalWidth || 1, sh = src.height || src.naturalHeight || 1;
+    var side = 560;
+    var s = Math.min(1, side / Math.max(sw, sh));
+    var w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var ctx = cv.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(src, 0, 0, w, h);
+    if (src.close) { try { src.close(); } catch (e) {} }
+
+    var qs = [0.78, 0.62, 0.48, 0.36];
+    var url = '';
+    for (var i = 0; i < qs.length; i++) {
+      url = ntEncode(cv, qs[i]);
+      if (url.length <= NT_IMG_MAX) return url;
+    }
+    /* 还不够小就缩尺寸再来一轮 */
+    for (var round = 1; round <= 2; round++) {
+      var k = round === 1 ? 0.75 : 0.6;
+      var w2 = Math.max(80, Math.round(w * k)), h2 = Math.max(80, Math.round(h * k));
+      var c2 = document.createElement('canvas');
+      c2.width = w2; c2.height = h2;
+      var x2 = c2.getContext('2d');
+      x2.imageSmoothingQuality = 'high';
+      x2.fillStyle = '#fff'; x2.fillRect(0, 0, w2, h2);
+      x2.drawImage(cv, 0, 0, w2, h2);
+      url = ntEncode(c2, 0.7);
+      if (url.length <= NT_IMG_MAX) return url;
+    }
+    return url;
+  });
+}
+
+function ntImgUI() {
+  var prev = $('#ntImgPrev'), del = $('#ntDelImg'), pick = $('#ntPick');
+  prev.hidden = !NT_IMG;
+  del.hidden = !NT_IMG;
+  pick.innerHTML = '<svg class="ic"><use href="#i-image"/></svg>' + (NT_IMG ? '更换图片' : '添加图片');
+  if (NT_IMG) prev.src = NT_IMG; else prev.removeAttribute('src');
+}
+
 function openNoticeEditor() {
   if (S.role !== 'host') return toast('只有房主能改公告');
   var t = $('#ntText');
   t.value = S.notice || '';
-  ntCount();
+  NT_IMG = S.noticeImg || '';
+  ntCount(); ntImgUI();
   $('#modalNotice').classList.add('on');
   setTimeout(function () { try { t.focus(); } catch (e) {} }, 180);
 }
 function ntCount() {
   var t = $('#ntText');
-  $('#ntLeft').textContent = t.value.length + ' / 300';
+  $('#ntLeft').textContent = t.value.length + ' / ' + NT_MAX;
 }
 
 $('#pinMore').onclick = function (e) { e.stopPropagation(); togglePin(); };
 $('#pinEdit').onclick = function (e) { e.stopPropagation(); openNoticeEditor(); };
+$('#pinThumb').onclick = function (e) {
+  e.stopPropagation();
+  if (this.src) openPreview(this.src);
+};
 $('#pin').onclick = function () {
-  if (!S.notice.trim()) { openNoticeEditor(); return; }
+  if (!S.notice.trim() && !S.noticeImg) { openNoticeEditor(); return; }
   togglePin();
 };
 $('#ntText').addEventListener('input', ntCount);
+$('#ntPick').onclick = function () { $('#ntFile').click(); };
+$('#ntFile').onchange = function (e) {
+  var f = e.target.files && e.target.files[0];
+  this.value = '';
+  if (!f) return;
+  toast('正在处理图片…');
+  ntCompress(f).then(function (url) {
+    if (!url) return toast('图片处理失败');
+    NT_IMG = url;
+    ntImgUI();
+    toast('图片已就绪（' + Math.round(url.length / 1024) + 'KB）');
+  }).catch(function (err) { toast('图片处理失败'); });
+};
+$('#ntDelImg').onclick = function () { NT_IMG = ''; ntImgUI(); };
+
 $('#ntClose').onclick = function () { $('#modalNotice').classList.remove('on'); };
 $('#ntSave').onclick = function () {
   if (S.role !== 'host') return;
-  var v = $('#ntText').value.replace(/^\s+|\s+$/g, '').slice(0, 300);
+  var v = $('#ntText').value.replace(/^\s+|\s+$/g, '').slice(0, NT_MAX);
   S.notice = v;
-  noticeStore(v);
+  S.noticeImg = NT_IMG;
+  noticeStore(v, NT_IMG);
   $('#modalNotice').classList.remove('on');
   renderNotice();
-  fanout({ t: 'notice', text: v });
-  toast(v ? '公告已推送给在线的人' : '公告已清空');
+  fanout({ t: 'notice', text: v, img: NT_IMG });
+  toast(!v && !NT_IMG ? '公告已清空' : '公告已推送给在线的人');
 };
 $('#ntClear').onclick = function () {
   if (S.role !== 'host') return;
-  S.notice = '';
-  noticeStore('');
+  S.notice = ''; S.noticeImg = ''; NT_IMG = '';
+  noticeStore('', '');
   $('#modalNotice').classList.remove('on');
   renderNotice();
-  fanout({ t: 'notice', text: '' });
+  fanout({ t: 'notice', text: '', img: '' });
   toast('公告已清空');
 };
 
@@ -980,13 +1103,15 @@ function onData(d, from) {
       if (S.role !== 'host') return;
       S.members.set(from, String(d.name || '访客').slice(0, 12));
       var nc = S.conns.get(from);
-      if (nc && nc.open && S.notice) nc.send({ t: 'notice', text: S.notice });
+      if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
       broadcastRoster();
       sysMsg(S.members.get(from) + ' 加入了');
       break;
 
     case 'notice':
-      S.notice = String(d.text || '').slice(0, 300);
+      S.notice = String(d.text || '').slice(0, NT_MAX);
+      S.noticeImg = String(d.img || '').slice(0, 400000);
+      if (S.noticeImg.indexOf('data:image/') !== 0) S.noticeImg = '';
       renderNotice(true);
       scrollBottom(false);
       break;

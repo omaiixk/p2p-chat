@@ -1025,6 +1025,9 @@ var S = {
   pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
   abortFids: new Set(),      // 已撤回、需要中止传输的 fid
   seen: new Map(),           // peerId -> 最后一次收到数据的时间（心跳判活）
+  ever: new Set(),           // 房主视角：本次开房里见过的人（重连不再喊"加入了"）
+  onceIn: false,             // 我进过房间没有（hello 里带 again，让新房主别把我当新人）
+  leaveT: new Map(),         // peerId -> 判离定时器（重连接得上就取消，别刷"离开了"）
   suspects: new Set(),       // 房主视角：静默但没断的成员（不给中继名额）
   max: 8,
   brief: 10,                 // 进门简报：给新成员带最近几条（0=不带）
@@ -1575,7 +1578,8 @@ function startGuest() {
       clearTimeout(guard);
       S.up = conn;                       /* 树还没下发前，先按星型走房主 */
       S.seen.set('host', Date.now());
-      conn.send({ t: 'hello', name: S.myName, id: pid });
+      conn.send({ t: 'hello', name: S.myName, id: pid, again: S.onceIn ? 1 : 0 });
+      S.onceIn = true;
       S.joined = true;
       setWait(false);
       S.members.set(pid, S.myName);
@@ -1627,12 +1631,16 @@ function takeoverRank() {
 }
 
 /* 房主没了：开自动移交就选一个人抢注房间号，否则房间就此结束 */
-var HO = { timer: null, tries: 0, canClaim: false, claimPeer: null, claimFailed: false };
+/* claimTries：这一节点已经抢过几次（有上限，不是失败一次就出局）
+   deadline：抢注的总时限，过了就只重连、不再去争房间号 */
+var HO = { timer: null, tries: 0, canClaim: false, claimPeer: null, claimTries: 0, deadline: 0 };
+var HO_MAX_CLAIM = 3;      /* 每个节点最多抢 3 次 */
+var HO_CLAIM_MS = 24000;   /* 24 秒还没人抢到，就谁也别抢了，专心重连 */
 
 function stopHandover() {
   if (HO.timer) { clearTimeout(HO.timer); HO.timer = null; }
   HO.tries = 0;
-  HO.claimFailed = false;
+  HO.claimTries = 0;
   if (HO.claimPeer && S.role !== 'host') { try { HO.claimPeer.destroy(); } catch (e) {} HO.claimPeer = null; }
 }
 
@@ -1659,24 +1667,29 @@ function hostLost(force) {
   S.joined = false;
   setWait(true, '房主离开了，正在交接…');
   sysMsg('正在交接房主…');
-  HO.tries = 0;
   HO.canClaim = takeoverRank() === 0;   /* 排第一的先抢注，其余人先等它 */
   stopHandover();
+  HO.deadline = Date.now() + HO_CLAIM_MS;
   HO.timer = setTimeout(handoverStep, 500);
 }
 
-/* 交接调度：第一拍所有在线成员同时抢注（按名次错开 150ms，避免一起撞信令），
-   谁先抢到谁当房主，其余人当拍就转重连。不再串行排队等前面的人失败。 */
+/* 交接调度：抢注 + 重连并行，谁先抢到谁当房主。
+   选人的依据只有一条——上位后要重建几条下行：
+   抢到的人要销毁自己的旧 peer，挂在它下面的每个下级都得重新连一次，
+   再往下不受影响（下级的下级连的是上级的固定 id，不随这次换人而断）。
+   所以"直接下级数"就是真实成本，分三档放开，不是一次全上：
+     第 1 拍  只要 0 个下级的（纯粹叶子，重建 0 条）
+     第 2–3 拍 放宽到 ≤2 个下级
+     第 4 拍起 谁都能上
+   每个节点最多抢 HO_MAX_CLAIM 次；抢失败不再等于永久出局。 */
 var HANDOVER_GAP = 1500;
 function handoverStep() {
   if (S.closed || S.role === 'host' || S.joined) { stopHandover(); return; }
   HO.tries++;
-  /* 抢注和重连互不干扰：抢注用临时 peer，重连用现有 peer。
-     谁来抢很关键：抢到的人要销毁旧 peer，它自己的下级就得重连。
-     所以第一拍优先让"没有下级"的叶子去抢——10 人房里这样只需重建 2 条连接，
-     让一个有 3 个下级的人抢则要重建 5 条。第二拍还没人抢到就谁都上。 */
-  var leaf = !S.down || S.down.size === 0;
-  if (!HO.claimFailed && (HO.tries === 1 ? leaf : HO.tries === 2)) claimHost();
+  var cost = S.down ? S.down.size : 0;                 /* 上位后要重建的下行条数 */
+  var cap = HO.tries === 1 ? 0 : (HO.tries <= 3 ? 2 : 99);
+  var inTime = !HO.deadline || Date.now() < HO.deadline;
+  if (inTime && cost <= cap && HO.claimTries < HO_MAX_CLAIM) claimHost();
   rejoinAsGuest();
   if (HO.timer) clearTimeout(HO.timer);
   HO.timer = setTimeout(handoverStep, HANDOVER_GAP);
@@ -1694,12 +1707,12 @@ function claimHost() {
   var fail = function () {
     if (done) return; done = true;
     S.claiming = false;
-    HO.claimFailed = true;
+    HO.claimTries++;                   /* 记一次失败，下一拍还能再来，不再一票否决 */
     if (HO.claimPeer === p) HO.claimPeer = null;
     try { p.destroy(); } catch (e) {}
     rejoinAsGuest();
   };
-  var guard = setTimeout(fail, 5000);
+  var guard = setTimeout(fail, 3200);
   p.on('open', function (pid) {
     if (done) return; done = true; clearTimeout(guard);
     S.claiming = false; S.closed = false;
@@ -1750,7 +1763,7 @@ function claimHost() {
       S.adoptMode = false; S.adoptTimer = null;   /* 之后有新人进出仍走正常的增量重排 */
     }, 12000);
     if (oldPeer) { try { oldPeer.destroy(); } catch (e) {} }
-    HO.claimPeer = null; HO.claimFailed = false;
+    HO.claimPeer = null; HO.claimTries = 0; HO.deadline = 0;
     /* 抢注期间可能已经有一条重连在飞，成为房主后把它关掉 */
     S.rejoining = false;
     broadcastRoster(); broadcastSnap();
@@ -1795,7 +1808,8 @@ function rejoinAsGuest() {
       /* 已经以访客身份连上了，就别再抢房间号了 */
       if (HO.claimPeer) { try { HO.claimPeer.destroy(); } catch (e) {} HO.claimPeer = null; }
       S.claiming = false;
-      conn.send({ t: 'hello', name: S.myName, id: S.myId });
+      conn.send({ t: 'hello', name: S.myName, id: S.myId, again: S.onceIn ? 1 : 0 });
+      S.onceIn = true;
       updateHeader(); updateRelayInfo();
       sysMsg('交接完成，可以继续聊了');
       stopHandover();
@@ -2350,9 +2364,17 @@ function onData(d, from) {
       /* 接管后的 12 秒内不重排：回来的人本来就是树上的老人，各自只重建一条上行，
          这时候重排会让所有人再断一次（这才是"卡"的来源）。人齐了再统一归位。 */
       if (!S.adoptMode) applyHostTree();
+      /* 同一个人重连（换树、抢注失败后重挂）也会再发一次 hello。
+         只有本次开房里没见过的人才喊"加入了"，否则整个房间会被
+         "离开了 / 加入了" 的滚动字幕淹掉。 */
       var jn = S.members.get(from);
-      sysMsg(jn + ' 加入了');
-      routeSend({ t: 'sys', text: jn + ' 加入了', skip: from });
+      var lv = S.leaveT.get(from);
+      if (lv) { clearTimeout(lv); S.leaveT.delete(from); }
+      if (!S.ever.has(from) && !d.again) {
+        S.ever.add(from);
+        sysMsg(jn + ' 加入了');
+        routeSend({ t: 'sys', text: jn + ' 加入了', skip: from });
+      }
       break;
 
     case 'notice':
@@ -2808,8 +2830,17 @@ function dropConn(id) {
   S.down.delete(id); S.txq.delete(id);
   S.order = S.order.filter(function (x) { return x !== id; });
   if (S.joined && known) {
-    sysMsg(name + ' 离开了');
-    if (S.role === 'host') routeSend({ t: 'sys', text: name + ' 离开了' });
+    /* 断一条不等于走了：交接、换树、重新打洞都会先断后连。
+       等 4 秒还没回来再喊"离开了"。 */
+    var lvId = id, lvName = name, lvHost = S.role === 'host';
+    var old2 = S.leaveT.get(lvId);
+    if (old2) clearTimeout(old2);
+    S.leaveT.set(lvId, setTimeout(function () {
+      S.leaveT.delete(lvId);
+      if (S.closed) return;
+      sysMsg(lvName + ' 离开了');
+      if (lvHost) routeSend({ t: 'sys', text: lvName + ' 离开了' });
+    }, 4000));
   }
   if (S.role === 'host') {
     broadcastRoster();

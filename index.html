@@ -1221,10 +1221,12 @@ var HANDOVER_GAP = 1500;
 function handoverStep() {
   if (S.closed || S.role === 'host' || S.joined) { stopHandover(); return; }
   HO.tries++;
-  var r = takeoverRank();
   /* 抢注和重连互不干扰：抢注用临时 peer，重连用现有 peer。
-     所有人当拍就去连房间号（谁先抢到号就当房主，没抢到的连上就行） */
-  if (HO.tries <= 2 && !HO.claimFailed && r <= (HO.tries === 1 ? 0 : 1)) claimHost();
+     谁来抢很关键：抢到的人要销毁旧 peer，它自己的下级就得重连。
+     所以第一拍优先让"没有下级"的叶子去抢——10 人房里这样只需重建 2 条连接，
+     让一个有 3 个下级的人抢则要重建 5 条。第二拍还没人抢到就谁都上。 */
+  var leaf = !S.down || S.down.size === 0;
+  if (!HO.claimFailed && (HO.tries === 1 ? leaf : HO.tries === 2)) claimHost();
   rejoinAsGuest();
   if (HO.timer) clearTimeout(HO.timer);
   HO.timer = setTimeout(handoverStep, HANDOVER_GAP);
@@ -1850,7 +1852,11 @@ function sendOn(conn, d) {
 function outLinks() {
   var a = [];
   if (S.role === 'host') {
-    S.down.forEach(function (c) { if (c && c.open) a.push(c); });
+    /* 凡是直连房主的成员都要给：树只是"少发几份"的优化，
+       万一某个成员没按计划挂到别人下面，也不能让它收不到消息 */
+    S.conns.forEach(function (c, id) {
+      if (c && c.open && S.members.has(id) && a.indexOf(c) < 0) a.push(c);
+    });
   } else if (S.up && S.up.open) a.push(S.up);
   return a;
 }

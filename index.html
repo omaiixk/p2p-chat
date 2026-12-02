@@ -3735,16 +3735,15 @@ function guardApply(on) {
 (function () {
   if (DEV_HOST) { try { window.__guard = guardApply; } catch (e) {} return; }
 
-  /* 手机上 outer/inner 差异不可靠，一律不做尺寸判断，避免误锁 */
+  /* 用 debugger 计时代替"窗口尺寸差"：尺寸差在无头浏览器、远程桌面、缩放窗口下会误报，
+     把正常用户锁死；debugger 没接调试器时是空操作，接了才会真的停住。 */
   function devOpen() {
-    if (window.matchMedia && matchMedia('(pointer:coarse)').matches) return false;
-    var dw = Math.abs(window.outerWidth - window.innerWidth);
-    var dh = Math.abs(window.outerHeight - window.innerHeight);
-    return dw > 160 || dh > 160;
+    var t0 = performance.now();
+    debugger;
+    return (performance.now() - t0) > 250;
   }
   function tick() { guardApply(devOpen()); }
-  setInterval(tick, 900);
-  window.addEventListener('resize', tick);
+  setInterval(tick, 8000);
 
   /* 控制台警告：只打一次，针对"粘贴代码"这类自我攻击 */
   try {

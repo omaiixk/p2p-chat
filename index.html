@@ -1136,6 +1136,10 @@ function setLang(v) {
 
 /* ================= 常量 ================= */
 var APP = 'p2pcn';                 // 房间号命名空间
+/* 协议版本：每帧带 ver，进门口的 hello 交换一次双方能做什么。
+   现在只记录、不按版本分支——老版本进来照样能用，先跑一段时间看清都有谁在跑旧版。 */
+var PROTO = 2;
+var CAPS = ['img3', 'album', 'rclip', 'brief', 'relay'];
 var CHUNK = 12 * 1024;
 var THUMB_SIDE = 520, THUMB_Q = 0.62;   /* 随消息先发的那张：20–60KB，秒到 */
 var MID_SIDE = 1024, MID_Q = 0.70;      /* 点开先要的"中清"：约 80–120KB，够看清 */
@@ -1253,7 +1257,8 @@ var S = {
   ever: new Set(),           // 房主视角：本次开房里见过的人（重连不再喊"加入了"）
   onceIn: false,             // 我进过房间没有（hello 里带 again，让新房主别把我当新人）
   leaveT: new Map(),         // peerId -> 判离定时器（重连接得上就取消，别刷"离开了"）
-  suspects: new Set(),       // 房主视角：静默但没断的成员（不给中继名额）
+  suspects: new Set(),
+  peerVer: new Map(),        // peerId -> 对端协议版本，仅诊断用       // 房主视角：静默但没断的成员（不给中继名额）
   max: 8,
   brief: 10,                 // 进门简报：给新成员带最近几条（0=不带）
   relayOn: true,             // 成员互助转发（中继树）总开关
@@ -1279,6 +1284,45 @@ var S = {
   claiming: false, rejoining: false, hostLostAt: 0, rejoinTimer: null,
   waiting: false,            // 交接期间：能打字，但发不出去
 };
+
+/* 状态分三层，对应三个动作：
+     conn —— 换一次连接就要重来（peer、拓扑、去重窗口、成员表）
+     room —— 同一个房间跨连接还在（公告、上限、简介、房主策略）
+     page —— 整页生命周期（菜单、待发队列、序号、统计）
+   初值从 S 刚定义时的空态快照拿，新增字段不用回来改清单也能被 audit 发现。
+   timer 和 objectURL 不进清单：它们要 clearTimeout / revoke，由各自流程处理。 */
+var S_STAGE = {
+  conn: ['peer', 'role', 'myId', 'hostId', 'conns', 'members', 'up', 'down', 'kidPlan',
+         'order', 'seen', 'ever', 'suspects', 'peerVer', 'txq', 'got', 'lastSq', 'treeEpoch',
+         'joined', 'closed', 'claiming', 'rejoining', 'hostLostAt', 'waiting'],
+  room: ['notice', 'noticeImg', 'noticeHd', 'noticeHdId', 'noticeHdBlob', 'noticeHdTier',
+         'intro', 'max', 'brief', 'relayOn', 'handover', 'snap', 'hostSince', 'gen', 'code'],
+  page: ['menuMid', 'queue', 'sending', 'sq', 'seqNo', 'stat']
+};
+var S_DEF = (function () {
+  var o = {};
+  Object.keys(S).forEach(function (k) {
+    var v = S[k];
+    o[k] = (v instanceof Map) ? 'Map' : (v instanceof Set) ? 'Set'
+         : Array.isArray(v) ? 'Array'
+         : (v && typeof v === 'object') ? JSON.parse(JSON.stringify(v)) : v;
+  });
+  return o;
+})();
+function blankOf(k) {
+  var d = S_DEF[k];
+  if (d === 'Map') return new Map();
+  if (d === 'Set') return new Set();
+  if (d === 'Array') return [];
+  if (d && typeof d === 'object') return JSON.parse(JSON.stringify(d));
+  return d;
+}
+function resetSome(keys) {
+  keys.forEach(function (k) { S[k] = blankOf(k); });
+}
+function resetStage(name) {
+  resetSome(S_STAGE[name] || []);
+}
 
 /* ================= 平台识别 ================= */
 var UAstr = navigator.userAgent || '';
@@ -1723,8 +1767,7 @@ function startHost(attempt) {
   S.max = loadCfg().max;
   S.brief = loadCfg().brief;
   S.relayOn = loadCfg().relay;
-  S.order = []; S.down = new Map(); S.up = null; S.got = new Map();
-  S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
+  resetStage('conn');
   setGateBusy(true, resuming ? TR('正在恢复房间 ') + S.code + '…' : TR('正在创建房间…'));
   var id = APP + '-' + S.code;
   var opts = buildPeerOpts();
@@ -1751,6 +1794,7 @@ function startHost(attempt) {
       if (hb) { S.noticeHdBlob = hb; S.noticeHdTier = 2; }   /* 单独存，不进 fulls 的淘汰队列 */
     }
     S.members.set(pid, S.myName);
+    if (window.__audit) window.__audit('host-enter');
     enterApp();
     renderIntro();
     sysMsg('房间已创建');
@@ -1809,8 +1853,7 @@ function startGuest() {
   S.closed = false;
   S.max = 0;
   S.relayOn = loadCfg().relay;
-  S.down = new Map(); S.up = null; S.kidPlan = []; S.got = new Map();
-  S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
+  resetStage('conn');
   setGateBusy(true, resuming ? TR('正在回到房间 ') + S.code + '…' : TR('正在加入…'));
   var opts = buildPeerOpts();
   var p;
@@ -1831,7 +1874,7 @@ function startGuest() {
       clearTimeout(guard);
       S.up = conn;                       /* 树还没下发前，先按星型走房主 */
       S.seen.set('host', Date.now());
-      conn.send({ t: 'hello', name: S.myName, id: pid, again: S.onceIn ? 1 : 0 });
+      conn.send({ t: 'hello', name: S.myName, id: pid, again: S.onceIn ? 1 : 0, ver: PROTO, caps: CAPS.join(',') });
       S.onceIn = true;
       S.joined = true;
       setWait(false);
@@ -1974,13 +2017,14 @@ function claimHost() {
     S.peer = p;
     var sn = S.snap || {};
     var prevMyId = S.myId;
-    S.role = 'host'; S.myId = pid; S.joined = true;
+    /* 判离定时器挂在旧连接上，换身份前先全部取消，不然几秒后会对着一张新表喊"离开了" */
+    S.leaveT.forEach(function (t) { clearTimeout(t); });
+    S.leaveT.clear();
+    resetStage('conn');
+    S.peer = p; S.role = 'host'; S.myId = pid; S.joined = true;
     setWait(false);
-    S.conns = new Map(); S.seen = new Map(); S.members = new Map();
     S.members.set(pid, S.myName);
-    S.up = null; S.down = new Map(); S.order = []; S.got = new Map();
-    S.lastSq = new Map(); S.txq = new Map(); S.suspects = new Set();
-    S.hostLostAt = 0;
+    if (window.__audit) window.__audit('takeover');
     stopHandover();
     S.notice = sn.notice || '';
     S.noticeImg = sn.noticeImg || '';
@@ -2063,7 +2107,7 @@ function rejoinAsGuest() {
       /* 已经以访客身份连上了，就别再抢房间号了 */
       if (HO.claimPeer) { try { HO.claimPeer.destroy(); } catch (e) {} HO.claimPeer = null; }
       S.claiming = false;
-      conn.send({ t: 'hello', name: S.myName, id: S.myId, again: S.onceIn ? 1 : 0 });
+      conn.send({ t: 'hello', name: S.myName, id: S.myId, again: S.onceIn ? 1 : 0, ver: PROTO, caps: CAPS.join(',') });
       S.onceIn = true;
       syncChrome();
       sysMsg('房主换好了，可以接着聊');
@@ -2094,7 +2138,7 @@ function rejoinAsGuest() {
   np.on('open', function (pid) {
     clearTimeout(bootGuard);
     S.myId = pid;
-    S.conns = new Map(); S.down = new Map(); S.up = null;
+    resetSome(['conns', 'down', 'up']);
     wireGuestDown(np);
     tryAttach(np);
   });
@@ -2203,7 +2247,7 @@ function guestHealth() {
   S.down.forEach(function (c, id) {
     if (now - (S.seen.get(id) || 0) > 90000) {
       try { c.close(); } catch (e) {}
-      S.down.delete(id); S.txq.delete(id);
+      S.down.delete(id); S.txq.delete(id); S.peerVer.delete(id);
     }
   });
   /* 上次直连失败的，退避后重试（最多 3 次） */
@@ -2634,9 +2678,22 @@ function originOk(d, from) {
   return !d.from || d.from === from;
 }
 
+/* 对端版本只用于诊断：不同版本混在一个房间里时，症状通常很怪（缺字段、行为对不上），
+   先在这里留个脚印，比事后靠猜快。 */
+function notePeerVer(peer, ver) {
+  var v = Number(ver) || 1;
+  var old = S.peerVer.get(peer);
+  if (old === v) return;
+  S.peerVer.set(peer, v);
+  if (old === undefined && v !== PROTO && typeof console !== 'undefined') {
+    console.debug('[proto] ' + peer + ' 协议 v' + v + '，本端 v' + PROTO);
+  }
+}
+
 function onData(d, from) {
   if (!d || typeof d !== 'object') return;
   S.seen.set(from === 'host' ? 'host' : from, Date.now());
+  if (d.ver !== undefined) notePeerVer(from, d.ver);
   /* 房主的帧会沿树往下转发，from 仍是房主 id：不论隔几跳都说明房主还活着 */
   if (S.role === 'guest' && d.from && d.from === APP + '-' + S.code) {
     S.seen.set('host', Date.now());
@@ -2647,6 +2704,7 @@ function onData(d, from) {
     case 'hello':
       if (S.role !== 'host') return;
       if (!S.conns.has(from)) return;
+      notePeerVer(from, d.ver);
       S.members.set(from, String(d.name || TR('访客')).slice(0, 12));
       if (S.order.indexOf(from) < 0) S.order.push(from);
       var nc = S.conns.get(from);
@@ -2863,6 +2921,7 @@ function drain(conn) {
 
 /* 发一条自己产生的业务帧（打上序号，并登记指纹防回环） */
 function routeSend(d) {
+  if (d.ver === undefined) d.ver = PROTO;
   d.from = d.from || S.myId;
   d.g = S.gen || 0;              /* 房间代次：交接后新房主的帧不会和旧帧混淆 */
   d.sq = ++S.sq;
@@ -3194,6 +3253,20 @@ function avatarFor(from) {
   return av;
 }
 
+/* 一类消息在四个地方要用到同一套说法：气泡里的标签、图标、引用条摘要、历史墓碑。
+   以前这四份各写一遍，加一种类型要改四处，漏一处就会出现"图片"和"文件"打架。 */
+var KIND = {
+  text:   { label: '文本', ico: '',      brief: '',        tomb: '' },
+  image:  { label: '图片', ico: 'image', brief: '[图片]',  tomb: '进群前的内容' },
+  album:  { label: '图片', ico: 'image', brief: '[图片]',  tomb: '进群前的内容' },
+  video:  { label: '视频', ico: 'video', brief: '[视频]',  tomb: '进群前的内容' },
+  voice:  { label: '语音', ico: 'mic',   brief: '[语音]',  tomb: '进群前的内容' },
+  flash:  { label: '闪照', ico: 'lock',  brief: '[闪照]',  tomb: '已过期' },
+  recall: { label: '消息', ico: '',      brief: '[已撤回]', tomb: '' }
+};
+var KIND_ANY = { label: '文件', ico: 'image', brief: '[文件]', tomb: '进群前的内容' };
+function kindOf(k) { return KIND[k] || KIND_ANY; }
+
 function bubble(from, ts, mid) {
   var mine = from === S.myId;
   var grouped = (from === lastOwner) && (ts - lastTs < 60000);
@@ -3243,8 +3316,8 @@ function renderText(d) {
 function placeholderBubble(o) {
   var el = bubble(o.from, o.ts, o.mid);
   el.dataset.fid = o.fid;
-  var label = { image: TR('图片'), video: TR('视频'), voice: TR('语音'), flash: TR('闪照') }[o.kind] || TR('文件');
-  var ico = { image: 'image', video: 'video', voice: 'mic', flash: 'lock' }[o.kind] || 'image';
+  var k = kindOf(o.kind);
+  var label = TR(k.label), ico = k.ico;
   var body = el.querySelector('.body');
   body.innerHTML = '<div class="ph">' +
     '<div class="row">' + ic(ico) + '<span>' + esc(label) + TR(' 传输中</span><b>0%</b></div>') +
@@ -3315,8 +3388,7 @@ var replyBar = $('#replyBar'), rbName = $('#rbName'), rbText = $('#rbText');
 function replyDigest(rec) {
   if (!rec) return '';
   if (rec.kind === 'text') return String(rec.text || '').slice(0, 60);
-  var m = { image: '[图片]', album: '[图片]', video: '[视频]', voice: '[语音]', flash: '[闪照]', recall: '[已撤回]' };
-  return TR(m[rec.kind] || '');
+  return TR(kindOf(rec.kind).brief);
 }
 function replyName(rec) {
   if (!rec) return '';
@@ -5109,6 +5181,21 @@ function requestBrief() {
 
 /* 一条历史条目长什么样：文字照旧，撤回留痕，媒体只给一块点不开的灰格子。
    isBrief=true 时算"别人给的简报"，刷新后不再回来；本机回填则不加这个类。 */
+/* 屏幕上已经看不到内容的节点：历史回填的媒体、过期的闪照。
+   label 可以带上数量/时长，所以由调用方给 row，函数自己拼附加信息。 */
+function tombNode(kind, row) {
+  var k = kindOf(kind);
+  var label = TR(k.label);
+  if (row) {
+    if (kind === 'image' && row.cnt > 1) label += ' · ' + row.cnt + TR(' 张');
+    if (kind === 'voice' && row.dur) label += ' · ' + Math.round(row.dur) + '″';
+  }
+  var d = document.createElement('div');
+  d.className = 'ghost';
+  d.innerHTML = '<b>' + esc(label) + '</b><span>' + esc(TR(k.tomb)) + '</span>';
+  return d;
+}
+
 function histNode(r, isBrief) {
   if (r.kind === 'recall') {
     var t = document.createElement('div');
@@ -5128,13 +5215,7 @@ function histNode(r, isBrief) {
     return el;
   }
   el.classList.add('ph-only');
-  var label = { image: TR('图片'), video: TR('视频'), voice: TR('语音'), flash: TR('闪照') }[r.kind] || TR('文件');
-  var extra = '';
-  if (r.kind === 'image' && r.cnt > 1) extra = ' · ' + r.cnt + TR(' 张');
-  if (r.kind === 'voice' && r.dur) extra = ' · ' + Math.round(r.dur) + '″';
-  el.querySelector('.body').innerHTML =
-    '<div class="ghost"><b>' + esc(label + extra) + '</b><span>' +
-    (r.kind === 'flash' ? TR('已过期') : TR('进群前的内容')) + '</span></div>';
+  el.querySelector('.body').appendChild(tombNode(r.kind, r));
   regMsg(r.id, el, r.from, r.ts, r.kind, null);
   return el;
 }

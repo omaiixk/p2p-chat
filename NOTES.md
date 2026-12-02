@@ -133,6 +133,47 @@
 
 建议顺序：**B（加断言摸底，风险最低）→ A（收益最大）→ C（给新特性铺路）**。
 
+落地情况见下一节。
+
+## 分支 refactor/render-state-proto 的落地情况
+
+从 `19c7cfd` 切出，三项都动了，但**只有 B 和 C 是按原计划做完的，A 只做了一半**。合并前请重点看 A。
+
+### B 状态分层（已做，和计划有偏离）
+
+原计划是"先别动结构，只加断言摸底"。实际做的时候发现：断言要判断"这个字段该不该为空"，本身就得先有分层清单，所以两步并成一步。
+
+- `S` 字段分三张清单 `S_STAGE.conn / room / page`，配 `resetStage(name)` 与 `resetSome(keys)`。
+- 初值不硬编码：`S` 刚定义、还是空态时用 `S_DEF` 快照一份，Map/Set/Array/对象都记成类型，`blankOf(k)` 现造新的，避免共用引用。
+- 替换了 `startHost`（原 6 行）、`startGuest`（原 3 行）、接管抢注成功段（原 9 行）、`rejoinAsGuest` 的 `open` 回调（3 行）。
+- dev 构建多一个 `window.__audit(tag)`，报出每层还剩哪些字段没回空态；进房与接管各自动打一次。
+- **timer 和 objectURL 故意不在清单里**：`leaveT` / `adoptTimer` / `rejoinTimer` 要 `clearTimeout`，`S.msgs[].url` 要 `revokeObjectURL`，直接丢弃就是泄漏。接管段因此补了一行"换身份前先把 `leaveT` 的定时器全取消"——原来没清，几秒后会对着一张新表喊"离开了"。
+- `S.onceIn` 没进 conn 清单：它记的是"我这个人进过房间没有"，换身份不该重置。
+
+### A 消息渲染（**只做了第一半**）
+
+做的是：kind → 标签/图标/引用摘要/墓碑文案 收进一张 `KIND` 表，配 `kindOf(k)` 与 `tombNode(kind, row)`。
+
+接进来的四处：`placeholderBubble`（原两行映射表）、`histNode`（原 label 表 + 墓碑 innerHTML）、`replyDigest`（原 5 项对象）。
+
+**没做的**：`bubble()` / `histNode()` / `briefItem()` 三个入口的骨架合并，以及 `live → thumb → tomb → ph` 形态链的单一判断点。`briefItem()` 仍是独立的数据整形。也就是说，NOTES 里 A 写的"加一种消息类型从三处变一处"目前只兑现了"文案变一处"，结构还是一条半。
+
+原因是形态链合并要同时动 `attachMedia()` / `voicePlayer()` 的骨架，属于聊天主路径的高风险改动，放在一个还没经过 review 的分支上一次做完不好排查。建议下一轮单独做。
+
+### C 协议版本（已做，按"只记录不分支"）
+
+- `PROTO = 2`、`CAPS = ['img3','album','rclip','brief','relay']`。
+- `routeSend()` 统一补 `d.ver`（转发帧保留原值）。
+- 两处 `hello` 带 `ver` 与 `caps`。
+- 收到帧时 `notePeerVer(peer, ver)` 记进 `S.peerVer`，对端版本与本端不同时打一行 `console.debug`。
+- **没有任何按版本分支的行为**，老版本进来照旧。`S.peerVer` 进 conn 层清单，`dropConn` 里删条目。
+
+### 自查建议
+
+1. `node build.js` 后看 `index.html` 里是否还有 `__audit` / `S_STAGE` 之外的东西泄漏（`__audit` 只剩两处 `if (window.__audit)` 短路判断）。
+2. 接管路径最值得跑：两个浏览器，房主关页面触发移交，看新房主是否重复可能性的"离开了/加入了"刷屏，以及 `__audit('takeover')` 输出。
+3. 发一张图 → 刷新 → 历史墓碑文案；再引用这张图，看引用条是否 `[图片]`。
+
 ## 待定
 
 按我判断的优先级：

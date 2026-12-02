@@ -22,6 +22,27 @@ if (DEV_TOOLS) {
   try {
     window.__p2p = S;            /* 内部状态：房间、连接、拓扑、消息 */
     window.__probe = function () { return { ready: true, href: location.href }; };
+    /* 状态审计：报出这一层还有哪些字段没回到空态。只在本机构建里存在。 */
+    window.__audit = function (tag) {
+      var out = {};
+      ['conn', 'room', 'page'].forEach(function (st) {
+        var dirty = [];
+        (S_STAGE[st] || []).forEach(function (k) {
+          var d = S_DEF[k], v = S[k];
+          if (d === 'Map') { if (v && v.size) dirty.push(k + ':' + v.size); }
+          else if (d === 'Set') { if (v && v.size) dirty.push(k + ':' + v.size); }
+          else if (d === 'Array') { if (v && v.length) dirty.push(k + ':' + v.length); }
+          else if (d && typeof d === 'object') {
+            if (v && Object.keys(v).some(function (n) { return v[n]; })) dirty.push(k + ':非零');
+          } else if (v !== d && v !== '' && v !== null && v !== undefined && v !== false && v !== 0) {
+            dirty.push(k + '=' + v);
+          }
+        });
+        out[st] = dirty;
+      });
+      console.log('%c[audit ' + tag + ']', 'color:#34d3b0;font-weight:700', JSON.stringify(out));
+      return out;
+    };
   } catch (e) {}
 }`;
 

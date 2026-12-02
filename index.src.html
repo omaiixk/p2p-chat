@@ -1274,6 +1274,7 @@ function parseIceLine(line) {
 /* ================= 状态 ================= */
 var S = {
   peer: null, role: null, code: '', myId: '', myName: '',
+  epoch: 0,              // 本次房间实例的起点；同号重建会换新值，用来隔开上一轮的记录
   conns: new Map(),      // peerId -> DataConnection（房主：所有；访客：{'host': conn}）
   members: new Map(),    // peerId -> name
   msgs: new Map(),       // mid -> { el, url }
@@ -1635,7 +1636,7 @@ function loadLastRoom() {
   return o;
 }
 function saveLastRoom(code, role) {
-  LS.put(ROOM_KEY, { code: code, role: role, ts: Date.now() });
+  LS.put(ROOM_KEY, { code: code, role: role, ts: Date.now(), ep: S.epoch || 0 });
 }
 function clearLastRoom() { LS.del(ROOM_KEY); }
 
@@ -1760,6 +1761,7 @@ function roomHoSet(code, v) {
 function startHost(attempt) {
   attempt = attempt || 0;
   S.closed = false;
+  var lastEp = resuming ? ((loadLastRoom() || {}).ep || 0) : 0;
   S.max = loadCfg().max;
   S.brief = loadCfg().brief;
   S.relayOn = loadCfg().relay;
@@ -1783,6 +1785,11 @@ function startHost(attempt) {
     S.handover = hoSaved === null ? hoPick : hoSaved;   /* 房间策略创建后锁定，恢复房间时沿用当时的选择 */
     S.hoLocked = true;
     S.gen = 1; S.hostSince = 0; S.hostLostAt = 0;
+    /* 同一个房间实例共用一个起点：刷新恢复沿用，重新建房换新的。
+       本地历史按这个起点筛，免得 6 位号被复用时把上一轮的聊天当成这次的"进群前内容"。 */
+    /* 有起点就沿用（刷新不该丢历史）；没有起点（老版本的数据，或恢复还没走完就手动建房）
+       一律按现在算：宁可这一次不显示历史，也不把上一轮同号房间的聊天混进来。 */
+    S.epoch = lastEp || Date.now();
     var nt = noticeLoad();
     S.notice = nt.text; S.noticeImg = nt.img;
     S.noticeHd = nt.hd || ''; S.noticeHdId = nt.id || '';
@@ -1848,6 +1855,7 @@ function wireHostPeer(p) {
 /* ----------------- 访客 ----------------- */
 function startGuest() {
   S.closed = false;
+  var lastEp = resuming ? ((loadLastRoom() || {}).ep || 0) : 0;
   S.max = 0;
   S.relayOn = loadCfg().relay;
   S.down = new Map(); S.up = null; S.kidPlan = []; S.got = new Map();
@@ -1872,6 +1880,7 @@ function startGuest() {
       clearTimeout(guard);
       S.up = conn;                       /* 树还没下发前，先按星型走房主 */
       S.seen.set('host', Date.now());
+      S.epoch = lastEp || Date.now();
       conn.send({ t: 'hello', name: S.myName, id: pid, again: S.onceIn ? 1 : 0 });
       S.onceIn = true;
       S.joined = true;
@@ -1880,6 +1889,8 @@ function startGuest() {
       enterApp();
       updateHeader();
       flushPending(conn);
+      /* 兜底：万一快照没到，也别一直空着 */
+      if (!briefAsked) setTimeout(requestBrief, 1500);
     });
     conn.on('data', function (d) { onData(d, 'host'); });
     conn.on('close', function () {
@@ -2742,7 +2753,7 @@ function onData(d, from) {
       var nc = S.conns.get(from);
       if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
       if (nc && nc.open) nc.send({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
-        nid: S.noticeHdId, intro: S.intro, max: S.max, relay: S.relayOn, handover: S.handover });
+        nid: S.noticeHdId, intro: S.intro, max: S.max, relay: S.relayOn, handover: S.handover, brief: S.brief });
       broadcastRoster();
       /* 接管后的 12 秒内不重排：回来的人本来就是树上的老人，各自只重建一条上行，
          这时候重排会让所有人再断一次（这才是"卡"的来源）。人齐了再统一归位。 */
@@ -2797,6 +2808,8 @@ function onData(d, from) {
       if (typeof d.handover === 'boolean') S.handover = d.handover;
       if (d.max) S.max = d.max;
       if (typeof d.brief === 'number') S.brief = Math.min(30, Math.max(0, d.brief));
+      /* 拿到快照才知道房主给不给简报、给几条；之前一直是"定义了没人叫" */
+      if (S.role !== 'host' && !briefAsked) setTimeout(requestBrief, 120);
       /* 新进房间/交接后新人都要能看到当前公告，否则公告只在房主本地 */
       if (typeof d.notice === 'string' && (d.notice || S.notice !== d.notice)) {
         S.notice = String(d.notice || '').slice(0, NT_MAX);
@@ -5203,6 +5216,9 @@ function histList(room, cb) {
         var cur = rq.result;
         if (cur) { out.push(cur.value); cur.continue(); }
         else {
+          /* 只认这个房间实例里的记录。房号是 6 位数字，关了再建很容易撞回同一个号，
+             上一轮的聊天如果跟着回来，既会串到界面上，也会被当成"进群前的内容"发出去。 */
+          if (S.epoch) out = out.filter(function (x) { return (x.ts || 0) >= S.epoch - 2000; });
           out.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
           cb(out.slice(-HIST_MAX));
         }

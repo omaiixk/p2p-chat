@@ -1037,7 +1037,15 @@ function gateMode(m) {
   setGateTip('');
 }
 function gateBack() {
-  var g = $('#gate'); g.classList.remove('mc', 'mj');
+  var g = $('#gate');
+  g.classList.remove('mc', 'mj', 'invite');
+  if ($('#roomCode').readOnly) {
+    $('#roomCode').readOnly = false;
+    $('#roomCode').value = '';
+    paintCode();
+  }
+  $('#gate h1').textContent = 'P2P 闪聊';
+  $('#gate .sub').textContent = '无需注册 · 不经服务器 · 阅后即焚';
   setGateTip('');
   blurCode();
 }
@@ -1078,8 +1086,22 @@ $('#roomCode').addEventListener('blur', paintCode);
 
 /* ---- 昵称记忆 / 邀请链接 ---- */
 var NICK_KEY = APP + '.nick';
-function lastNick() { try { return localStorage.getItem(NICK_KEY) || ''; } catch (e) { return ''; } }
-function saveNick(n) { try { if (n) localStorage.setItem(NICK_KEY, n); } catch (e) {} }
+/* 早先版本把"访客/房主"当默认名存进了 localStorage，不能让它们继续冒充"用户起的名字" */
+var NICK_BAD = { '访客': 1, '房主': 1, '匿名': 1, '用户': 1 };
+function lastNick() {
+  var n = '';
+  try { n = (localStorage.getItem(NICK_KEY) || '').trim().slice(0, 12); } catch (e) { return ''; }
+  if (!n || NICK_BAD[n]) {
+    if (n) { try { localStorage.removeItem(NICK_KEY); } catch (e) {} }
+    return '';
+  }
+  return n;
+}
+function saveNick(n) {
+  n = (n || '').trim().slice(0, 12);
+  if (!n || NICK_BAD[n]) { try { localStorage.removeItem(NICK_KEY); } catch (e) {} return; }
+  try { localStorage.setItem(NICK_KEY, n); } catch (e) {}
+}
 
 /* 随机昵称：两个字的形容词 + 两个字的名词，固定四字，48×48 = 2304 种。
    通用做法就是这个形状（Docker 的形容词+名词、GitHub 的 adjective-noun），
@@ -1217,6 +1239,7 @@ $('#btnJoin').onclick = function () {
   if (code.length !== 6) { setGateTip('房间号是 6 位数字'); shakeCode(); return; }
   blurCode();
   var raw = ($('#nick').value || '').trim().slice(0, 12);
+  clearInviteURL();
   doJoin(code, raw || randomNick(''), raw && nickEdited);
 };
 
@@ -1225,10 +1248,8 @@ $('#btnJoin').onclick = function () {
   var inv = inviteCodeFromURL();
   if (inv) {
     applyInvite(inv);
-    var nk = lastNick();
-    if (!nk) { $('#nick').value = randomNick(''); return; }   /* 没记忆就摆一个随机名，点一下就能进 */
-    $('#nick').value = nk;
-    setTimeout(function () { doJoin(inv, nk, true); }, 260);
+    /* 被邀请进来只预填，不自动进房：点「进入房间」才算答应 */
+    $('#nick').value = lastNick() || randomNick('');
     return;
   }
   /* 没有邀请链接：刷新/重开后回到上次的房间 */

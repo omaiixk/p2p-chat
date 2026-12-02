@@ -952,7 +952,7 @@ function startHost(attempt) {
     S.notice = nt.text; S.noticeImg = nt.img;
     S.members.set(pid, S.myName);
     enterApp();
-    sysMsg('房间已创建。点右上角分享把邀请链接发出去，对方点开直接进群');
+    sysMsg('房间已创建');
     updateHeader();
   });
 
@@ -1406,7 +1406,9 @@ function onData(d, from) {
       if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
       broadcastRoster();
       applyHostTree();                     /* 新人进来：重排中继树并下发 */
-      sysMsg(S.members.get(from) + ' 加入了');
+      var jn = S.members.get(from);
+      sysMsg(jn + ' 加入了');
+      routeSend({ t: 'sys', text: jn + ' 加入了', skip: from });
       break;
 
     case 'notice':
@@ -1609,7 +1611,10 @@ function deliver(d) {
     case 'file-cancel': abortIncoming(d.fid, 'cancel'); break;
     case 'flash-burned': burnLocal(d.fid, false); break;
     case 'recall': onRecall(d); break;
-    case 'sys': sysMsg(d.text); break;
+    case 'sys':
+      if (d.skip && d.skip === S.myId) break;
+      sysMsg(d.text);
+      break;
   }
 }
 
@@ -1767,7 +1772,10 @@ function dropConn(id) {
   S.conns.delete(id); S.members.delete(id); S.seen.delete(id);
   S.down.delete(id); S.txq.delete(id);
   S.order = S.order.filter(function (x) { return x !== id; });
-  if (S.joined && known) sysMsg(name + ' 离开了');
+  if (S.joined && known) {
+    sysMsg(name + ' 离开了');
+    if (S.role === 'host') routeSend({ t: 'sys', text: name + ' 离开了' });
+  }
   if (S.role === 'host') {
     broadcastRoster();
     applyHostTree();                   /* 有人走：把断掉的下级重新挂到别人身上 */

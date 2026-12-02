@@ -553,6 +553,23 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .gfoot{display:flex;align-items:center;justify-content:center;gap:5px;margin-top:10px}
 .gfoot .link{display:inline-block;width:auto;padding:7px 2px;font-size:12.5px;margin:0;text-decoration:none}
 .gfoot .dot{color:var(--line2);font-size:11px}
+
+/* 房间号可点复制 */
+.hd-title b{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.hd-title b:active{opacity:.55}
+/* 房间简介 */
+#introBar{padding:7px 16px 9px 15px;font-size:12px;line-height:1.5;color:var(--dim);
+  border-bottom:1px solid rgba(255,255,255,.04);background:rgba(255,255,255,.015);
+  border-left:2px solid rgba(45,212,164,.45);margin-left:0}
+#introBar[hidden]{display:none!important}
+#introBar span{display:block;max-height:3.2em;overflow:hidden;word-break:break-word}
+.ginfo{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--dim);text-align:left;
+  background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:12px;padding:10px 12px;word-break:break-word}
+.ginfo[hidden]{display:none!important}
+.ghostbtn{width:100%;height:42px;border-radius:12px;border:1px solid var(--line);
+  background:var(--surface2);color:var(--txt);font-size:13.5px;font-family:inherit;font-weight:500;
+  transition:transform .12s,background .15s;margin-bottom:10px}
+.ghostbtn:active{transform:scale(.985);background:var(--surface3)}
 </style>
 </head>
 <body>
@@ -594,6 +611,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     </div>
     <h1>P2P 闪聊</h1>
     <p class="sub">无需注册 · 不经服务器 · 阅后即焚</p>
+    <div class="ginfo" id="gateIntro" hidden></div>
     <div class="nickrow">
       <input id="nick" maxlength="12" placeholder="你的昵称（不填就随机起一个）" autocomplete="off" spellcheck="false">
       <button type="button" class="dice" id="btnNickDice" aria-label="换一个昵称" title="换一个">
@@ -662,13 +680,15 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   <header>
     <button class="hbtn" id="btnSet2" aria-label="设置"><svg class="ic"><use href="#i-gear"/></svg></button>
     <div class="hd-title">
-      <b id="hdCode">房间</b>
+      <b id="hdCode" title="点一下复制房间号">房间</b>
       <span id="hdInfo">连接中…</span>
     </div>
     <button class="hbtn" id="btnCopyLink" aria-label="复制群链接"><svg class="ic"><use href="#i-link"/></svg></button>
     <button class="hbtn" id="btnShare" aria-label="邀请进群"><svg class="ic"><use href="#i-share"/></svg></button>
     <button class="hbtn" id="btnLeave" aria-label="离开房间"><svg class="ic"><use href="#i-x"/></svg></button>
   </header>
+
+  <div id="introBar" hidden><span id="introText"></span></div>
 
   <div id="pin" hidden>
     <div class="pin-top">
@@ -728,8 +748,18 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
       <div class="sgt-h"><b>房间</b><i>仅房主可改</i></div>
       <label>人数上限（含房主，2–20）<input id="cfgMax" type="number" inputmode="numeric" min="2" max="20"></label>
       <div class="row chk"><input type="checkbox" id="cfgRelay"><span><b>成员互助转发</b><i>房主只发几个下级，由成员接力分发，减轻房主上行压力</i></span></div>
+      <label>房间简介（最多 40 字）
+        <textarea id="cfgIntro" rows="2" maxlength="40" placeholder="一句话说明这个群是干什么的"></textarea>
+      </label>
+      <div class="hint">点邀请链接的人，在你写的简介下面直接看到房间号。</div>
       <div class="hoinfo" id="hoInfo">房主离线时的处理方式（创建房间时已确定）</div>
       <div class="hint" id="relayInfo"></div>
+    </div>
+
+    <div class="sgt">
+      <div class="sgt-h"><b>显示</b><i>不动数据</i></div>
+      <button type="button" class="ghostbtn" id="btnRerender">重新渲染聊天记录</button>
+      <div class="hint">把当前会话里的消息按内存里的顺序重画一遍，并重新标注房主。不会恢复已清空、已撤回或不在本机的内容。</div>
     </div>
 
     <!-- 网络：只影响本机怎么连，人人可改 -->
@@ -915,7 +945,7 @@ var S = {
   incoming: new Map(),   // fid -> { meta, buf, got, el }
   flash: new Map(),      // fid -> { blob, ttl, el, mid, timer }
   queue: [], sending: false,
-  joined: false, closed: false, notice: '', noticeImg: '',
+  joined: false, closed: false, notice: '', noticeImg: '', intro: '', seqNo: 0,
   pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
   abortFids: new Set(),      // 已撤回、需要中止传输的 fid
   seen: new Map(),           // peerId -> 最后一次收到数据的时间（心跳判活）
@@ -1046,6 +1076,7 @@ function gateBack() {
   }
   $('#gate h1').textContent = 'P2P 闪聊';
   $('#gate .sub').textContent = '无需注册 · 不经服务器 · 阅后即焚';
+  var gi = $('#gateIntro'); if (gi) { gi.hidden = true; gi.textContent = ''; }
   setGateTip('');
   blurCode();
 }
@@ -1166,6 +1197,9 @@ function applyInvite(code) {
   paintCode();
   $('#gate h1').textContent = '你被邀请进群';
   $('#gate .sub').textContent = '房间 ' + code + ' · 房主需在线';
+  var gi = $('#gateIntro'), gd = introFromURL();
+  gi.hidden = !gd;
+  gi.textContent = gd;
 }
 
 /* ---- 上次房间记忆：刷新后自动回到群里 ---- */
@@ -1227,6 +1261,7 @@ $('#btnCreate').onclick = function () {
   if (code.length !== 6) { rollCode(); setGateTip('房间号重新生成了，再点一次'); return; }
   clearInviteURL();
   S.code = code;
+  S.intro = loadIntro(code);          /* 同一个房间号沿用本机写过的简介 */
   var raw = ($('#nick').value || '').trim().slice(0, 12);
   S.myName = raw || randomNick('');
   if (raw && nickEdited) saveNick(raw);   /* 空着让他随机，就别把这个随机名记成"我的昵称" */
@@ -1318,6 +1353,7 @@ function startHost(attempt) {
     S.notice = nt.text; S.noticeImg = nt.img;
     S.members.set(pid, S.myName);
     enterApp();
+    renderIntro();
     sysMsg('房间已创建');
     updateHeader();
     broadcastSnap();
@@ -1432,7 +1468,7 @@ function hstr(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31
 /* 房主把房间快照发给所有人，成员缓存下来，接管时用来恢复公告/上限/开关 */
 function broadcastSnap() {
   if (S.role !== 'host') return;
-  fanout({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
+  fanout({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg, intro: S.intro,
            max: S.max, relay: S.relayOn, handover: S.handover });
 }
 
@@ -1526,6 +1562,7 @@ function claimHost() {
     var oldPeer = S.peer;              /* 抢到了才放弃旧身份（旧下行连接随之关闭，最多 fanout 条） */
     S.peer = p;
     var sn = S.snap || {};
+    var prevMyId = S.myId;
     S.role = 'host'; S.myId = pid; S.joined = true;
     S.conns = new Map(); S.seen = new Map(); S.members = new Map();
     S.members.set(pid, S.myName);
@@ -1535,6 +1572,8 @@ function claimHost() {
     stopHandover();
     S.notice = sn.notice || '';
     S.noticeImg = sn.noticeImg || '';
+    S.intro = (sn.intro || loadIntro(S.code) || '').slice(0, INTRO_MAX);
+    renderIntro();
     S.max = Math.min(20, Math.max(2, Number(sn.max) || loadCfg().max));
     S.relayOn = sn.relay === undefined ? loadCfg().relay : !!sn.relay;
     S.handover = sn.handover === undefined ? true : !!sn.handover;
@@ -1542,6 +1581,14 @@ function claimHost() {
     S.hoLocked = true;
     S.gen = (Number(sn.gen) || 0) + 1;
     S.treeEpoch = S.gen;
+    /* 新房主抢注的是上一任房主的同一个 peerId，光比 id 分不出谁是谁：
+       把交接前归属这个 id 的消息标成历史房主，皇冠才能从旧人身上摘下来、落到自己头上。 */
+    var prevHostId = APP + '-' + S.code;
+    S.msgs.forEach(function (r) {
+      if (r.owner === prevHostId) r.exHost = true;      /* 上一任房主的消息：摘掉皇冠 */
+      else if (r.owner === prevMyId) r.owner = pid;     /* 我自己作为访客发的消息：改挂到房主身份上 */
+    });
+    refreshHostMarks(true);
     wireHostPeer(p);
     saveLastRoom(S.code, 'host');
     $('#gate').style.display = 'none'; $('#app').classList.add('on');
@@ -1804,6 +1851,107 @@ function updateHeader() {
   var roleTxt = S.role === 'host' ? '房主' : '访客';
   var cap = S.max ? '/' + S.max : '';
   $('#hdInfo').textContent = roleTxt + ' · ' + n + cap + ' 人在线 · 昵称 ' + S.myName;
+  refreshHostMarks();          /* 房主换了 / 人走了，历史气泡上的皇冠也要跟着变 */
+}
+
+/* 房主标识跟着"当前"房主走：查到变化才动 DOM，正常渲染路径零成本。
+   移交后新房主抢注的是同一个 peerId（p2pcn-房间号），所以只比 id 就够。 */
+var hostMarkCache = null;
+function refreshHostMarks(force) {
+  var hid = APP + '-' + (S.code || '');
+  var key = hid + '|' + (S.myId || '') + '|' + (S.role || '');
+  if (!force && key === hostMarkCache) return;
+  hostMarkCache = key;
+  var box = $('#list');
+  if (!box) return;
+  var nodes = box.querySelectorAll('.msg');
+  for (var i = 0; i < nodes.length; i++) {
+    var el = nodes[i];
+    var rec = S.msgs.get(el.dataset.mid);
+    var isH = !!rec && !rec.exHost &&
+      (rec.owner === hid || (S.role === 'host' && rec.owner === S.myId));
+    var av = el.querySelector('.av');
+    if (av) {
+      if (av.classList.contains('host') !== isH) {
+        av.classList.toggle('host', isH);
+        av.title = isH ? '房主' : '';
+      }
+      var hb = av.querySelector('.hb');
+      if (isH && !hb) av.insertAdjacentHTML('beforeend', '<i class="hb"><svg><use href="#i-crown"/></svg></i>');
+      else if (!isH && hb) hb.remove();
+    }
+    var who = el.querySelector('.meta .who');
+    if (who) {
+      var tag = who.querySelector('.htag');
+      if (isH && !tag) who.insertAdjacentHTML('beforeend', '<b class="htag">房主</b>');
+      else if (!isH && tag) tag.remove();
+    }
+  }
+}
+
+/* 不刷新页面重画聊天记录：节点本体复用，只按写入顺序重排一遍、重算连发合并、
+   把文本从内存补回去（媒体节点的 blob/进度不动），所以不会重播入场动画、也不会丢图。 */
+function rerenderChat() {
+  var nodes = [];
+  for (var i = 0; i < list.children.length; i++) {
+    var n = list.children[i];
+    if (n.dataset && n.dataset.seq) nodes.push(n);
+  }
+  if (!nodes.length) { toast('当前没有可重画的记录'); return; }
+  nodes.sort(function (a, b) { return Number(a.dataset.seq) - Number(b.dataset.seq); });
+  var frag = document.createDocumentFragment();
+  var po = null, pt = 0;
+  nodes.forEach(function (n) {
+    n.classList.remove('new');
+    if (n.classList.contains('msg')) {
+      var rec = S.msgs.get(n.dataset.mid);
+      var owner = (rec && rec.owner) || '';
+      var ts = (rec && rec.ts) || 0;
+      n.classList.toggle('grp', !!owner && owner === po && ts - pt < 60000);
+      po = owner; pt = ts;
+      if (rec && rec.kind === 'text' && typeof rec.text === 'string') {
+        var body = n.querySelector('.body');
+        if (body && !body.children.length) body.textContent = rec.text;
+      }
+    }
+    frag.appendChild(n);
+  });
+  list.innerHTML = '';
+  list.appendChild(frag);
+  lastOwner = po; lastTs = pt;
+  hostMarkCache = null;
+  refreshHostMarks(true);
+  var imgs = list.querySelectorAll('img');
+  for (var k = 0; k < imgs.length; k++) { if (imgs[k].decode) imgs[k].decode().catch(function () {}); }
+  scrollBottom(true);
+  toast('已重新渲染 ' + nodes.length + ' 条');
+}
+
+/* ================= 房间简介 ================= */
+/* 简介比公告短，作用是"进群前的那句话"：房主写，随邀请链接带出去，进房后也显示在顶部一细条 */
+var INTRO_MAX = 40;
+function loadIntro(code) {
+  try { return (localStorage.getItem(APP + '.intro.' + (code || '')) || '').trim().slice(0, INTRO_MAX); } catch (e) { return ''; }
+}
+function saveIntro(code, t) {
+  t = (t || '').trim().slice(0, INTRO_MAX);
+  try {
+    if (t) localStorage.setItem(APP + '.intro.' + (code || ''), t);
+    else localStorage.removeItem(APP + '.intro.' + (code || ''));
+  } catch (e) {}
+}
+function renderIntro() {
+  var t = (S.intro || '').trim();
+  var bar = $('#introBar');
+  if (!bar) return;
+  bar.hidden = !t;
+  $('#introText').textContent = t;
+}
+/* 链接里带简介：老链接没有这个参数，就只是不显示 */
+function introFromURL() {
+  var m = location.hash.match(/[#&]d=([^&]+)/) || location.search.match(/[?&]d=([^&]+)/);
+  if (!m) return '';
+  try { return decodeURIComponent(m[1]).replace(/\+/g, ' ').trim().slice(0, INTRO_MAX); } catch (e) { return ''; }
 }
 
 /* ================= 群公告 ================= */
@@ -2023,7 +2171,7 @@ function onData(d, from) {
       var nc = S.conns.get(from);
       if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
       if (nc && nc.open) nc.send({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
-        max: S.max, relay: S.relayOn, handover: S.handover });
+        intro: S.intro, max: S.max, relay: S.relayOn, handover: S.handover });
       broadcastRoster();
       /* 接管后的 12 秒内不重排：回来的人本来就是树上的老人，各自只重建一条上行，
          这时候重排会让所有人再断一次（这才是"卡"的来源）。人齐了再统一归位。 */
@@ -2055,7 +2203,8 @@ function onData(d, from) {
     case 'snap':
       if (!hostCtl(from)) return;
       S.snap = { gen: d.gen, notice: d.notice, noticeImg: d.noticeImg,
-                 max: d.max, relay: d.relay, handover: d.handover };
+                 intro: d.intro, max: d.max, relay: d.relay, handover: d.handover };
+      if (typeof d.intro === 'string') { S.intro = d.intro.slice(0, INTRO_MAX); renderIntro(); }
       if (typeof d.handover === 'boolean') S.handover = d.handover;
       if (d.max) S.max = d.max;
       /* 新进房间/交接后新人都要能看到当前公告，否则公告只在房主本地 */
@@ -2464,6 +2613,7 @@ function scrollBottom(force) {
 function sysMsg(text) {
   var el = document.createElement('div');
   el.className = 'sys';
+  el.dataset.seq = String(++S.seqNo);
   el.textContent = text;
   list.appendChild(el);
   lastOwner = null; lastTs = 0;   // 打断连发合并
@@ -2497,6 +2647,7 @@ function bubble(from, ts, mid) {
   var el = document.createElement('div');
   el.className = 'msg ' + (mine ? 'me' : 'other') + (grouped ? ' grp' : '') + ' new';
   el.dataset.mid = mid;
+  el.dataset.seq = String(++S.seqNo);
 
   var who = mine ? '我' : (S.members.get(from) || '对方');
   var hostTag = isHostFrom(from) ? '<b class="htag">房主</b>' : '';
@@ -2516,6 +2667,7 @@ function renderText(d) {
   var el = bubble(d.from, d.ts, d.mid);
   el.querySelector('.body').textContent = d.text;
   regMsg(d.mid, el, d.from, d.ts, 'text', null);
+  var rec = S.msgs.get(d.mid); if (rec) rec.text = d.text;
   scrollBottom();
   if (d.from !== S.myId) buzz(6);
 }
@@ -3496,6 +3648,7 @@ function openSettings() {
   $('#cfgSecure').checked = !!c.secure;
   $('#cfgIce').value = c.ice.join('\n');
   var isHost = S.role === 'host';
+  $('#cfgIntro').value = S.joined ? (S.intro || '') : loadIntro(S.code);
   $('#cfgMax').value = (S.joined && !isHost) ? S.max : c.max;
   $('#cfgRelay').checked = (S.joined && !isHost) ? !!S.relayOn : c.relay !== false;
   $('#grpRoom').hidden = !isHost;              /* 房间配置只有房主看得见 */
@@ -3539,6 +3692,8 @@ $('#cfgSave').onclick = function () {
     var relayChanged = !!S.relayOn !== relayV;
     S.max = maxV;
     S.relayOn = relayV;
+    var introV = ($('#cfgIntro').value || '').trim().slice(0, INTRO_MAX);
+    if (introV !== S.intro) { S.intro = introV; saveIntro(S.code, introV); renderIntro(); }
     broadcastRoster(); broadcastSnap();
     if (relayChanged) applyHostTree();   /* 开关拓扑时才重排，避免每次保存都抖一下 */
     toast('已保存');
@@ -3549,7 +3704,12 @@ $('#cfgSave').onclick = function () {
 
 /* ================= 离开 ================= */
 /* ================= 邀请 / 分享 ================= */
-function inviteURL() { return location.origin + location.pathname + '#r=' + S.code; }
+function inviteURL() {
+  var u = location.origin + location.pathname + '#r=' + S.code;
+  var t = (S.intro || '').trim();
+  if (t) u += '&d=' + encodeURIComponent(t);       /* 简介随链接走：对方在门口就能看见 */
+  return u;
+}
 function copyText(t) {
   function legacy() {
     var ta = document.createElement('textarea');
@@ -3567,6 +3727,13 @@ function copyText(t) {
     } else res(legacy());
   });
 }
+$('#hdCode').onclick = function () {
+  if (!S.code) return;
+  copyText(S.code).then(function (ok) {
+    toast(ok ? '房间号已复制：' + S.code : '复制失败，房间号：' + S.code);
+  });
+};
+
 $('#btnCopyLink').onclick = function () {
   if (!S.code) return;
   copyText(inviteURL()).then(function (ok) {
@@ -3584,6 +3751,11 @@ $('#btnShare').onclick = function () {
   copyText(url).then(function (ok) {
     toast(ok ? '邀请链接已复制，发出去点开就能进' : '复制失败，请手动复制：' + url);
   });
+};
+
+$('#btnRerender').onclick = function () {
+  $('#modalSet').classList.remove('on');
+  rerenderChat();
 };
 
 $('#btnLeave').onclick = function () {

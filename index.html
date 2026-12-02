@@ -546,6 +546,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     </div>
     <label>Key<input id="cfgKey" autocomplete="off"></label>
     <div class="row chk"><input type="checkbox" id="cfgSecure"><span>使用 wss / https</span></div>
+    <label>房间人数上限（含房主，2–20，仅房主生效）<input id="cfgMax" type="number" inputmode="numeric" min="2" max="20"></label>
     <label>ICE 服务器（每行一个，turn 可加账号密码：<code>turn:host:port 用户 密码</code>）
       <textarea id="cfgIce" rows="5" spellcheck="false"></textarea>
     </label>
@@ -660,7 +661,7 @@ function isDesktop() { return window.matchMedia('(pointer:fine)').matches; }
 
 /* ================= 配置 ================= */
 var DEF_CFG = {
-  host: '', port: 443, path: '/', key: 'peerjs', secure: true,
+  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 8,
   ice: ['stun:stun.qq.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun.miwifi.com:3478']
 };
 function loadCfg() {
@@ -672,6 +673,7 @@ function loadCfg() {
     path: c.path || DEF_CFG.path,
     key: c.key || DEF_CFG.key,
     secure: c.secure !== false,
+    max: Math.min(20, Math.max(2, Number(c.max) || DEF_CFG.max)),
     ice: Array.isArray(c.ice) && c.ice.length ? c.ice : DEF_CFG.ice.slice()
   };
 }
@@ -706,6 +708,8 @@ var S = {
   joined: false, closed: false, notice: '', noticeImg: '',
   pendingRecall: new Map(),  // mid -> 撤回指令（对端不在线时暂存，连上补发）
   abortFids: new Set(),      // 已撤回、需要中止传输的 fid
+  seen: new Map(),           // peerId -> 最后一次收到数据的时间（心跳判活）
+  max: 8,
   menuMid: null
 };
 
@@ -905,6 +909,8 @@ function errText(e) {
 /* ----------------- 房主 ----------------- */
 function startHost(attempt) {
   attempt = attempt || 0;
+  S.closed = false;
+  S.max = loadCfg().max;
   setGateBusy(true, resuming ? '正在恢复房间 ' + S.code + '…' : '正在创建房间…');
   var id = APP + '-' + S.code;
   var opts = buildPeerOpts();
@@ -944,7 +950,16 @@ function startHost(attempt) {
 
   p.on('connection', function (conn) {
     conn.on('open', function () {
+      var capSlots = Math.max(1, S.max - 1);              /* 上限算总人数，含房主自己 */
+      if (S.conns.size >= capSlots) sweepStale();          /* 有人等着进来，先清掉僵死的 */
+      if (S.conns.size >= capSlots) {
+        /* 满了：先告诉对方原因，再断开，别让他干等 20 秒 */
+        try { conn.send({ t: 'full', max: S.max }); } catch (e) {}
+        setTimeout(function () { try { conn.close(); } catch (e) {} }, 400);
+        return;
+      }
       S.conns.set(conn.peer, conn);
+      S.seen.set(conn.peer, Date.now());
       flushPending(conn);
     });
     conn.on('data', function (d) { onData(d, conn.peer); });
@@ -960,6 +975,8 @@ function startHost(attempt) {
 
 /* ----------------- 访客 ----------------- */
 function startGuest() {
+  S.closed = false;
+  S.max = 0;
   setGateBusy(true, resuming ? '正在回到房间 ' + S.code + '…' : '正在加入…');
   var opts = buildPeerOpts();
   var p;
@@ -1005,10 +1022,56 @@ function startGuest() {
 
 function safeDestroy(p) { try { p && p.destroy(); } catch (e) {} }
 
+/* 房主心跳：10 秒一次 ping，只用来刷新「还活着」的时间戳；
+   不主动踢人（手机上切到后台会让计时器被节流，误踢比迟放更糟），
+   只有在房间满员、有人等着进来时才清理长时间没响应的僵死连接 */
+var hbTimer = null;
+var HB_STALE = 45000;
+function startHeartbeat() {
+  if (hbTimer) return;
+  hbTimer = setInterval(function () {
+    if (S.role !== 'host' || !S.joined) return;
+    var now = Date.now();
+    S.conns.forEach(function (c, id) {
+      try { c.send({ t: 'ping', ts: now }); } catch (e) {}
+    });
+  }, 10000);
+}
+function sweepStale() {
+  var now = Date.now(), n = 0;
+  S.conns.forEach(function (c, id) {
+    if (now - (S.seen.get(id) || 0) > HB_STALE) {
+      try { c.close(); } catch (e) {}
+      dropConn(id); n++;
+    }
+  });
+  return n;
+}
+
+/* 被房主拒绝（如房间已满）时退回首页 */
+function kickToGate(msg) {
+  S.closed = true;
+  safeDestroy(S.peer);
+  S.joined = false;
+  S.conns.clear(); S.members.clear();
+  clearLastRoom();
+  $('#app').classList.remove('on');
+  var g = $('#gate'); g.style.display = 'flex'; g.classList.remove('invite');
+  $('#btnCreate').hidden = false; $('#btnRandom').hidden = false;
+  $('#btnJoin').classList.remove('primary');
+  $('#btnJoin').textContent = '加入房间';
+  $('#roomCode').readOnly = false;
+  $('#gate h1').textContent = 'P2P 闪聊';
+  $('#gate .sub').textContent = '点对点直连 · 不经服务器 · 阅后即焚';
+  setGateBusy(false);
+  setGateTip(msg);
+}
+
 /* ================= 进入主界面 ================= */
 function enterApp() {
   resuming = false;
   saveLastRoom(S.code, S.role);
+  if (S.role === 'host') { S.seen = new Map(); startHeartbeat(); }
   setGateBusy(false); setGateTip('');
   $('#gate').style.display = 'none';
   $('#app').classList.add('on');
@@ -1021,7 +1084,8 @@ function enterApp() {
 function updateHeader() {
   var n = S.members.size || 1;
   var roleTxt = S.role === 'host' ? '房主' : '访客';
-  $('#hdInfo').textContent = roleTxt + ' · ' + n + ' 人在线 · 昵称 ' + S.myName;
+  var cap = S.max ? '/' + S.max : '';
+  $('#hdInfo').textContent = roleTxt + ' · ' + n + cap + ' 人在线 · 昵称 ' + S.myName;
 }
 
 /* ================= 群公告 ================= */
@@ -1207,10 +1271,12 @@ $('#ntClear').onclick = function () {
 /* ================= 数据分发 ================= */
 function onData(d, from) {
   if (!d || typeof d !== 'object') return;
+  if (S.role === 'host') S.seen.set(from, Date.now());
 
   switch (d.t) {
     case 'hello':
       if (S.role !== 'host') return;
+      if (!S.conns.has(from)) return;
       S.members.set(from, String(d.name || '访客').slice(0, 12));
       var nc = S.conns.get(from);
       if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
@@ -1228,7 +1294,20 @@ function onData(d, from) {
 
     case 'roster':
       S.members = new Map((d.members || []).map(function (m) { return [m.id, m.name]; }));
+      if (d.max) S.max = d.max;
       updateHeader();
+      break;
+
+    case 'ping':
+      var hc = S.conns.get(from);
+      if (hc && hc.open) { try { hc.send({ t: 'pong' }); } catch (e) {} }
+      break;
+
+    case 'pong':
+      break;
+
+    case 'full':
+      kickToGate('房间已满（上限 ' + (d.max || 8) + ' 人），等有人离开再试');
       break;
 
     case 'msg':
@@ -1301,14 +1380,15 @@ function broadcastRoster() {
   S.conns.forEach(function (c, id) {
     if (S.members.has(id)) members.push({ id: id, name: S.members.get(id) });
   });
-  fanout({ t: 'roster', members: members });
+  fanout({ t: 'roster', members: members, max: S.max });
   updateHeader();
 }
 
 function dropConn(id) {
+  var known = S.members.has(id);
   var name = S.members.get(id) || '有人';
-  S.conns.delete(id); S.members.delete(id);
-  if (S.joined) sysMsg(name + ' 离开了');
+  S.conns.delete(id); S.members.delete(id); S.seen.delete(id);
+  if (S.joined && known) sysMsg(name + ' 离开了');
   if (S.role === 'host') broadcastRoster(); else updateHeader();
 }
 
@@ -2320,6 +2400,7 @@ function openSettings() {
   $('#cfgKey').value = c.key;
   $('#cfgSecure').checked = !!c.secure;
   $('#cfgIce').value = c.ice.join('\n');
+  $('#cfgMax').value = c.max;
   $('#modalSet').classList.add('on');
 }
 $('#btnSet1').onclick = openSettings;
@@ -2334,6 +2415,7 @@ $('#cfgSave').onclick = function () {
     path: $('#cfgPath').value.trim() || '/',
     key: $('#cfgKey').value.trim() || 'peerjs',
     secure: $('#cfgSecure').checked,
+    max: Math.min(20, Math.max(2, Number($('#cfgMax').value) || DEF_CFG.max)),
     ice: ice.length ? ice : DEF_CFG.ice.slice()
   });
   $('#modalSet').classList.remove('on');

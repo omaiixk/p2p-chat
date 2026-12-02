@@ -6220,6 +6220,13 @@ document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
 window.addEventListener('beforeunload', function () {
   if (S.peer) { try { S.peer.destroy(); } catch (e) {} }
 });
+/* 手机浏览器不一定给 beforeunload，pagehide 更靠得住。房间号就是 peerId，
+   这一下要是没把信令关干净，服务器会一直认为这个号有人，别人就建不了同号。
+   进 bfcache（persisted=true）时不能销毁——返回时还得接着用。 */
+window.addEventListener('pagehide', function (e) {
+  if (e.persisted) return;
+  if (S.peer) { try { S.peer.destroy(); } catch (err) {} }
+});
 
 /* ================= 调试防护 =================
    纯前端拦不住"改代码、抓包、禁 JS"这类对手，这里做的是把门槛抬到"随手打开控制台也拿不到东西"：

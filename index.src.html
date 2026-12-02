@@ -375,7 +375,12 @@ header{
 /* ============ 预览 ============ */
 #preview{position:fixed;inset:0;background:rgba(0,0,0,.96);display:none;z-index:70;align-items:center;justify-content:center}
 #preview.on{display:flex}
-#preview img{max-width:100%;max-height:100%;object-fit:contain}
+.pv-stage{position:relative;width:100%;height:100%;overflow:hidden}
+/* 两层同尺寸叠放：换图时只在清晰度上过渡，容器和位置一动不动 */
+.pv-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
+  opacity:0;transition:opacity .3s ease;will-change:opacity}
+.pv-stage img.on{opacity:1}
+.pv-stage img.pv-ghost{z-index:2}
 #preview .cl{position:absolute;top:calc(14px + var(--sat));right:calc(16px + var(--sar));width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center}
 #pvTip{position:absolute;left:50%;bottom:calc(34px + var(--sab));transform:translateX(-50%);
   font-size:12px;line-height:1;color:#dfe6ef;background:rgba(255,255,255,.12);backdrop-filter:blur(8px);
@@ -388,6 +393,9 @@ header{
   background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.24);
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .12s}
 #pvFull:active{transform:translateX(-50%) scale(.95)}
+/* 消息里的图换清晰档时轻轻化一下，避免"啪"地换一张 */
+@keyframes hdIn{from{opacity:.35}to{opacity:1}}
+.hd-in{animation:hdIn .34s ease}
 #pvFull[hidden]{display:none}
 /* 缩略图右下角的「高清可点」角标 */
 .pic-wrap{position:relative;display:inline-block;line-height:0}
@@ -840,8 +848,8 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 
 <!-- ================= 图片预览 ================= -->
 <div id="preview">
+  <div class="pv-stage"><img class="pv-img" alt=""><img class="pv-img pv-ghost" alt=""></div>
   <button class="cl" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
-  <img alt="">
   <button id="pvFull" hidden>看原图</button>
   <div id="pvTip"></div>
 </div>
@@ -2117,8 +2125,7 @@ function noticeApplyHd(url) {
   var th = $('#pinThumb');
   if (th && !th.hidden) th.src = url;
   if (pvKey && pvKey === S.noticeHdId) {
-    var im = $('#preview img');
-    if (im) im.src = url;
+    pvSetSrc(url, true);
     pvTip('已加载原图');
   }
 }
@@ -3879,6 +3886,48 @@ window.addEventListener('focus', function () {
 var pvKey = '', pvTier = 0, pvTipTimer = null;
 var pvFid = '', pvMid = '', pvTo = '', pvCanFull = false, pvIsNotice = false;
 
+/* 预览换图：双层交叉淡入，容器尺寸不变，只有清晰度在变 */
+function pvSetSrc(url, fade) {
+  var st = $('#preview .pv-stage');
+  if (!st) return;
+  var a = st.querySelector('img.pv-img'), b = st.querySelector('img.pv-ghost');
+  if (!url) {
+    a.classList.remove('on'); b.classList.remove('on');
+    a.removeAttribute('src'); b.removeAttribute('src');
+    return;
+  }
+  if (!fade) {
+    a.src = url; a.classList.add('on');
+    b.classList.remove('on'); b.removeAttribute('src');
+    return;
+  }
+  b.onload = function () {
+    b.onload = b.onerror = null;
+    b.classList.add('on');
+    setTimeout(function () {
+      a.src = b.src; a.classList.add('on');
+      b.classList.remove('on');
+      setTimeout(function () { b.removeAttribute('src'); }, 340);
+    }, 300);
+  };
+  b.onerror = function () {
+    b.onload = b.onerror = null;
+    a.src = url; a.classList.add('on');
+  };
+  b.src = url;
+}
+/* 消息里的图换清晰档：先解码再换，换完淡入一下，不留空白 */
+function swapPic(el, url) {
+  if (!el) return;
+  var t = new Image();
+  t.onload = function () {
+    el.src = url;
+    el.classList.remove('hd-in'); void el.offsetWidth; el.classList.add('hd-in');
+  };
+  t.onerror = function () { el.src = url; };
+  t.src = url;
+}
+
 function pvTip(text, bad) {
   var t = $('#pvTip');
   if (!t) return;
@@ -3896,7 +3945,7 @@ function pvClose() {
   var p = $('#preview');
   if (!p) return;
   p.classList.remove('on');
-  p.querySelector('img').src = '';
+  pvSetSrc('', false);
   pvKey = ''; pvTier = 0; pvFid = ''; pvCanFull = false; pvIsNotice = false;
   pvSyncFullBtn(); pvTip('');
 }
@@ -3907,7 +3956,7 @@ function hasFullFor(fid) {
 }
 function openPreview(url, opt) {
   opt = opt || {};
-  var p = $('#preview'), im = p.querySelector('img');
+  var p = $('#preview');
   pvFid = opt.fid || '';
   pvMid = opt.mid || '';
   pvKey = pvFid;
@@ -3916,14 +3965,14 @@ function openPreview(url, opt) {
   pvTo = (rec && rec.owner) ? rec.owner : '';
   pvTier = (rec && rec.hdTier) || opt.tier || 0;
   pvCanFull = !!(opt.full || (rec && rec.hasFull));
-  im.src = (rec && rec.fullUrl) || url;
   p.classList.add('on');
+  pvSetSrc((rec && rec.fullUrl) || url, false);
 
   if (pvIsNotice) {
     pvFid = opt.fid || S.noticeHdId;
     pvTo = S.hostId || (APP + '-' + S.code);
     pvCanFull = false;
-    if (S.noticeHdBlob) { im.src = URL.createObjectURL(S.noticeHdBlob); pvTier = 2; pvSyncFullBtn(); pvTip(''); return; }
+    if (S.noticeHdBlob) { pvSetSrc(URL.createObjectURL(S.noticeHdBlob), false); pvTier = 2; pvSyncFullBtn(); pvTip(''); return; }
     pvTip('高清加载中…');
     requestHd(pvFid, '', pvTo, 'full');
     pvSyncFullBtn();
@@ -4103,7 +4152,7 @@ function applyHd(meta, blob) {
   if (cell && lvl > Number(cell.dataset.tier || 0)) {
     var cu = URL.createObjectURL(blob);
     var ci = cell.querySelector('img');
-    if (ci) ci.src = cu; else fillSlot(cell, cu, ofid);
+    if (ci) swapPic(ci, cu); else fillSlot(cell, cu, ofid);
     cell.dataset.tier = String(lvl);
     if (lvl >= 1) {
       var cf = cell.querySelector('.hdflag');
@@ -4122,14 +4171,13 @@ function applyHd(meta, blob) {
     rec.hdTier = lvl;
     if (lvl >= 2) { rec.fullUrl = url; rec.hasFull = false; } else { keepFull = keepFull || !!rec.hasFull; }
     var im = rec.el && rec.el.querySelector('.body img.pic');
-    if (im) im.src = url;
+    if (im) swapPic(im, url);
     var fl = rec.el && rec.el.querySelector('.hdflag');
     if (fl) fl.remove();            /* 已经有中清了，角标不再有意义 */
   });
 
   if (pvKey === ofid && lvl > pvTier) {
-    var pim = $('#preview img');
-    if (pim) pim.src = URL.createObjectURL(blob);
+    pvSetSrc(URL.createObjectURL(blob), true);
     pvTier = lvl;
     pvCanFull = lvl === 1 && (keepFull || hasFullFor(ofid));
     pvSyncFullBtn();

@@ -787,6 +787,9 @@ var S = {
   stat: { out: 0, fwd: 0, recv: 0, drop: 0 },
   menuMid: null,
   handover: false,           // 房主离开后是否自动移交（房间级，房主决定）
+  adoptMode: false,          // 接管后短暂继承旧树，不立刻重排
+  adoptTimer: null,
+  hoDefer: null,             // 房主失联但上级还活着时的等待计时器
   snap: null,                // 访客缓存的最新房间快照（交接时恢复公告/上限等）
   gen: 0,                    // 房间代次，每次接管 +1
   claiming: false, rejoining: false, hostLostAt: 0, rejoinTimer: null
@@ -1082,6 +1085,7 @@ function wireHostPeer(p) {
         return;
       }
       S.conns.set(conn.peer, conn);
+      S.down.set(conn.peer, conn);      /* 直连=下级：接管后继承的树不用重算也有出口 */
       S.seen.set(conn.peer, Date.now());
       flushPending(conn);
     });
@@ -1174,15 +1178,31 @@ function takeoverRank() {
 }
 
 /* 房主没了：开自动移交就选一个人抢注房间号，否则房间就此结束 */
-var HO = { timer: null, tries: 0, canClaim: false };
+var HO = { timer: null, tries: 0, canClaim: false, claimPeer: null, claimFailed: false };
 
 function stopHandover() {
   if (HO.timer) { clearTimeout(HO.timer); HO.timer = null; }
   HO.tries = 0;
+  HO.claimFailed = false;
+  if (HO.claimPeer && S.role !== 'host') { try { HO.claimPeer.destroy(); } catch (e) {} HO.claimPeer = null; }
 }
 
-function hostLost() {
+function hostLost(force) {
   if (S.closed || S.role === 'host' || S.hostLostAt) return;
+  /* 树中间的成员：上级还活着，它连上新房主后我这条链自动恢复，先别自己重连 */
+  var hostConn = S.conns.get('host');
+  if (!force && S.up && S.up.open && S.up !== hostConn) {
+    S.hostLostAt = Date.now();
+    sysMsg('房主没响应，先等上级接上');
+    if (S.hoDefer) clearTimeout(S.hoDefer);
+    S.hoDefer = setTimeout(function () {
+      S.hoDefer = null;
+      if (S.closed || S.role !== 'guest' || !S.joined) return;
+      S.hostLostAt = 0;
+      hostLost(true);
+    }, 6000);
+    return;
+  }
   S.hostLostAt = Date.now();
   updateHeader();
   sysMsg('房主已离开');
@@ -1195,35 +1215,45 @@ function hostLost() {
   HO.timer = setTimeout(handoverStep, 500);
 }
 
-/* 交接调度：每 3.5 秒一拍；抢注失败（房间号被别人拿了）就转为普通重连 */
+/* 交接调度：第一拍所有在线成员同时抢注（按名次错开 150ms，避免一起撞信令），
+   谁先抢到谁当房主，其余人当拍就转重连。不再串行排队等前面的人失败。 */
+var HANDOVER_GAP = 1500;
 function handoverStep() {
   if (S.closed || S.role === 'host' || S.joined) { stopHandover(); return; }
   HO.tries++;
-  if ((HO.canClaim && HO.tries <= 2) || HO.tries === 6) claimHost();
-  else rejoinAsGuest();
+  var r = takeoverRank();
+  /* 抢注和重连互不干扰：抢注用临时 peer，重连用现有 peer。
+     所有人当拍就去连房间号（谁先抢到号就当房主，没抢到的连上就行） */
+  if (HO.tries <= 2 && !HO.claimFailed && r <= (HO.tries === 1 ? 0 : 1)) claimHost();
+  rejoinAsGuest();
   if (HO.timer) clearTimeout(HO.timer);
-  HO.timer = setTimeout(handoverStep, 3500);
+  HO.timer = setTimeout(handoverStep, HANDOVER_GAP);
 }
 
 /* 抢注原房间号，成功即成为新房主 */
 function claimHost() {
   if (S.claiming || S.role === 'host' || S.closed) return;
   S.claiming = true;
-  safeDestroy(S.peer);
+  /* 另开一个 Peer 去抢房间号，抢不到也只销毁这一个：现有 peerId 与挂在下面的
+     子树全程不受影响，失败成本只是一次信令往返 */
   var p = new Peer(APP + '-' + S.code, buildPeerOpts());
-  S.peer = p;
+  HO.claimPeer = p;
   var done = false;
   var fail = function () {
     if (done) return; done = true;
     S.claiming = false;
-    HO.canClaim = false;
+    HO.claimFailed = true;
+    if (HO.claimPeer === p) HO.claimPeer = null;
     try { p.destroy(); } catch (e) {}
     rejoinAsGuest();
   };
-  var guard = setTimeout(fail, 12000);
+  var guard = setTimeout(fail, 5000);
   p.on('open', function (pid) {
     if (done) return; done = true; clearTimeout(guard);
     S.claiming = false; S.closed = false;
+    HO.claimPeer = null;               /* 这个 peer 现在是"我"了，不能再被 stopHandover 清掉 */
+    var oldPeer = S.peer;              /* 抢到了才放弃旧身份（旧下行连接随之关闭，最多 fanout 条） */
+    S.peer = p;
     var sn = S.snap || {};
     S.role = 'host'; S.myId = pid; S.joined = true;
     S.conns = new Map(); S.seen = new Map(); S.members = new Map();
@@ -1248,7 +1278,18 @@ function claimHost() {
     renderNotice(); updateHeader(); updateRelayInfo();
     sysMsg('你已接管房间，成为新房主');
     toast('已接管房间');
-    applyHostTree(); broadcastRoster(); broadcastSnap();
+    /* 接管不重排树：大家各自把断掉的那条上行重新连到房间号就行，
+       子树原样保留。只有房主自己的直连（新连进来的）会进 S.down。 */
+    S.adoptMode = true;
+    if (S.adoptTimer) clearTimeout(S.adoptTimer);
+    S.adoptTimer = setTimeout(function () {
+      S.adoptMode = false; S.adoptTimer = null;   /* 之后有新人进出仍走正常的增量重排 */
+    }, 12000);
+    if (oldPeer) { try { oldPeer.destroy(); } catch (e) {} }
+    HO.claimPeer = null; HO.claimFailed = false;
+    /* 抢注期间可能已经有一条重连在飞，成为房主后把它关掉 */
+    S.rejoining = false;
+    broadcastRoster(); broadcastSnap();
   });
   p.on('error', function (e) {
     if (e && e.type === 'unavailable-id') { fail(); return; }
@@ -1258,33 +1299,72 @@ function claimHost() {
 
 /* 重新以访客身份连回房间（移交期间反复重试） */
 function rejoinAsGuest() {
-  if (S.role === 'host' || S.closed || S.rejoining || S.claiming) return;
+  if (S.role === 'host' || S.closed || S.rejoining) return;
   if (!S.code) return;
   S.rejoining = true;
-  safeDestroy(S.peer);
-  var p = new Peer(undefined, buildPeerOpts());
-  S.peer = p;
-  var guard = setTimeout(function () { S.rejoining = false; try { p.destroy(); } catch (e) {} }, 7000);
-  p.on('open', function (pid) {
-    S.role = 'guest'; S.myId = pid; S.joined = false;
-    S.conns = new Map(); S.down = new Map(); S.up = null;
-    wireGuestDown(p);
-    var conn = p.connect(APP + '-' + S.code, { reliable: true, serialization: 'binary' });
-    S.conns.set('host', conn);
+
+  /* 关键：优先复用现有 peer。自己的 peerId 和挂在下面的子树都还活着，
+     只需要重新建一条到新房主的上行连接，整棵子树不用动、不用重新打洞。 */
+  var p = S.peer;
+  var reusable = !!(p && !p.destroyed && !p.disconnected && p.open && !p.closed);
+
+  var tryAttach = function (peer) {
+    var conn;
+    try { conn = peer.connect(APP + '-' + S.code, { reliable: true, serialization: 'binary' }); }
+    catch (e) { S.rejoining = false; return; }
+    var done = false;
+    if (S.rejoinConn && S.rejoinConn !== conn) { try { S.rejoinConn.close(); } catch (e) {} }
+    S.rejoinConn = conn;
+    var guard = setTimeout(function () {
+      if (done) return; done = true;
+      S.rejoining = false;
+      try { conn.close(); } catch (e) {}
+    }, 3000);
     conn.on('open', function () {
-      clearTimeout(guard);
+      if (done) return; done = true; clearTimeout(guard);
+      S.conns.set('host', conn);
+      S.up = conn;
+      S.seen.set('host', Date.now());
       S.rejoining = false; S.hostLostAt = 0; S.joined = true;
-      S.up = conn; S.seen.set('host', Date.now());
-      conn.send({ t: 'hello', name: S.myName, id: pid });
+      S.role = 'guest';
+      /* 已经以访客身份连上了，就别再抢房间号了 */
+      if (HO.claimPeer) { try { HO.claimPeer.destroy(); } catch (e) {} HO.claimPeer = null; }
+      S.claiming = false;
+      conn.send({ t: 'hello', name: S.myName, id: S.myId });
       updateHeader(); updateRelayInfo();
       sysMsg('已重新连上房间');
       stopHandover();
     });
     conn.on('data', function (d) { onData(d, 'host'); });
-    conn.on('close', function () { if (!S.closed) hostLost(); });
-    conn.on('error', function () {});
+    conn.on('close', function () { if (!S.closed && S.conns.get('host') === conn) hostLost(); });
+    /* 房间里还没有人抢到号时，connect 会立刻报 peer-unavailable：
+       必须马上放开重试标志，否则要白等 8 秒才试下一次 */
+    conn.on('error', function () {
+      if (done) return; done = true; clearTimeout(guard);
+      S.rejoining = false;
+      try { conn.close(); } catch (e) {}
+    });
+  };
+
+  if (reusable) {
+    /* 顺手把已经断掉的上行清掉，避免留一条死连接当出口 */
+    if (S.up && S.up.closed) S.up = null;
+    tryAttach(p);
+    return;
+  }
+
+  safeDestroy(S.peer);
+  var np = new Peer(undefined, buildPeerOpts());
+  S.peer = np;
+  var bootGuard = setTimeout(function () { S.rejoining = false; try { np.destroy(); } catch (e) {} }, 7000);
+  np.on('open', function (pid) {
+    clearTimeout(bootGuard);
+    S.myId = pid;
+    S.conns = new Map(); S.down = new Map(); S.up = null;
+    wireGuestDown(np);
+    tryAttach(np);
   });
-  p.on('error', function () { clearTimeout(guard); S.rejoining = false; });
+  np.on('error', function () { clearTimeout(bootGuard); S.rejoining = false; });
 }
 
 /* 访客也能被别人连（房主可能把它排成某个成员的下级） */
@@ -1319,7 +1399,7 @@ try { window.__p2p = S; } catch (e) {}
    静默 30 秒 = 可疑（可能是手机切后台被节流，不踢，只把它从中继位置挪开，
    让它当叶子）；静默 5 分钟才算死，才断开。这样罕见节点掉线不会拖死整棵子树 */
 var hbTimer = null;
-var HB_MS = 8000, SUSPECT_MS = 30000, DEAD_MS = 5 * 60 * 1000, UP_STALE_MS = 45000, HOST_QUIET_MS = 16000;
+var HB_MS = 5000, SUSPECT_MS = 30000, DEAD_MS = 5 * 60 * 1000, UP_STALE_MS = 45000, HOST_QUIET_MS = 9000;
 var suspKey = '';
 
 function directConns() {
@@ -1643,6 +1723,11 @@ $('#ntClear').onclick = function () {
 function onData(d, from) {
   if (!d || typeof d !== 'object') return;
   S.seen.set(from === 'host' ? 'host' : from, Date.now());
+  /* 房主的帧会沿树往下转发，from 仍是房主 id：不论隔几跳都说明房主还活着 */
+  if (S.role === 'guest' && d.from && d.from === APP + '-' + S.code) {
+    S.seen.set('host', Date.now());
+    if (S.hoDefer) { clearTimeout(S.hoDefer); S.hoDefer = null; S.hostLostAt = 0; sysMsg('已恢复连接'); }
+  }
 
   switch (d.t) {
     case 'hello':
@@ -1655,7 +1740,9 @@ function onData(d, from) {
       if (nc && nc.open) nc.send({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
         max: S.max, relay: S.relayOn, handover: S.handover });
       broadcastRoster();
-      applyHostTree();                     /* 新人进来：重排中继树并下发 */
+      /* 接管后的 12 秒内不重排：回来的人本来就是树上的老人，各自只重建一条上行，
+         这时候重排会让所有人再断一次（这才是"卡"的来源）。人齐了再统一归位。 */
+      if (!S.adoptMode) applyHostTree();
       var jn = S.members.get(from);
       sysMsg(jn + ' 加入了');
       routeSend({ t: 'sys', text: jn + ' 加入了', skip: from });
@@ -1942,7 +2029,7 @@ function applyHostTree() {
 
 /* ---- 访客：按房主下发的拓扑改接线路 ---- */
 function applyGuestTree(d) {
-  S.treeEpoch = d.epoch || S.treeEpoch;
+  S.treeEpoch = Math.max(S.treeEpoch || 0, d.epoch || 0);
   if (d.host) S.hostId = d.host;
   var parentId = d.parent || d.host || S.hostId;
   var kids = Array.isArray(d.kids) ? d.kids.slice() : [];
@@ -1990,6 +2077,10 @@ function attachUp(pid, epoch) {
     try { conn.close(); } catch (e) {}
     S.retryN = (S.retryN || 0) + 1;
     S.retryAt = Date.now() + Math.min(60000, 12000 * S.retryN);
+    if (S.retryN > 3 && !S.closed && S.joined && !S.rejoining && !S.claiming) {
+      rejoinAsGuest();                  /* 上级没救了，直接重连房间号，省掉 14 秒干等 */
+      return;
+    }
     fallbackUp(S.retryN === 1 ? '和成员 ' + (S.members.get(pid) || pid).slice(0, 8) + ' 的连接没建起来，先走房主转发' : '');
   }
   upTimer = setTimeout(bad, 15000);

@@ -180,6 +180,19 @@ header{
 .nt-pick.del{color:var(--danger);border-color:rgba(226,100,79,.3);background:rgba(226,100,79,.08)}
 .nt-pick:active{transform:scale(.97)}
 
+.hoinfo{
+  font-size:12px;line-height:1.55;color:var(--dim);background:rgba(255,255,255,.045);
+  border:1px solid var(--line);border-radius:10px;padding:9px 11px;
+}
+.hopick{width:100%;margin:2px 0 4px}
+.hopick .hrow{display:flex;gap:4px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.hopick .hrow button{
+  flex:1;border:0;background:transparent;color:var(--dim);font-size:12.5px;font-weight:600;
+  font-family:inherit;padding:8px 4px;border-radius:9px;cursor:pointer;transition:background .18s,color .18s;
+}
+.hopick .hrow button.on{background:rgba(52,211,176,.15);color:var(--acc);box-shadow:inset 0 0 0 1px rgba(52,211,176,.22)}
+.hopick .hint{font-size:10.5px;color:var(--dim2);text-align:center;margin-top:5px}
+
 #list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px calc(12px + var(--sar)) 14px calc(12px + var(--sal));overscroll-behavior:contain;position:relative}
 .sys{text-align:center;color:#6c7480;font-size:11.5px;margin:12px 0;user-select:none;letter-spacing:.2px}
 
@@ -190,8 +203,22 @@ header{
   display:flex;align-items:center;justify-content:center;
   font-size:12.5px;font-weight:600;color:#fff;letter-spacing:0;
   background:hsl(var(--h,170) 44% 36%);
-  user-select:none;margin-bottom:2px;
+  user-select:none;margin-bottom:2px;position:relative;
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.09);
+}
+/* 房主：头像描金边 + 右下角皇冠徽标 */
+.msg .av.host{box-shadow:inset 0 0 0 1.5px rgba(246,200,106,.9),0 0 10px rgba(246,200,106,.22)}
+.msg .av .hb{
+  position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(160deg,#f9d888,#d9861c);
+  box-shadow:0 0 0 2px var(--bg),0 1px 3px rgba(0,0,0,.5);
+}
+.msg .av .hb svg{width:9px;height:9px;fill:#3a2402}
+.htag{
+  font-size:9.5px;font-weight:700;letter-spacing:.3px;vertical-align:1px;
+  color:#3a2402;background:linear-gradient(160deg,#f9d888,#e09a2c);
+  border-radius:4px;padding:0 3.5px;margin-left:1px;
 }
 .msg .stack{display:flex;flex-direction:column;min-width:0;max-width:calc(100% - 46px)}
 .msg.me .stack{align-items:flex-end}
@@ -470,6 +497,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.4 13.6a3.6 3.6 0 0 0 5.1 0l2.6-2.6a3.6 3.6 0 1 0-5.1-5.1l-1.5 1.5"/><path d="M13.6 10.4a3.6 3.6 0 0 0-5.1 0l-2.6 2.6a3.6 3.6 0 1 0 5.1 5.1l1.5-1.5"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15.4V3.6"/><path d="M7.7 7.9L12 3.6l4.3 4.3"/><path d="M5.5 13.6v5a1.9 1.9 0 0 0 1.9 1.9h9.2a1.9 1.9 0 0 0 1.9-1.9v-5"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9.2 3.4h5.6l-.9 5.1 3.1 2.6v2.1H7v-2.1l3.1-2.6z"/><path d="M12 13.2v7.4"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 8.6l4.2 3L12 5.4l4.8 6.2L21 8.6l-1.7 9.4a1.6 1.6 0 0 1-1.6 1.4H6.3a1.6 1.6 0 0 1-1.6-1.4z"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.6 19.4h3.2l9.4-9.4a2.26 2.26 0 0 0-3.2-3.2l-9.4 9.4z"/><path d="M13.2 7.6l3.2 3.2"/></symbol>
 </svg>
 
@@ -487,6 +515,13 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     <p class="sub">无需注册 · 不经服务器 · 阅后即焚</p>
     <input id="nick" maxlength="12" placeholder="你的昵称（可留空）" autocomplete="off">
     <input id="roomCode" inputmode="numeric" maxlength="6" placeholder="6 位房间号" autocomplete="off">
+    <div class="hopick">
+      <div class="hrow" id="hoPick">
+        <button type="button" data-ho="0" class="on">房主离线即解散</button>
+        <button type="button" data-ho="1">自动移交房主</button>
+      </div>
+      <div class="hint">创建时选一次，之后不能改（想换只能散房重建）</div>
+    </div>
     <div class="gbtns">
       <button id="btnCreate" class="primary">创建房间</button>
       <button id="btnJoin">加入房间</button>
@@ -574,7 +609,7 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
     <div class="row chk"><input type="checkbox" id="cfgSecure"><span>使用 wss / https</span></div>
     <label>房间人数上限（含房主，2–20，仅房主生效）<input id="cfgMax" type="number" inputmode="numeric" min="2" max="20"></label>
     <div class="row chk"><input type="checkbox" id="cfgRelay"><span>成员互助转发（房主只发几个下级，由成员接力分发，减轻房主上行压力）</span></div>
-    <div class="row chk"><input type="checkbox" id="cfgHandover"><span>房主离开后自动移交房主（关闭则房间直接解散；仅房主可改，立即生效）</span></div>
+    <div class="hoinfo" id="hoInfo">房主离线时的处理方式（创建房间时已确定）</div>
     <div class="hint" id="relayInfo"></div>
     <label>ICE 服务器（每行一个，turn 可加账号密码：<code>turn:host:port 用户 密码</code>）
       <textarea id="cfgIce" rows="5" spellcheck="false"></textarea>
@@ -902,12 +937,29 @@ function doJoin(code, name) {
   startGuest();
 }
 
+/* 创建房间时二选一：房主离线后是解散还是移交（创建后锁定，只能散房重建再选） */
+var hoPick = false;
+(function () {
+  hoPick = loadCfg().handover === true;
+  function paint() {
+    var bs = document.querySelectorAll('#hoPick button');
+    for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', (bs[i].getAttribute('data-ho') === '1') === hoPick);
+  }
+  $('#hoPick').onclick = function (e) {
+    var b = e.target.closest('button[data-ho]'); if (!b) return;
+    hoPick = b.getAttribute('data-ho') === '1';
+    paint();
+  };
+  paint();
+})();
+
 $('#btnCreate').onclick = function () {
   var code = ($('#roomCode').value || '').replace(/\D/g, '');
   if (code.length !== 6) { setGateTip('房间号必须是 6 位数字'); return; }
   clearInviteURL();
   S.code = code; S.myName = ($('#nick').value || '').trim().slice(0, 12) || '房主';
   saveNick(S.myName);
+  roomHoSet(code, hoPick);
   startHost(0);
 };
 
@@ -950,6 +1002,20 @@ function errText(e) {
   return '连接异常：' + (e && (e.message || e.type) || 'unknown');
 }
 
+/* 房间级策略：房主离线后"解散"还是"移交"，在创建那一刻定死，按房间号存在本机 */
+function roomHoKey(code) { return APP + '.ho.' + code; }
+function roomHoGet(code) {
+  try {
+    var v = localStorage.getItem(roomHoKey(code));
+    if (v === '1') return true;
+    if (v === '0') return false;
+  } catch (e) {}
+  return null;
+}
+function roomHoSet(code, v) {
+  try { localStorage.setItem(roomHoKey(code), v ? '1' : '0'); } catch (e) {}
+}
+
 /* ----------------- 房主 ----------------- */
 function startHost(attempt) {
   attempt = attempt || 0;
@@ -972,7 +1038,9 @@ function startHost(attempt) {
   p.on('open', function (pid) {
     opened = true; clearTimeout(guard);
     S.role = 'host'; S.myId = pid; S.joined = true;
-    S.handover = loadCfg().handover === true;
+    var hoSaved = roomHoGet(S.code);
+    S.handover = hoSaved === null ? hoPick : hoSaved;   /* 房间策略创建后锁定，恢复房间时沿用当时的选择 */
+    S.hoLocked = true;
     S.gen = 1; S.hostLostAt = 0;
     var nt = noticeLoad();
     S.notice = nt.text; S.noticeImg = nt.img;
@@ -1169,6 +1237,8 @@ function claimHost() {
     S.max = Math.min(20, Math.max(2, Number(sn.max) || loadCfg().max));
     S.relayOn = sn.relay === undefined ? loadCfg().relay : !!sn.relay;
     S.handover = sn.handover === undefined ? true : !!sn.handover;
+    roomHoSet(S.code, S.handover);   /* 接管的是同一个房间，策略必须延续，不能被本地默认值覆盖 */
+    S.hoLocked = true;
     S.gen = (Number(sn.gen) || 0) + 1;
     S.treeEpoch = S.gen;
     wireHostPeer(p);
@@ -2010,6 +2080,8 @@ function sysMsg(text) {
   scrollBottom();
 }
 
+function isHostFrom(from) { return from === APP + '-' + (S.code || ''); }
+
 function avatarFor(from) {
   var name = from === S.myId ? (S.myName || '我') : (S.members.get(from) || '?');
   var h = 0;
@@ -2019,6 +2091,11 @@ function avatarFor(from) {
   av.className = 'av';
   av.style.setProperty('--h', hue);
   av.textContent = (name || '?').slice(0, 1);
+  if (isHostFrom(from)) {
+    av.classList.add('host');
+    av.title = '房主';
+    av.insertAdjacentHTML('beforeend', '<i class="hb"><svg><use href="#i-crown"/></svg></i>');
+  }
   return av;
 }
 
@@ -2032,9 +2109,10 @@ function bubble(from, ts, mid) {
   el.dataset.mid = mid;
 
   var who = mine ? '我' : (S.members.get(from) || '对方');
+  var hostTag = isHostFrom(from) ? '<b class="htag">房主</b>' : '';
   var stack = document.createElement('div');
   stack.className = 'stack';
-  stack.innerHTML = '<div class="meta"><span class="who">' + esc(who) + '</span><span class="time">' + hhmm(ts) + '</span></div><div class="body"></div>';
+  stack.innerHTML = '<div class="meta"><span class="who">' + esc(who) + hostTag + '</span><span class="time">' + hhmm(ts) + '</span></div><div class="body"></div>';
 
   el.appendChild(avatarFor(from));
   el.appendChild(stack);
@@ -3030,9 +3108,15 @@ function openSettings() {
   $('#cfgIce').value = c.ice.join('\n');
   $('#cfgMax').value = c.max;
   $('#cfgRelay').checked = c.relay !== false;
-  var ho = S.joined ? !!S.handover : c.handover === true;
-  $('#cfgHandover').checked = ho;
-  $('#cfgHandover').disabled = !!(S.joined && S.role !== 'host');
+  var hoi = $('#hoInfo');
+  if (S.joined) {
+    hoi.textContent = S.handover
+      ? '本房间：房主离线后自动移交房主（创建时确定，不可修改）'
+      : '本房间：房主离线后房间解散（创建时确定，不可修改）';
+  } else {
+    hoi.textContent = (hoPick ? '新房默认：房主离线后自动移交房主' : '新房默认：房主离线后房间解散')
+      + '（在首页创建前可切换，房间建好后不能改）';
+  }
   updateRelayInfo();
   $('#modalSet').classList.add('on');
 }
@@ -3050,15 +3134,14 @@ $('#cfgSave').onclick = function () {
     secure: $('#cfgSecure').checked,
     max: Math.min(20, Math.max(2, Number($('#cfgMax').value) || DEF_CFG.max)),
     relay: $('#cfgRelay').checked,
-    handover: $('#cfgHandover').checked,
+    handover: S.joined ? !!S.handover : hoPick,   /* 只作为下次建房的默认值，改不了当前房间 */
     ice: ice.length ? ice : DEF_CFG.ice.slice()
   });
   $('#modalSet').classList.remove('on');
   if (S.joined && S.role === 'host') {
-    S.handover = $('#cfgHandover').checked;
     S.max = Math.min(20, Math.max(2, Number($('#cfgMax').value) || DEF_CFG.max));
     broadcastRoster(); broadcastSnap();
-    toast(S.handover ? '已开启自动移交：房主离开时房间交给在线成员' : '已关闭自动移交：房主离开时房间解散');
+    toast('已保存');
   } else {
     toast('已保存，重新进入房间后生效');
   }

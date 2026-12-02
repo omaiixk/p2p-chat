@@ -11,14 +11,18 @@
 - 分块传输 + DataChannel 背压控制（12KB/块，1MB 高水位）
 - 闪照叠加 canvas 水印（昵称 + peerId 尾号 + 时间），截图可追溯
 - 切后台自动遮罩，防无意识泄露
-- 移动端适配：安全区、动态视口高度（iOS 键盘）、16px 输入字号防缩放、长按菜单抑制
+- 手机端双平台适配（详见下节），可「添加到主屏幕」当 App 用
 
 ## 目录
 
 ```
-index.html            单页应用
-vendor/peerjs.min.js  PeerJS 1.5.4（已内置，不依赖 CDN）
-.nojekyll             关闭 GitHub Pages 的 Jekyll 处理
+index.html              单页应用
+vendor/peerjs.min.js    PeerJS 1.5.4（已内置，不依赖 CDN）
+manifest.webmanifest    安卓可安装配置
+icon-192/512.png        普通图标
+icon-maskable-512.png   安卓自适应图标（安全区内留白）
+icon-180.png            iOS 主屏图标
+.nojekyll               关闭 GitHub Pages 的 Jekyll 处理
 ```
 
 ## 本地运行
@@ -43,6 +47,36 @@ git push -u origin main
 
 3. 仓库 **Settings → Pages → Source: Deploy from a branch → main / (root) → Save**
 4. 等待约 1 分钟，访问 `https://<你的用户名>.github.io/p2p-chat/`
+
+## 手机端适配
+
+同一份代码，运行时用 UA 打上 `html.ios` / `html.android` 类，再分别走不同分支。
+
+**两个平台共通**
+
+- 视口用 `visualViewport` 实时同步：高度写进 `--vh`，纵向偏移写进 `--vvt`，键盘弹出/收起、地址栏伸缩都不再顶飞输入框
+- 四个方向的安全区变量（`--sat/sab/sal/sar`）铺满 header、列表、输入栏、弹层、闪照层，刘海屏与横屏左右黑边都不压内容
+- 关掉双击缩放与 300ms 点击延迟（`touch-action:manipulation`），输入框保持 16px 防 iOS 自动放大
+- 长按时屏蔽系统菜单与文本选择，复制改由长按菜单「复制文字」完成
+- 输入框回车即发送（`isComposing` 兜住中文候选词确认），换行用 Shift+Enter
+- 附件面板拆成「拍照 / 录像 / 相册选图 / 相册选视频 / 闪照」，`capture` 属性只对当次生效，用完立刻摘掉
+
+**iOS 专项**
+
+- `-webkit-touch-callout:none` 关掉长按系统菜单；`format-detection` 关掉电话号码自动识别
+- `apple-mobile-web-app-*` + `black-translucent`：加到主屏后全屏运行，状态栏内容延伸到顶部安全区
+- 视频加 `playsinline` / `webkit-playsinline`，不再被强制丢进全屏播放器
+- 音频录制优先 `audio/mp4`（AAC），iOS 与安卓都能直接解码
+- iOS 17+ 设 `navigator.audioSession.type = 'playback'`，静音键拨下也能听到语音
+- 键盘动画约 300ms，`focusin/focusout` 后延迟 340ms 再校正视口
+
+**安卓专项**
+
+- `manifest.webmanifest` + maskable 图标，Chrome「添加到主屏幕」后以独立窗口运行，没有地址栏
+- 关键动作（发送、长按、录音开始/结束、收到消息）调用 `navigator.vibrate` 做震动反馈
+- `interactive-widget=resizes-content`，键盘弹出时布局视口一起缩，不用等 JS 校正
+- 视频补 `x5-playsinline` / `x5-video-player-type=h5`，微信、QQ 内置浏览器不劫持全屏
+- 窄屏（≤375px）与横屏矮屏（≤520px）各有一套字号、头像、按钮尺寸的微调
 
 ## 房间机制
 

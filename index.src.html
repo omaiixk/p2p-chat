@@ -4175,34 +4175,12 @@ function drawFlash(canvas, blob) {
     canvas.style.height = h + 'px';
     var ctx = canvas.getContext('2d');
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    if (!flashOwn) drawWatermark(ctx, canvas.width, canvas.height);
     URL.revokeObjectURL(url);
   };
   img.onerror = function () { URL.revokeObjectURL(url); toast('闪照没显示出来'); };
   img.src = url;
 }
 
-function drawWatermark(ctx, w, h) {
-  var tail = (S.myId || '').slice(-6);
-  var text = S.myName + ' · ' + tail + ' · ' + new Date().toLocaleString('zh-CN', { hour12: false });
-  ctx.save();
-  var fs = Math.max(11, Math.round(w / 34));
-  ctx.font = fs + 'px -apple-system,BlinkMacSystemFont,sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.15)';
-  ctx.shadowColor = 'rgba(0,0,0,.45)';
-  ctx.shadowBlur = 3;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  var stepX = Math.round(ctx.measureText(text).width * 1.5);
-  var stepY = Math.round(fs * 5);
-  ctx.translate(w / 2, h / 2);
-  ctx.rotate(-Math.PI / 6);
-  var R = Math.max(w, h);
-  for (var y = -R; y <= R; y += stepY) {
-    for (var x = -R; x <= R; x += stepX) ctx.fillText(text, x, y);
-  }
-  ctx.restore();
-}
 
 function closeFlashSilent() {
   flashFid = null;

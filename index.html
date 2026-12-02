@@ -709,7 +709,20 @@ function $(s) { return document.querySelector(s); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) {
   return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
 }); }
-function uid() { return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4); }
+/* 消息 / 相册 / 闪照的全局唯一 id：优先加密随机 UUID（同一毫秒并发也不会撞号），
+   https 与 localhost 都有；http 局域网等不安全上下文退到 getRandomValues，最后才退 Math.random */
+function uid() {
+  try {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    if (window.crypto && crypto.getRandomValues) {
+      var b = new Uint8Array(16); crypto.getRandomValues(b);
+      var s = '';
+      for (var i = 0; i < 16; i++) s += ('0' + b[i].toString(16)).slice(-2);
+      return s;
+    }
+  } catch (e) {}
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-6) + Math.random().toString(36).slice(2, 6);
+}
 function ic(name, cls) {
   return '<svg class="ic' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
 }
@@ -2003,7 +2016,8 @@ function deliver(d) {
     case 'file-end': endIncoming(d.fid); break;
     case 'file-abort': abortIncoming(d.fid, d.reason); break;
     case 'file-cancel': abortIncoming(d.fid, 'cancel'); break;
-    case 'flash-burned': if (!(S.flash.get(d.fid) || {}).own) burnLocal(d.fid, false); break;
+    /* 旧版对端可能还在广播「这张烧了」：忽略即可，每人一份各看各的 */
+    case 'flash-burned': break;
     case 'recall': onRecall(d); break;
     case 'sys':
       if (d.skip && d.skip === S.myId) break;
@@ -2486,7 +2500,7 @@ function runJob(job) {
         body.classList.add('fb');
         var selfRec = { blob: blob, ttl: FLASH_TTL, el: el, mid: mid, timer: null, own: true };
         selfRec.timer = setTimeout(function () {
-          if (S.flash.has(fid)) burnLocal(fid, false);
+          if (S.flash.has(fid)) burnLocal(fid);
         }, FLASH_PENDING);
         S.flash.set(fid, selfRec);
         body.querySelector('button').onclick = function () { openFlash(fid); };
@@ -2664,7 +2678,7 @@ function endIncoming(fid) {
     var rec = { blob: blob, ttl: meta.ttl || FLASH_TTL, el: el, mid: meta.mid, timer: null };
     rec.timer = setTimeout(function () {
       if (S.flash.has(fid)) {
-        burnLocal(fid, true);
+        burnLocal(fid);
         toast('闪照超时未查看，已销毁');
       }
     }, FLASH_PENDING);
@@ -2919,14 +2933,14 @@ function closeFlash() {
   if (!flashFid) return;
   var fid = flashFid;
   closeFlashSilent();
-  burnLocal(fid, !flashOwn);
+  burnLocal(fid);
   toast('闪照已销毁');
 }
 
-/* 销毁本地副本，气泡变「已查看」，并通知对端（自己发的不用通知） */
-function burnLocal(fid, notify) {
+/* 销毁本地这一份，气泡变「已查看」。闪照是"每人一份、各看一次"：
+   只烧自己手里的副本，不广播——别人看不看、我怎么知道，都不影响他那一份 */
+function burnLocal(fid) {
   var rec = S.flash.get(fid);
-  var own = !!(rec && rec.own);
   if (rec) {
     clearTimeout(rec.timer);
     S.flash.delete(fid);
@@ -2938,7 +2952,6 @@ function burnLocal(fid, notify) {
     var body = el.querySelector('.body');
     if (body) { body.innerHTML = flashBubbleHTML(true); body.classList.add('fb'); }
   }
-  if (notify && !own) routeSend({ t: 'flash-burned', fid: fid });
 }
 
 /* ================= 消息撤回 ================= */

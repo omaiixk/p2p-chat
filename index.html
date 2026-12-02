@@ -256,9 +256,12 @@ header{
 .voice .vdur{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;flex:0 0 auto}
 
 /* 闪照按钮 */
-.flashbtn{display:flex;align-items:center;gap:9px;background:rgba(255,255,255,.055);border:1px dashed rgba(255,255,255,.16);border-radius:13px;padding:12px 16px;color:#cfd6e2;font-size:13.5px;transition:background .15s}
-.flashbtn .ic{width:16px;height:16px;opacity:.85}
-.flashbtn:active{background:rgba(255,255,255,.11)}
+.flashbtn{display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:10px 16px;color:#e7ecf4;font-size:13.5px;font-weight:500;transition:background .15s}
+.flashbtn .ic{width:15px;height:15px;opacity:.75}
+.flashbtn:active{background:rgba(255,255,255,.14)}
+.flashdone{display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05);border-radius:12px;padding:9px 14px;color:var(--dim2);font-size:12.5px}
+.flashdone .ic{width:14px;height:14px;opacity:.7}
+.msg .body.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
 
 /* ============ 输入区 ============ */
 #composer{flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal));background:rgba(14,17,22,.94);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line)}
@@ -318,15 +321,13 @@ header{
 #flashLayer.hide{filter:blur(30px) brightness(.18)}
 #flashCanvas{max-width:100%;max-height:82vh;display:block}
 #flashBar{position:absolute;left:0;top:0;height:2px;width:100%;background:linear-gradient(90deg,#ff9a7a,#e2644f);z-index:3;transition:width 1s linear}
-#flashTop{
-  position:absolute;top:0;left:0;right:0;z-index:2;
-  padding:calc(14px + var(--sat)) calc(16px + var(--sar)) 16px calc(16px + var(--sal));
-  display:flex;align-items:center;gap:10px;color:#fff;font-size:13px;
-  background:linear-gradient(180deg,rgba(0,0,0,.8),transparent);
+#flashCount{
+  position:absolute;top:calc(22px + var(--sat));left:50%;transform:translateX(-50%);z-index:2;
+  display:flex;align-items:baseline;gap:4px;padding:7px 14px;border-radius:999px;
+  background:rgba(255,255,255,.10);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
 }
-#flashTop .ic{width:17px;height:17px;opacity:.9}
-#flashTimer{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700;color:#ff7b60;font-size:14px}
-#flashClose{color:#fff;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,.13)}
+#flashCount b{font-size:17px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums;line-height:1}
+#flashCount i{font-style:normal;font-size:11.5px;color:rgba(255,255,255,.66)}
 #flashHint{position:absolute;bottom:calc(26px + var(--sab));color:#6d7583;font-size:12px;z-index:2;letter-spacing:.3px}
 
 /* ============ 预览 ============ */
@@ -605,14 +606,9 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
 <!-- ================= 闪照 ================= -->
 <div id="flashLayer">
   <div id="flashBar"></div>
-  <div id="flashTop">
-    <button id="flashClose" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
-    <svg class="ic"><use href="#i-lock"/></svg>
-    <span>阅后即焚</span>
-    <span id="flashTimer">10s</span>
-  </div>
+  <div id="flashCount"><b id="flashTimer">5</b><i>秒后销毁</i></div>
   <canvas id="flashCanvas"></canvas>
-  <div id="flashHint">关闭或倒计时结束即销毁</div>
+  <div id="flashHint">轻触关闭 · 关闭即销毁</div>
 </div>
 
 <!-- ================= 图片预览 ================= -->
@@ -664,7 +660,7 @@ var CHUNK = 12 * 1024;             // 单块 12KB，避开 PeerJS 内部 16300 �
 var FILE_MAX = 20 * 1024 * 1024;   // 单文件上限 20MB
 var HIGH = 1 << 20;                // 背压高水位 1MB
 var LOW = 256 << 10;               // 背压低水位 256KB
-var FLASH_TTL = 10;                // 闪照默认查看秒数
+var FLASH_TTL = 5;                 // 闪照查看秒数（和 QQ 一致）
 var FLASH_PENDING = 5 * 60 * 1000; // 闪照未打开自动销毁
 var RECALL_WINDOW = 2 * 60 * 1000; // 撤回时限：2 分钟
 var RECALL_KEEP = 10 * 60 * 1000;  // 待补发撤回指令的保留时长
@@ -1632,7 +1628,7 @@ function deliver(d) {
     case 'file-end': endIncoming(d.fid); break;
     case 'file-abort': abortIncoming(d.fid, d.reason); break;
     case 'file-cancel': abortIncoming(d.fid, 'cancel'); break;
-    case 'flash-burned': burnLocal(d.fid, false); break;
+    case 'flash-burned': if (!(S.flash.get(d.fid) || {}).own) burnLocal(d.fid, false); break;
     case 'recall': onRecall(d); break;
     case 'sys':
       if (d.skip && d.skip === S.myId) break;
@@ -2099,7 +2095,14 @@ function runJob(job) {
       // 发送端把内容挂到自己气泡上（闪照不挂，本地即丢弃）
       if (kind === 'flash') {
         var body = el.querySelector('.body');
-        body.innerHTML = '<div class="ph"><div class="row">' + ic('lock') + '<span>闪照已发送 · 阅后即焚</span></div></div>';
+        body.innerHTML = flashBubbleHTML(false);
+        body.classList.add('fb');
+        var selfRec = { blob: blob, ttl: FLASH_TTL, el: el, mid: mid, timer: null, own: true };
+        selfRec.timer = setTimeout(function () {
+          if (S.flash.has(fid)) burnLocal(fid, false);
+        }, FLASH_PENDING);
+        S.flash.set(fid, selfRec);
+        body.querySelector('button').onclick = function () { openFlash(fid); };
         el.dataset.fid = fid;
         return;
       }
@@ -2269,7 +2272,8 @@ function endIncoming(fid) {
 
   if (meta.kind === 'flash') {
     var body = el.querySelector('.body');
-    body.innerHTML = '<button class="flashbtn">' + ic('lock') + '<span>闪照 · 点击查看一次</span></button>';
+    body.innerHTML = flashBubbleHTML(false);
+    body.classList.add('fb');
     var rec = { blob: blob, ttl: meta.ttl || FLASH_TTL, el: el, mid: meta.mid, timer: null };
     rec.timer = setTimeout(function () {
       if (S.flash.has(fid)) {
@@ -2441,13 +2445,19 @@ function stopRec() {
   try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
 }
 
-/* ================= 闪照 ================= */
-var flashFid = null, flashIv = null;
+/* ================= 闪照（QQ 风格：气泡常驻，看一次即焚） ================= */
+var flashFid = null, flashIv = null, flashOwn = false;
+
+function flashBubbleHTML(done) {
+  if (done) return '<div class="flashdone">' + ic('lock') + '<span>闪照已查看</span></div>';
+  return '<button class="flashbtn" title="点击查看，仅能看一次">' + ic('lock') + '<span>闪照</span></button>';
+}
 
 function openFlash(fid) {
   var rec = S.flash.get(fid);
-  if (!rec) return toast('闪照已失效');
+  if (!rec) return toast('闪照已查看');
   flashFid = fid;
+  flashOwn = !!rec.own;
 
   var layer = $('#flashLayer');
   layer.classList.add('on');
@@ -2467,11 +2477,11 @@ function openFlash(fid) {
   });
 
   var left = rec.ttl;
-  $('#flashTimer').textContent = left + 's';
+  $('#flashTimer').textContent = left;
   clearInterval(flashIv);
   flashIv = setInterval(function () {
     left--;
-    $('#flashTimer').textContent = Math.max(left, 0) + 's';
+    $('#flashTimer').textContent = Math.max(left, 0);
     if (left <= 0) closeFlash(true);
   }, 1000);
 }
@@ -2492,7 +2502,7 @@ function drawFlash(canvas, blob) {
     canvas.style.height = h + 'px';
     var ctx = canvas.getContext('2d');
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    drawWatermark(ctx, canvas.width, canvas.height);
+    if (!flashOwn) drawWatermark(ctx, canvas.width, canvas.height);
     URL.revokeObjectURL(url);
   };
   img.onerror = function () { URL.revokeObjectURL(url); toast('闪照渲染失败'); };
@@ -2523,6 +2533,7 @@ function drawWatermark(ctx, w, h) {
 
 function closeFlashSilent() {
   flashFid = null;
+  flashOwn = false;
   clearInterval(flashIv); flashIv = null;
   var layer = $('#flashLayer');
   layer.classList.remove('on');
@@ -2540,28 +2551,26 @@ function closeFlash(expired) {
   if (!flashFid) return;
   var fid = flashFid;
   closeFlashSilent();
-  burnLocal(fid, true);
+  burnLocal(fid, !flashOwn);
   if (expired) toast('闪照已销毁');
 }
 
-/* 销毁本地副本 + 删除气泡 + 通知对端 */
+/* 销毁本地副本，气泡变「已查看」，并通知对端（自己发的不用通知） */
 function burnLocal(fid, notify) {
   var rec = S.flash.get(fid);
+  var own = !!(rec && rec.own);
   if (rec) {
     clearTimeout(rec.timer);
     S.flash.delete(fid);
     rec.blob = null;
-    if (rec.el && rec.el.parentNode) rec.el.remove();
   }
   var el = $('.msg[data-fid="' + fid + '"]');
   if (el) {
-    var mid = el.dataset.mid;
-    var m = S.msgs.get(mid);
-    if (m && m.url) URL.revokeObjectURL(m.url);
-    S.msgs.delete(mid);
-    el.remove();
+    el.classList.add('flash-done');
+    var body = el.querySelector('.body');
+    if (body) { body.innerHTML = flashBubbleHTML(true); body.classList.add('fb'); }
   }
-  if (notify) routeSend({ t: 'flash-burned', fid: fid });
+  if (notify && !own) routeSend({ t: 'flash-burned', fid: fid });
 }
 
 /* ================= 消息撤回 ================= */
@@ -2782,7 +2791,7 @@ menuEl.addEventListener('click', function (e) {
 window.addEventListener('resize', closeMsgMenu);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', closeMsgMenu);
 
-$('#flashClose').onclick = function () { closeFlash(false); };
+$('#flashLayer').onclick = function () { closeFlash(false); };
 
 /* 切后台时遮住闪照内容 */
 document.addEventListener('visibilitychange', function () {

@@ -392,3 +392,24 @@
 
 **实测**：reload→自动回房；navigate→停在首页并显示横条（尽管只离开几秒）；
 at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新加入→正常发起连接，房间不在时报"房间不存在"；× →收掉横条、房号记忆保留。
+
+## iOS 键盘打开后整页抖动（已修）
+
+**现象**：iOS 打开输入法后页面可被拖动，一拖就"被强行压下来"，来回抖。
+
+**原因**：键盘弹起时 iOS 会平移可视视口（`visualViewport.offsetTop > 0`）把输入框露出来。
+旧代码在 `visualViewport` 的 `scroll` 里立刻 `scrollTo(0,0)` + 归零各层 scrollTop，
+浏览器为了保持输入框可见又滚回去，一推一拉就是持续抖动。
+
+**改法**：不抢了，改成跟随。
+- `--vh` 仍取 `visualViewport.height`（键盘高度），`--vvt` 取 `visualViewport.offsetTop`
+- `#gate / #app / .modal` 统一 `top: var(--vvt); height: var(--vh)`，铺满可视视口
+- `visualViewport` 的 `scroll` 只 `syncVH()`，不再 `resetScroll()`
+- 滚动归零只在"键盘已经收起"（`document.activeElement` 不是输入框）时做一次
+- `#gate` 补 `overscroll-behavior:contain`，首页滚到底不把整页带着走
+
+**为什么不会双移**：iOS 下 `position:fixed` 是按布局视口定位的，可视视口平移时它跟着跑，
+所以要用 offsetTop 补回来；若平移发生在 `pageYOffset` 上，offsetTop 本就是 0，补 0 不影响。
+
+**验证限制**：云主机上没有 iOS 设备，只用 Chrome 手工设 `--vh=600px / --vvt=80px` 核对了
+输入栏贴住"键盘上沿"（bottom=672=80+600-8）、回到常规态 `--vvt` 归 0 无残留。真机手感待实测。

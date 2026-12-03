@@ -92,7 +92,7 @@ input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
 .ic-fill{fill:currentColor;stroke:none}
 
 /* ============ 入口 ============ */
-#gate{position:fixed;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;padding:26px;padding-top:calc(26px + var(--sat));padding-bottom:calc(26px + var(--sab));overflow-y:auto;-webkit-overflow-scrolling:touch}
+#gate{position:fixed;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;padding:26px;padding-top:calc(26px + var(--sat));padding-bottom:calc(26px + var(--sab));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .gwrap{width:100%;max-width:350px;text-align:center}
 .logo{
   width:70px;height:70px;margin:0 auto 20px;border-radius:23px;
@@ -722,6 +722,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .gback .gbl{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .gback .gbl b{font-size:13px;font-weight:600;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gback .gbl b span{font-variant-numeric:tabular-nums;letter-spacing:.06em;color:var(--acc)}
+/* 键盘弹出时 iOS 会把"可视视口"滚到别处（为了把输入框顶出来）。
+   与其抢着把页面滚回 0，不如让这几块铺满可视视口、跟着它走：
+   用户看到的就永远是正确的，也不会和浏览器来回拉扯。 */
+#gate,#app,.modal{top:var(--vvt);bottom:auto;height:var(--vh)}
 .gback .gbl i{font-style:normal;font-size:11.5px;color:var(--dim2)}
 .gback #btnRejoin{flex:none;height:32px;padding:0 13px;border-radius:9px;border:0;
   background:var(--acc);color:var(--acc-ink);font-size:12.5px;font-weight:600;font-family:inherit}
@@ -1410,7 +1414,7 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } ca
 /* 思路：页面本身做成不可滚动的画布（html,body 固定），键盘只改 --vh。
    不去碰 offsetTop、也不做位移补偿 —— iOS 的"自动滚动让输入框可见"因为没有可滚区域
    直接失效，输入框就稳定贴在键盘上沿，不会跳到屏幕外。 */
-var lastH = 0, vvRaf = 0;
+var lastH = 0, lastTop = 0, vvRaf = 0;
 
 function applyViewport() {
   var vv = window.visualViewport;
@@ -1420,10 +1424,20 @@ function applyViewport() {
   if (h < 240) return;           // 键盘动画的中间态，丢掉，避免高度瞬间塌陷
   /* 键盘开合是几十上百像素的跳变；滑动的时候 visualViewport 会有一两个像素的抖动，
      每次都改 --vh 就是整页重排，看着像"卡卡的抖"。留 6px 容差。 */
-  if (h === lastH) return;
-  if (lastH && Math.abs(h - lastH) < 6) return;
-  lastH = h;
-  rootEl.style.setProperty('--vh', h + 'px');
+  if (h !== lastH && (!lastH || Math.abs(h - lastH) >= 6)) {
+    lastH = h;
+    rootEl.style.setProperty('--vh', h + 'px');
+  }
+  /* 键盘弹起时 iOS 会自己把页面滚一段（offsetTop > 0），让输入框露出来。
+     以前我们在 scroll 里立刻 scrollTo(0,0) 把它按回去，浏览器又滚回来，
+     一推一拉就是用户看到的"页面被强行压下来、一直抖"。
+     现在不按了：界面整体下移同样的距离，贴在可视视口上。 */
+  var top = Math.round((vv && vv.offsetTop) || 0);
+  if (top < 0) top = 0;
+  if (top !== lastTop) {
+    lastTop = top;
+    rootEl.style.setProperty('--vvt', top + 'px');
+  }
 }
 function syncVH() {
   if (vvRaf) return;
@@ -1441,15 +1455,20 @@ window.addEventListener('pageshow', function () { resetScroll(); syncVH(); });
 window.addEventListener('orientationchange', function () { setTimeout(function () { resetScroll(); syncVH(); }, 260); });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', syncVH);
-  window.visualViewport.addEventListener('scroll', function () { syncVH(); resetScroll(); });
+  /* 只跟着走，不 resetScroll —— 和浏览器抢滚动就是抖动的来源 */
+  window.visualViewport.addEventListener('scroll', syncVH);
 }
 /* 键盘动画结束后再校正一次：iOS 约 300ms，安卓 200ms 左右 */
 var kbTimer = null;
+function typingNow() {
+  var a = document.activeElement;
+  return !!a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.isContentEditable);
+}
 function afterKeyboard() {
-  resetScroll();
   clearTimeout(kbTimer);
   kbTimer = setTimeout(function () {
-    resetScroll();
+    /* 键盘还开着就绝不归零滚动：那正是把页面"压下来"的那一下 */
+    if (!typingNow()) resetScroll();
     syncVH();
     if (S.joined) scrollBottom(true);
   }, IS_IOS ? 320 : 200);

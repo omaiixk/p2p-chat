@@ -1355,6 +1355,13 @@ function loadCfg() {
 }
 function saveCfg(c) { LS.put(APP + '.cfg', c); }
 
+var SIG_ALT = { host: 'peerjs-server.onrender.com', port: 443, path: '/', key: 'peerjs', secure: true };
+var sigAlt = false;                 /* 官方信令连不上时，自动切一次备用节点 */
+function useAltSignal() {
+  if (sigAlt) return false;
+  sigAlt = true;
+  return true;
+}
 function buildPeerOpts() {
   var c = loadCfg();
   var servers = c.ice.map(function (line) { return parseIceLine(line); }).filter(Boolean);
@@ -1376,6 +1383,10 @@ function buildPeerOpts() {
   if (c.host) {
     o.host = c.host; o.port = Number(c.port) || 443;
     o.path = c.path || '/'; o.key = c.key || 'peerjs'; o.secure = !!c.secure;
+  }
+  if (sigAlt) {
+    o.host = SIG_ALT.host; o.port = SIG_ALT.port;
+    o.path = SIG_ALT.path; o.key = SIG_ALT.key; o.secure = SIG_ALT.secure;
   }
   return o;
 }
@@ -2064,7 +2075,14 @@ function startHost(attempt) {
   S.peer = p;
   var opened = false;
   var guard = setTimeout(function () {
-    if (!opened) { roomFail(TXT_RETRY, p); }
+    if (!opened) {
+      if (useAltSignal()) {
+        safeDestroy(p);
+        setTimeout(function () { startHost(attempt); }, 200);
+        return;
+      }
+      roomFail(TXT_RETRY, p);
+    }
   }, 15000);
 
   p.on('open', function (pid) {
@@ -2110,6 +2128,12 @@ function startHost(attempt) {
       return;
     }
     if (e.type === 'peer-unavailable') return;
+    if (!opened && useAltSignal()) {
+      clearTimeout(guard);
+      safeDestroy(p);
+      setTimeout(function () { startHost(attempt); }, 200);
+      return;
+    }
     roomFail(errText(e));
   });
 
@@ -2174,6 +2198,11 @@ function startGuest() {
   }
   var guard = setTimeout(function () {
     if (!S.joined) {
+      if (useAltSignal()) {
+        safeDestroy(p);
+        startGuest();
+        return;
+      }
       giveUp();
     }
   }, 25000);
@@ -2190,6 +2219,13 @@ function startGuest() {
       if (joinEp > ROOM_EPOCH_MAX) { joinEp = 0; }
     }
     if (joinTries > ROOM_EPOCH_MAX + 1) {
+      /* 这趟信令上一个房间都没找到：换另一条信令线路再扫一遍 */
+      if (useAltSignal()) {
+        clearTimeout(guard);
+        safeDestroy(p);
+        startGuest();
+        return;
+      }
       giveUp();
       return;
     }
@@ -2237,6 +2273,12 @@ function startGuest() {
 
   p.on('error', function (e) {
     if (e.type === 'peer-unavailable') return;   /* 这一代空着：交给 conn 的错误回调试下一代 */
+    if (!S.joined && useAltSignal()) {
+      clearTimeout(guard);
+      safeDestroy(p);
+      startGuest();
+      return;
+    }
     giveUp();
   });
 }

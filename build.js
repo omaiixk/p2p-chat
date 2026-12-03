@@ -26,7 +26,8 @@ if (DEV_TOOLS) {
       enq: enqueue, src: srcOf, serve: serveSrc, want: wantVoice, srcs: S.srcs, inc: S.incoming,
       active: S.activeSrc, score: scoreOffer, served: noteServed,
       swap: function (fid) { var it = S.incoming.get(fid); if (it) askOther(fid, it); return !!it; },
-      swapCnt: S.swapCnt, swapCool: S.swapCool, black: S.srcBlack, offers: S.offers };
+      swapCnt: S.swapCnt, swapCool: S.swapCool, black: S.srcBlack, offers: S.offers,
+      ho: HO, lost: hostLost, roomPeerId: roomPeerId };
   } catch (e) {}
 }`;
 

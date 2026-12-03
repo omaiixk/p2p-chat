@@ -1802,10 +1802,21 @@ function roomHoSet(code, v) {
   LS.set(roomHoKey(code), v ? '1' : '0');
 }
 
+/* ---- 房间代次：房号不变，底层 peerId 可以换一代 ----
+   房主浏览器崩溃时，PeerServer 上那条 socket 可能还没判死，
+   `p2pcn-房号` 会一直占着：抢注撞 unavailable-id，重连也没人应答。
+   老逻辑 24 秒后停止抢注、只剩无限重连，房间就此卡死。
+   现在允许换一代 id（-r1、-r2…）绕开幽灵，房号和邀请链接都不变。 */
+var ROOM_EPOCH_MAX = 6;
+function roomPeerId(code, ep) {
+  return APP + '-' + code + (ep > 0 ? '-r' + ep : '');
+}
+
 /* ----------------- 房主 ----------------- */
 function startHost(attempt) {
   attempt = attempt || 0;
   S.closed = false;
+  S.roomEpoch = resuming ? Math.min(ROOM_EPOCH_MAX, attempt) : 0;
   var lastEp = resuming ? ((loadLastRoom() || {}).ep || 0) : 0;
   S.max = loadCfg().max;
   S.brief = loadCfg().brief;
@@ -1814,7 +1825,7 @@ function startHost(attempt) {
   S.shadowId = ''; S.isShadow = false; S.desk = new Set();
   S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
   setGateBusy(true, resuming ? TR('正在恢复房间 ') + S.code + '…' : TR('正在创建房间…'));
-  var id = APP + '-' + S.code;
+  var id = roomPeerId(S.code, S.roomEpoch || 0);
   var opts = buildPeerOpts();
   var p;
   try { p = new Peer(id, opts); } catch (e) { roomFail(errText(e)); return; }
@@ -1854,7 +1865,10 @@ function startHost(attempt) {
   p.on('error', function (e) {
     clearTimeout(guard);
     if (e.type === 'unavailable-id') {
-      if (attempt < 1) {
+      /* 恢复房间时多试几代：旧页面可能还占着号，换一代就能立刻回来，
+         不必让用户对着"被占用"干等服务器清理 */
+      var cap = resuming ? ROOM_EPOCH_MAX : 1;
+      if (attempt < cap) {
         safeDestroy(p);
         setTimeout(function () { startHost(attempt + 1); }, 500);
         return;
@@ -1918,15 +1932,34 @@ function startGuest() {
     if (!S.joined) {
       roomFail(TR('连不上：可能房主已经走了，也可能他的页面挂着没退。换个号，或者等一分钟再试。'), p);
     }
-  }, 8000);
+  }, 25000);
 
   p.on('open', function (pid) {
     S.role = 'guest'; S.myId = pid;
-    var conn = p.connect(APP + '-' + S.code, { reliable: true, serialization: 'binary' });
+  var joinEp = 0, joinTries = 0;
+  function dialHost() {
+    if (S.joined || S.closed) return;
+    if (joinTries++ > 0) {
+      joinEp++;
+      if (joinEp > ROOM_EPOCH_MAX) { joinEp = 0; }
+    }
+    if (joinTries > ROOM_EPOCH_MAX + 1) {
+      clearTimeout(guard);
+      roomFail(TR('房间不存在，或房主已经离开'), p);
+      return;
+    }
+    S.roomEpoch = joinEp;
+    var conn = p.connect(roomPeerId(S.code, joinEp), { reliable: true, serialization: 'binary' });
     S.conns.set('host', conn);
+    /* 某一代占着号却不应答（幽灵）：1.2 秒没连上就试下一代，不能干等 */
+    var dialGuard = setTimeout(function () {
+      if (S.joined || S.closed) return;
+      try { conn.close(); } catch (e) {}
+      dialHost();
+    }, 1200);
 
     conn.on('open', function () {
-      clearTimeout(guard);
+      clearTimeout(guard); clearTimeout(dialGuard);
       S.up = conn;                       /* 树还没下发前，先按星型走房主 */
       S.seen.set('host', Date.now());
       S.epoch = lastEp || Date.now();
@@ -1945,18 +1978,24 @@ function startGuest() {
     conn.on('data', function (d) { onData(d, 'host'); });
     conn.on('close', function () {
       if (S.closed) return;
+      if (!S.joined) { clearTimeout(dialGuard); setTimeout(dialHost, 250); return; }   /* 这一代没人，试下一代 */
       updateHeader();
       hostLost();
     });
-    conn.on('error', function () {});
+    conn.on('error', function () { if (!S.joined) { clearTimeout(dialGuard); setTimeout(dialHost, 250); } });
+  }
+  dialHost();
   });
 
   wireGuestDown(p);
 
   p.on('error', function (e) {
     if (e.type === 'peer-unavailable') {
-      clearTimeout(guard);
-      roomFail(TR('房间不存在，或房主已经离开'));
+      /* 房号每一代都没人应，才算真的不存在；只是某一代空着就继续往下找 */
+      if (joinEp >= ROOM_EPOCH_MAX) {
+        clearTimeout(guard);
+        roomFail(TR('房间不存在，或房主已经离开'));
+      }
       return;
     }
     clearTimeout(guard); roomFail(errText(e));
@@ -2016,7 +2055,8 @@ function takeoverRank() {
 /* 房主没了：开自动移交就选一个人抢注房间号，否则房间就此结束 */
 /* claimTries：这一节点已经抢过几次（有上限，不是失败一次就出局）
    deadline：抢注的总时限，过了就只重连、不再去争房间号 */
-var HO = { timer: null, tries: 0, canClaim: false, claimPeer: null, claimTries: 0, deadline: 0 };
+var HO = { timer: null, tries: 0, canClaim: false, claimPeer: null, claimTries: 0, deadline: 0,
+           epoch: 0, rejoinFails: 0, lastRejoinFail: 0 };
 var HO_MAX_CLAIM = 4;      /* 每个节点最多抢 4 次 */
 var HO_CLAIM_MS = 24000;   /* 24 秒还没人抢到，就谁也别抢了，专心重连 */
 var HO_FIRST_MS = 150;     /* 判定房主没了以后，第一拍几乎立刻打出去 */
@@ -2078,6 +2118,18 @@ function handoverStep() {
   var cap = HO.tries === 1 ? 0 : (HO.tries <= 2 ? 4 : 99);
   var rankCap = HO.tries === 1 ? 2 : (HO.tries === 2 ? 5 : 1e9);
   var rank = takeoverRank();
+  /* 约 10 秒没人抢到号、重连也一直落空 = 原房号大概率被幽灵占着。
+     全员推进到下一代：绕开占用，重新允许抢注，房间号不变。 */
+  if (HO.rejoinFails >= 8 && Date.now() - (HO.lastRejoinFail || 0) < 3000) {
+    HO.rejoinFails = 0;
+    if (HO.epoch < ROOM_EPOCH_MAX) {
+      HO.epoch++;
+      S.roomEpoch = HO.epoch;
+      HO.deadline = Date.now() + HO_CLAIM_MS;   /* 新一代重新给抢注窗口 */
+      HO.claimTries = 0;
+      sysMsg('原房号连不上，正在重建…');
+    }
+  }
   var inTime = !HO.deadline || Date.now() < HO.deadline;
   /* 第一拍只放排序最靠前的那个叶子去抢，其余人这一拍一个信令都不发。
      N-1 个人同时去撞"还空着的房间号"，全都会拿到 peer-unavailable，
@@ -2103,7 +2155,7 @@ function claimHost() {
   S.claiming = true;
   /* 另开一个 Peer 去抢房间号，抢不到也只销毁这一个：现有 peerId 与挂在下面的
      子树全程不受影响，失败成本只是一次信令往返 */
-  var p = new Peer(APP + '-' + S.code, buildPeerOpts());
+  var p = new Peer(roomPeerId(S.code, HO.epoch || 0), buildPeerOpts());
   HO.claimPeer = p;
   var done = false;
   var fail = function (taken) {
@@ -2157,6 +2209,7 @@ function claimHost() {
     roomHoSet(S.code, S.handover);   /* 接管的是同一个房间，策略必须延续，不能被本地默认值覆盖 */
     S.hoLocked = true;
     S.gen = (Number(sn.gen) || 0) + 1;
+    S.roomEpoch = HO.epoch || 0;
     S.treeEpoch = S.gen;
     S.hostSince = Date.now();          /* 这一任房主从此刻算起，之前的都算"前任" */
     /* 新房主抢注的是上一任房主的同一个 peerId，光比 id 分不出谁是谁：
@@ -2236,16 +2289,22 @@ function rejoinAsGuest() {
   var p = S.peer;
   var reusable = !!(p && !p.destroyed && !p.disconnected && p.open && !p.closed);
 
+  var noteRejoinFail = function () {
+    HO.rejoinFails = (HO.rejoinFails || 0) + 1;
+    HO.lastRejoinFail = Date.now();
+  };
+
   var tryAttach = function (peer) {
     var conn;
-    try { conn = peer.connect(APP + '-' + S.code, { reliable: true, serialization: 'binary' }); }
-    catch (e) { S.rejoining = false; return; }
+    try { conn = peer.connect(roomPeerId(S.code, HO.epoch || 0), { reliable: true, serialization: 'binary' }); }
+    catch (e) { S.rejoining = false; noteRejoinFail(); return; }
     var done = false;
     if (S.rejoinConn && S.rejoinConn !== conn) { try { S.rejoinConn.close(); } catch (e) {} }
     S.rejoinConn = conn;
     var guard = setTimeout(function () {
       if (done) return; done = true;
       S.rejoining = false;
+      noteRejoinFail();                 /* 对面占着号却不应答：这就是幽灵 */
       try { conn.close(); } catch (e) {}
       rejoinSoon();
     }, 800);
@@ -2277,6 +2336,7 @@ function rejoinAsGuest() {
     conn.on('error', function () {
       if (done) return; done = true; clearTimeout(guard);
       S.rejoining = false;
+      noteRejoinFail();
       try { conn.close(); } catch (e) {}
       rejoinSoon();
     });
@@ -2986,6 +3046,9 @@ function onData(d, from) {
       S.members = new Map((d.members || []).map(function (m) { return [m.id, m.name]; }));
       if (d.max) S.max = d.max;
       if (typeof d.handover === 'boolean') S.handover = d.handover;
+      if (typeof d.re === 'number' && d.re !== (S.roomEpoch || 0)) {
+        S.roomEpoch = d.re; HO.epoch = d.re;
+      }
       var genChanged = false;
       if (d.gen && d.gen !== S.gen) { S.gen = d.gen; genChanged = true; }
       if (typeof d.hs === 'number' && d.hs !== S.hostSince) {
@@ -3551,7 +3614,8 @@ function broadcastRoster() {
   S.conns.forEach(function (c, id) {
     if (S.members.has(id)) members.push({ id: id, name: S.members.get(id) });
   });
-  fanout({ t: 'roster', members: members, max: S.max, handover: S.handover, gen: S.gen, hs: S.hostSince });
+  fanout({ t: 'roster', members: members, max: S.max, handover: S.handover, gen: S.gen, hs: S.hostSince,
+           re: S.roomEpoch || 0 });
   updateHeader();
 }
 

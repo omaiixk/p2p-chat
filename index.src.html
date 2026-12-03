@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#08090c">
+<!-- 不写 theme-color：Safari 会拿它去涂状态栏和底部工具栏，填 #08090c 就是那条黑边。
+     去掉之后工具栏变成半透明磨砂，直接透出页面顶部的光，和拼多多那张的效果同一个原理。 -->
 <meta name="color-scheme" content="dark">
 <meta name="format-detection" content="telephone=no,email=no,address=no">
 <!-- iOS 全屏 / 状态栏 / 主屏图标 -->
@@ -92,7 +93,7 @@ body{
   /* 光晕画在 body 上：body 是铺满视口的那一层，画在 html 上会被它整个盖掉
      （状态栏发黑就是这个原因——html 的渐变根本没露出来）。 */
   background:
-    radial-gradient(150% 62% at 50% -6%,rgba(58,226,189,.28),rgba(40,140,118,.13) 34%,rgba(16,58,50,.05) 58%,rgba(8,9,12,0) 82%),
+    radial-gradient(185% 70% at 50% -6%,rgba(58,226,189,.28),rgba(40,140,118,.14) 34%,rgba(16,58,50,.055) 58%,rgba(8,9,12,0) 82%),
     radial-gradient(95% 30% at 50% 100%,rgba(52,211,176,.06),rgba(8,9,12,0) 72%),
     var(--bg);
   font:15px/1.55 system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Microsoft YaHei",sans-serif;

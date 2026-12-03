@@ -2321,6 +2321,7 @@ function wireGuestDown(p) {
       onData(d, conn.peer);
     });
     conn.on('close', function () {
+      if (S.conns.get(conn.peer) === conn) S.conns.delete(conn.peer);   /* 别留死连接 */
       if (S.down.get(conn.peer) === conn) {
         S.down.delete(conn.peer);
         S.txq.delete(conn.peer);
@@ -4622,8 +4623,16 @@ function onFilePull(d) {
     var total = Math.max(1, Math.ceil(srcOf(d.fid).blob.size / CHUNK));
     /* 手里已经有路就用现成的；没有就先按树开传，洞打通后后面的块自动改走直连 */
     var box = { conn: directTo(d.from) };
-    pushVideoTo(d.fid, d.from, d.mid || '', d.have ? b64ToBits(d.have, total) : null, box);
+    var pr = pushVideoTo(d.fid, d.from, d.mid || '', d.have ? b64ToBits(d.have, total) : null, box);
     if (!box.conn) dialDirect(d.from, function (c) { if (c) box.conn = c; });
+    /* 双中心是所有人的上游：这一单要是没连上、只能沿树爬，就顺手在
+       一个已经连着的核心邻居那儿留一份，下一个要的人两跳就能拿到 */
+    if (S.role === 'host' || S.isShadow) {
+      Promise.resolve(pr).then(function () {
+        if (box.dir || S.pullAbort.has(d.fid)) return;
+        setTimeout(function () { mirrorBig(d.fid, d.from, d.mid || ''); }, 1500);
+      });
+    }
   }, 70 + Math.random() * 180);
 }
 
@@ -4644,9 +4653,11 @@ function directTo(pid) {
 
 function canDial(pid) {
   if (!pid || pid === S.myId) return false;
-  if (S.role === 'host' || S.isShadow) return false;   /* 房主 / 影子连着一圈，不占他们名额 */
+  /* 不往双中心打洞：入站连接在房主/影子那边走的是"新人入群"分支，
+     一个老成员打进来会被登记成树子节点。双中心自己缺数据时改走树。 */
   if (pid === S.hostId || pid === S.shadowId) return false;
   if (!S.members.has(pid)) return false;
+  if (S.dconn.size >= 2) return false;                 /* 同时最多两条，别把信令和带宽打满 */
   return true;
 }
 
@@ -4740,7 +4751,7 @@ function pushVideoTo(fid, to, mid, have, box) {
   S.pushing.add(fid);
   S.pullAbort.delete(fid);
   var send = function (d) {
-    if (box && box.conn && box.conn.open && sendDirect(box.conn, d)) return;
+    if (box && box.conn && box.conn.open && sendDirect(box.conn, d)) { box.dir = 1; return; }
     routeSend(d);
   };
   send({ t: 'file-begin', fid: fid, mid: mid || '', to: to, pull: 1,
@@ -4770,6 +4781,24 @@ function pushVideoTo(fid, to, mid, have, box) {
     if (S.pullAbort.has(fid)) return;
     send({ t: 'file-end', fid: fid, to: to });
   }).catch(function () { S.pushing.delete(fid); });
+}
+
+/* 双中心兜底镜像：把刚推完的那份交给一个已有边的核心邻居。
+   只对大文件做，只做一次，镜像自己收完就成了新的源（onFilePull 走 srcOf） */
+function mirrorBig(fid, exceptId, mid) {
+  var v = srcOf(fid);
+  if (!v || !v.blob || v.blob.size < 256 * 1024) return;
+  if (!S.members.has(exceptId)) return;
+  var pick = null;
+  S.conns.forEach(function (c, pid) {
+    if (pick || !c || !c.open) return;
+    if (pid === exceptId || pid === S.myId) return;
+    if (!S.members.has(pid)) return;
+    if (S.coreSet && S.coreSet.size && !S.coreSet.has(pid)) return;
+    pick = { pid: pid, conn: c };
+  });
+  if (!pick) return;
+  pushVideoTo(fid, pick.pid, mid || '', null, { conn: pick.conn });
 }
 
 /* 有人接单了：其他源立刻停，别再往同一个人身上打一份 */

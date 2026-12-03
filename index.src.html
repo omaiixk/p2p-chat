@@ -83,9 +83,15 @@ html{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:cont
 /* 光晕画在 body 上：body 是铺满视口的那一层，画在 html 上会被它整个盖掉
    （上一版状态栏发黑就是这个原因——html 的渐变根本没露出来）。
    圆心压在屏幕顶边，所以状态栏那一条是整个页面最亮的地方。 */
-body{overflow:visible;position:relative}
+body{
+  overflow:visible;position:relative;height:auto;
+  /* Safari 展开底部工具栏时仍会合成工具栏后面的页面像素。
+     body 不能只高 100%，否则滚上去后背景提前结束，露出 html 的黑色。
+     首页正常文档向下多铺 160px；聊天锁壳在下面恢复 100%。 */
+  min-height:calc(100vh + 160px);min-height:calc(100dvh + 160px);
+}
 /* 进房之后整页锁死：这时唯一的滚动是消息列表，页面本身一点都不动 */
-body.lock{position:relative;height:100%;overflow:hidden}
+body.lock{position:relative;height:100%;min-height:100%;overflow:hidden}
 /* iOS 地址栏收起不做"给页面 1px 滚动"那套：页面一旦可滚，
    Safari 的原生滚动就会和固定壳互相拉扯（表现为内容被裁一半、下面一大片空）。
    保持整页不可滚，界面自己贴住可视视口。 */
@@ -118,7 +124,7 @@ input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
 /* ============ 入口 ============ */
 /* 首页比屏幕多一点高度（+56px），这样任何一次上滑都能让 Safari 把底部地址栏收成最窄。
    这里敢留这点余量，是因为首页是普通文档流：多出来的部分只是被滚掉，不会有东西被裁。 */
-#gate{position:relative;z-index:2;display:flex;min-height:calc(100% + 56px);padding:26px;padding-top:calc(26px + var(--sat));padding-bottom:calc(26px + var(--sab))}
+#gate{position:relative;z-index:2;display:flex;min-height:calc(100vh + 56px);min-height:calc(100dvh + 56px);padding:26px;padding-top:calc(26px + var(--sat));padding-bottom:calc(26px + var(--sab))}
 /* margin:auto 而不是父级 align/justify center：键盘把可视区压矮、内容超出时，
    居中会让顶部被裁在屏幕外且滚不回去；auto 边距在这种情况下归零，能正常滚到顶 */
 .gwrap{width:100%;max-width:350px;text-align:center;margin:auto}

@@ -628,3 +628,13 @@ background-color 也会被涂成实色。
 - 聊天页 header 本身不再整栏 backdrop-filter；磨砂移到 absolute 的 `header::before`，
   用 mask 让上半部保留模糊、下半部渐隐。header 与 pseudo 都是 absolute，不参与 Safari fixed 取色。
 - 顶栏暗色叠加从 42%/30% 降至 16%/3%，底部分隔线也减弱。
+
+### 2026-12-03 首页上滑后的底部黑缺口
+
+根因：html 有自己的深色背景，body 只有 100% 高；上滑后 body 背景提前结束，
+Safari 底部工具栏一带露出的就是根元素底色，看起来是一条纯黑缺口。
+
+修复：首页 body 改为 auto 高并 `min-height:100dvh + 160px`，让正常文档背景继续铺到
+底部工具栏后面；`#gate` 的最小高度同步改成视口单位（父级 auto 高后百分比不再可靠），
+布局保持原样。`body.lock` 恢复 `height/min-height:100%`，聊天页仍是 100% 锁壳。
+实测 960px 视口：文档高 1120，滚到底 body.bottom=960 正好覆盖视口底；聊天页 docH=960、scrollY=0。

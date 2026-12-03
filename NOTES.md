@@ -426,3 +426,12 @@ at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新�
 且负坐标区域滚不到。再加一层兜底：`gateFit()` 量 `gwrap.offsetHeight + 上下 padding` 是否大于 `#gate.clientHeight`，
 超了就进 `#gate.tight`（`align-items:flex-start` + `margin:0 auto`），从顶部排。
 在 `syncVH` 的 rAF、面板开合、邀请链接、`gateBack` 后都重算。实测 400px 高时 `tight=true`、`logo top=26`。
+
+**后续 4**：用户反馈"其他页面也一样"。排查后统一了口径：
+
+1) 浮层尺寸不再用 `vh`（那是布局视口，键盘不会让它变小），改用 `calc(var(--vh) * N)`：
+   `.sheet` 88% / `.pin-text` 40% / `#flashCanvas` 82% / `.pic,.vid` 44%（窄屏 62%）。
+   以前键盘一开，设置面板仍是 0.88×960≈845px 高，顶部被顶出屏幕，而 `.modal` 自己不滚，那截就够不着。
+2) `fitSafe()` 统一测量：首页 `.gwrap`、所有 `.modal.on` 里的 `.sheet`，超过容器高度就加 `.tight`
+   （`align-items:flex-start` + 浮层可滚）。打开面板、`syncVH` 的 rAF 都调用。
+3) 实测 420px 视口：设置面板 `sheetTop=50 h=370 modalH=420`（贴着底、头部完整），首页 380px 时 `tight=true`、`logoTop=26`。

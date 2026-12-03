@@ -172,7 +172,7 @@ header{
   flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;
   max-height:calc(3 * 1.5em + 2px);overflow:hidden;
 }
-#pin.open .pin-text{max-height:40vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#pin.open .pin-text{max-height:calc(var(--vh) * .4);overflow-y:auto;-webkit-overflow-scrolling:touch}
 .pin-thumb{
   flex:0 0 auto;width:64px;height:64px;border-radius:10px;object-fit:contain;
   border:1px solid var(--line2);background:#0b0b0b;
@@ -266,8 +266,8 @@ header{
 .ph.err b{display:none}
 
 /* 媒体 */
-.pic{display:block;max-width:100%;max-height:44vh;border-radius:13px;object-fit:contain;background:#05070a}
-.vid{display:block;max-width:100%;max-height:44vh;border-radius:13px;background:#05070a}
+.pic{display:block;max-width:100%;max-height:calc(var(--vh) * .44);border-radius:13px;object-fit:contain;background:#05070a}
+.vid{display:block;max-width:100%;max-height:calc(var(--vh) * .44);border-radius:13px;background:#05070a}
 .vph{position:relative;display:block;width:min(58vw,272px);aspect-ratio:16/9;background:#0a0c10;border-radius:13px;overflow:hidden}
 .vcover{width:100%;height:100%;object-fit:cover;display:block}
 .vnone{background:linear-gradient(135deg,#171a21,#262b36)}
@@ -383,6 +383,9 @@ header{
 /* ============ 弹层 ============ */
 .modal{position:fixed;inset:0;background:rgba(3,5,8,.66);display:none;align-items:flex-end;justify-content:center;z-index:60;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
 .modal.on{display:flex;animation:fadeIn .16s ease}
+/* 面板比可视区还高时（键盘顶上来最常见）贴底会把头部和把手挤出屏幕，
+   且浮层本身不滚，那段就永远够不着。tight 时改为顶部对齐并让浮层可滚。 */
+.modal.tight{align-items:flex-start;overflow-y:auto}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 .modal .hint{font-size:12px;line-height:1.5;color:var(--dim);background:var(--surface2);
   border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:2px 0 12px;word-break:break-word}
@@ -390,7 +393,7 @@ header{
   width:100%;max-width:520px;background:var(--surface);
   border-radius:24px 24px 0 0;border-top:1px solid var(--line2);
   padding:16px 18px calc(18px + var(--sab));
-  max-height:88vh;overflow-y:auto;
+  max-height:calc(var(--vh) * .88);overflow-y:auto;
   box-shadow:0 -24px 60px rgba(0,0,0,.5);
   animation:slideUp .22s cubic-bezier(.22,1,.36,1);
 }
@@ -444,7 +447,7 @@ header{
   touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
 #flashLayer.on{display:flex}
 #flashLayer.hide{filter:blur(30px) brightness(.18)}
-#flashCanvas{max-width:100%;max-height:82vh;display:block;opacity:0;transition:opacity .06s}
+#flashCanvas{max-width:100%;max-height:calc(var(--vh) * .82);display:block;opacity:0;transition:opacity .06s}
 #flashLayer.show #flashCanvas{opacity:1}
 #flashHold{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#7b8493;font-size:13px;letter-spacing:.6px;pointer-events:none}
 #flashHold .ic{width:30px;height:30px;opacity:.55}
@@ -541,7 +544,7 @@ img{-webkit-user-drag:none;user-drag:none}
 }
 /* 横屏矮屏 */
 @media (orientation:landscape) and (max-height:520px){
-  .pic,.vid{max-height:62vh}
+  .pic,.vid{max-height:calc(var(--vh) * .62)}
   #gate{padding-top:calc(14px + var(--sat));padding-bottom:calc(14px + var(--sab))}
   .logo{width:52px;height:52px;border-radius:17px;margin-bottom:12px}
   h1{font-size:20px}
@@ -1446,18 +1449,28 @@ function applyViewport() {
     rootEl.style.setProperty('--vvt', top + 'px');
   }
 }
-/* 首页内容是否已经比可视区高：高了就顶到上面排，能滚到最顶 */
-function gateFit() {
-  var g = $('#gate'); if (!g) return;
-  var w = g.querySelector('.gwrap'); if (!w) return;
-  var cs = getComputedStyle(g);
-  var pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-  var need = w.offsetHeight + pad;
-  g.classList.toggle('tight', need > g.clientHeight + 1);
+/* 内容比可视区高时切成"从顶部排"：居中/贴底都会把上半截裁到屏幕外，
+   而且容器自己滚不回负坐标，那截就永远露不出来。所有浮层走同一套判定。 */
+function fitSafe() {
+  var g = $('#gate');
+  if (g && g.style.display !== 'none') {
+    var w = g.querySelector('.gwrap');
+    if (w) {
+      var cs = getComputedStyle(g);
+      var pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      g.classList.toggle('tight', w.offsetHeight + pad > g.clientHeight + 1);
+    }
+  }
+  var ms = document.querySelectorAll('.modal.on');
+  for (var i = 0; i < ms.length; i++) {
+    var m = ms[i], sh = m.querySelector('.sheet');
+    if (!sh) continue;
+    m.classList.toggle('tight', sh.offsetHeight > m.clientHeight + 1);
+  }
 }
 function syncVH() {
   if (vvRaf) return;
-  vvRaf = requestAnimationFrame(function () { vvRaf = 0; applyViewport(); gateFit(); });
+  vvRaf = requestAnimationFrame(function () { vvRaf = 0; applyViewport(); fitSafe(); });
 }
 /* 把可能被浏览器顶出去的那点滚动量归零 */
 function resetScroll() {
@@ -1545,7 +1558,7 @@ function gateMode(m) {
   if (m === 'create' && !/^\d{6}$/.test($('#newCode').value || '')) rollCode();
   if (m === 'join') setTimeout(function () { try { $('#roomCode').focus(); } catch (e) {} }, 70);
   setGateTip('');
-  gateFit();
+  fitSafe();
 }
 function gateBack() {
   var g = $('#gate');
@@ -1560,7 +1573,7 @@ function gateBack() {
   var gi = $('#gateIntro'); if (gi) { gi.hidden = true; gi.textContent = ''; }
   setGateTip('');
   blurCode();
-  gateFit();
+  fitSafe();
 }
 $('#btnModeCreate').onclick = function () { gateMode('create'); };
 $('#btnModeJoin').onclick = function () { gateMode('join'); };
@@ -1751,7 +1764,7 @@ function applyInvite(code) {
   var gi = $('#gateIntro'), gd = introFromURL();
   gi.hidden = !gd;
   gi.textContent = gd;
-  gateFit();
+  fitSafe();
 }
 
 /* ---- 上次房间记忆：刷新后自动回到群里 ---- */
@@ -3024,6 +3037,7 @@ function openNoticeEditor() {
   NT_HD = S.noticeHd || '';
   ntCount(); ntImgUI();
   $('#modalNotice').classList.add('on');
+  fitSafe();
   setTimeout(function () { try { t.focus(); } catch (e) {} }, 180);
 }
 function ntCount() {
@@ -7011,6 +7025,7 @@ function openSettings() {
   var sh = document.querySelector('#modalSet .sheet');
   if (sh) { sh.style.transform = ''; sh.style.opacity = ''; }
   $('#modalSet').classList.add('on');
+  fitSafe();
   var sb = document.querySelector('#modalSet .set-body');
   if (sb) sb.scrollTop = 0;              /* 显示之后再归零：display:none 时设了不生效 */
 }

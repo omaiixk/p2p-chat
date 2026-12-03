@@ -96,6 +96,11 @@ input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
 /* margin:auto 而不是父级 align/justify center：键盘把可视区压矮、内容超出时，
    居中会让顶部被裁在屏幕外且滚不回去；auto 边距在这种情况下归零，能正常滚到顶 */
 .gwrap{width:100%;max-width:350px;text-align:center;margin:auto}
+/* 空间不够时（键盘顶上来、横屏、小屏）改从顶部开始排。
+   iOS Safari 的 flex 居中在溢出时会把顶部挤到负坐标，且那道滚动区滚不回去，
+   图标就永远露不出来——所以不靠居中算法自己"变聪明"，直接换排版。 */
+#gate.tight{align-items:flex-start}
+#gate.tight .gwrap{margin:0 auto}
 .logo{
   width:70px;height:70px;margin:0 auto 20px;border-radius:23px;
   background:linear-gradient(150deg,#4ee0bd,#178a74);
@@ -1441,9 +1446,18 @@ function applyViewport() {
     rootEl.style.setProperty('--vvt', top + 'px');
   }
 }
+/* 首页内容是否已经比可视区高：高了就顶到上面排，能滚到最顶 */
+function gateFit() {
+  var g = $('#gate'); if (!g) return;
+  var w = g.querySelector('.gwrap'); if (!w) return;
+  var cs = getComputedStyle(g);
+  var pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  var need = w.offsetHeight + pad;
+  g.classList.toggle('tight', need > g.clientHeight + 1);
+}
 function syncVH() {
   if (vvRaf) return;
-  vvRaf = requestAnimationFrame(function () { vvRaf = 0; applyViewport(); });
+  vvRaf = requestAnimationFrame(function () { vvRaf = 0; applyViewport(); gateFit(); });
 }
 /* 把可能被浏览器顶出去的那点滚动量归零 */
 function resetScroll() {
@@ -1531,6 +1545,7 @@ function gateMode(m) {
   if (m === 'create' && !/^\d{6}$/.test($('#newCode').value || '')) rollCode();
   if (m === 'join') setTimeout(function () { try { $('#roomCode').focus(); } catch (e) {} }, 70);
   setGateTip('');
+  gateFit();
 }
 function gateBack() {
   var g = $('#gate');
@@ -1545,6 +1560,7 @@ function gateBack() {
   var gi = $('#gateIntro'); if (gi) { gi.hidden = true; gi.textContent = ''; }
   setGateTip('');
   blurCode();
+  gateFit();
 }
 $('#btnModeCreate').onclick = function () { gateMode('create'); };
 $('#btnModeJoin').onclick = function () { gateMode('join'); };
@@ -1735,6 +1751,7 @@ function applyInvite(code) {
   var gi = $('#gateIntro'), gd = introFromURL();
   gi.hidden = !gd;
   gi.textContent = gd;
+  gateFit();
 }
 
 /* ---- 上次房间记忆：刷新后自动回到群里 ---- */

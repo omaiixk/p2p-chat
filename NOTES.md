@@ -421,3 +421,8 @@ at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新�
 
 另加 `?diag=1` 浮层（默认不出现），直接读 `vv.h / offTop / pageTop / innerH / pgY / --vh / --vvt / app 矩形`，
 真机键盘问题在桌面复现不出来，只能靠它回读现场数值。
+
+**后续 3**：`margin:auto` 在 Chrome 已能让顶部归零（`gwrap.top=26`），但 Safari 的 flex 居中在溢出时仍可能把内容挤到负坐标，
+且负坐标区域滚不到。再加一层兜底：`gateFit()` 量 `gwrap.offsetHeight + 上下 padding` 是否大于 `#gate.clientHeight`，
+超了就进 `#gate.tight`（`align-items:flex-start` + `margin:0 auto`），从顶部排。
+在 `syncVH` 的 rAF、面板开合、邀请链接、`gateBack` 后都重算。实测 400px 高时 `tight=true`、`logo top=26`。

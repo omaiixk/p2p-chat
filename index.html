@@ -1307,6 +1307,7 @@ var S = {
   hdWant: new Map(),                   /* fid|tier -> { ts }：我请求过、还没到的 */
   hdCool: new Map(),                   /* fid|tier -> ts：应答冷却，防同一张图被反复索要 */
   vids: new Map(),                     /* fid -> { blob, cover, mime, ts }：我手里有原件的视频，能应答别人 */
+  srcs: new Map(),                     /* fid -> { blob, mime, kind, dur, ts }：长语音原件，点开才给 */
   pullWant: new Map(),                 /* fid -> ts：我正在拉、还没到 */
   pullAns: new Map(),                  /* fid -> ts：我刚应答过，别重复推 */
   pullStop: new Map(),                 /* fid -> srcId：这一轮已经被谁接单 */
@@ -3931,7 +3932,7 @@ function pump() {
   if (S.sending || !S.queue.length) return;
   S.sending = true;
   var job = S.queue.shift();
-  runJob(job).catch(function (e) {
+  Promise.resolve(runJob(job)).catch(function (e) {
     console.error(e);
     toast('发送失败：' + (e && e.message || e));
   }).then(function () {
@@ -3966,6 +3967,8 @@ function runJob(job) {
   /* 图片走三档：520 缩略随消息走，1024 中清点开才拉，1600 原图再点一次才拉。
      群聊里最贵的从来不是"看得清"，是"每条消息都把原图推给所有人"。 */
   if (kind === 'video') return sendVideoJob(fid, mid, ts, blob, mime, name, dur);
+  if (kind === 'voice' && blob.size > LAZY_VOICE)
+    return sendVoiceLazy(fid, mid, ts, blob, mime, dur);
 
   var prep;
   if (kind === 'image') {
@@ -4233,6 +4236,7 @@ function beginIncoming(d) {
   if (d.lazy) {
     if (d.to && d.to !== S.myId) return;
     if ($('.msg[data-fid="' + d.fid + '"]')) return;
+    if (d.kind === 'voice') { voiceLazyBubble(d); return; }
     videoBubble({ from: d.from, ts: d.ts, mid: d.mid, fid: d.fid,
                   dur: d.dur || 0, cover: d.cover || '', size: d.size || 0 });
     histPut({ id: d.mid, room: S.code, ts: d.ts, from: d.from,
@@ -4244,7 +4248,7 @@ function beginIncoming(d) {
   var exist = $('.msg[data-fid="' + d.fid + '"]');
   if (d.pull) {
     if (d.to && d.to !== S.myId) return;
-    var doneV = S.vids.get(d.fid);
+    var doneV = srcOf(d.fid);
     if (doneV && doneV.blob) {                 /* 已经收完了，后来的源别再开一份 */
       routeSend({ t: 'pull-stop', fid: d.fid, src: d.from });
       return;
@@ -4324,13 +4328,27 @@ function endIncoming(fid) {
       if (el) setVideoTip(el, TR('已收到 ') + Math.round(it.got / meta.size * 100) + '%' + TR('，点一下继续'));
       return;
     }
+    var isVoice = meta.kind === 'voice';
     var vb;
-    try { vb = new Blob([it.buf], { type: meta.mime || 'video/mp4' }); } catch (e) { return; }
+    try { vb = new Blob([it.buf], { type: meta.mime || (isVoice ? 'audio/mp4' : 'video/mp4') }); }
+    catch (e) { return; }
     it.buf = null;
+    S.pullWant.delete(fid);
+    S.pullCache.delete(fid);
+    if (isVoice) {
+      S.srcs.set(fid, { blob: vb, mime: meta.mime || 'audio/mp4', kind: 'voice',
+                        ts: Date.now(), dur: meta.dur || 0 });
+      trimMap(S.srcs, VID_KEEP);
+      var vel = el || $('.msg[data-fid="' + fid + '"]');
+      if (vel) {
+        vel.classList.remove('ph-only');
+        attachMedia(vel, 'voice', vb, meta.mime || 'audio/mp4', meta.dur || 0, {});
+      }
+      return;
+    }
     S.vids.set(fid, { blob: vb, cover: '', mime: meta.mime || 'video/mp4',
                       ts: Date.now(), dur: meta.dur || 0 });
     trimMap(S.vids, VID_KEEP);
-    S.pullCache.delete(fid);
     if (el) playLocalVideo(el, fid);
     return;
   }
@@ -4418,6 +4436,9 @@ function abortLocal(fid) {
 /* 视频不进聊天流。进房只广播封面和大小，谁点开谁去要，
    避免一段 20MB 的视频被"所有人各收一份"把房主上行打死 */
 var VID_KEEP = 3;
+/* 长语音也走"点开才传"：2KB/s 下 40KB 约 20 秒，短语音照旧随消息广播，
+   一按就能听，不让人等 */
+var LAZY_VOICE = 40 * 1024;
 
 /* 块位图：只传"我已有哪几块"，1700 块也就 300 来个字符 */
 function bitsToB64(seen) {
@@ -4494,6 +4515,46 @@ function videoBubble(o) {
   return el;
 }
 
+/* 长语音占位：只显示时长，点一下才去要 */
+function voiceLazyBubble(d) {
+  var el = bubble(d.from, d.ts, d.mid);
+  el.dataset.fid = d.fid;
+  var body = el.querySelector('.body');
+  body.innerHTML = '<div class="vz"><button class="vbtn" type="button">' + ic('play', 'ic-fill') +
+    '</button><span class="vdur">' + fmtDur(d.dur || 0) + '</span>' +
+    '<span class="vtip">' + esc(TR('点击收听')) + '</span></div>';
+  regMsg(d.mid, el, d.from, d.ts, 'voice', d.fid);
+  var tap = function (e) { e.stopPropagation(); wantVoice(d.fid, d.mid, el); };
+  body.onclick = tap;
+  histPut({ id: d.mid, room: S.code, ts: d.ts, from: d.from,
+            name: S.members.get(d.from) || '', kind: 'voice', dur: d.dur, cnt: 0 });
+  scrollBottom();
+  return el;
+}
+
+function wantVoice(fid, mid, el) {
+  var own = srcOf(fid);
+  if (own && own.blob) {
+    attachMedia(el, 'voice', own.blob, own.mime, own.dur, {});
+    var r = S.msgs.get(mid);
+    if (r && r.audio) r.audio.play().catch(function () {});
+    return;
+  }
+  if (S.incoming.has(fid)) { setVideoTip(el, TR('正在接收…')); return; }
+  var pw = S.pullWant.get(fid);
+  if (pw && Date.now() - pw < 25000) { setVideoTip(el, TR('正在找源…')); return; }
+  S.pullWant.set(fid, Date.now());
+  setVideoTip(el, TR('正在找源…'));
+  var pc = S.pullCache.get(fid);
+  if (pc && pc.seen) routeSend({ t: 'file-pull', fid: fid, mid: mid || '', have: bitsToB64(pc.seen) });
+  else routeSend({ t: 'file-pull', fid: fid, mid: mid || '' });
+  setTimeout(function () {
+    if (!S.pullWant.has(fid)) return;
+    S.pullWant.delete(fid);
+    if (!srcOf(fid)) setVideoTip(el, TR('没找到在线的人，稍后再试'));
+  }, 30000);
+}
+
 function setVideoTip(el, t) {
   var s = el && el.querySelector('.vtip');
   if (s) s.textContent = t || '';
@@ -4546,7 +4607,7 @@ function wantVideo(fid, mid, el) {
 /* 别人在要：我有原件就接，但要错开一点，别几个人同时推同一段 */
 function onFilePull(d) {
   if (!d.fid || d.from === S.myId) return;
-  var v = S.vids.get(d.fid);
+  var v = srcOf(d.fid);
   if (!v || !v.blob) return;
   if (S.pushing.has(d.fid)) return;
   var last = S.pullAns.get(d.fid) || 0;
@@ -4554,11 +4615,11 @@ function onFilePull(d) {
   S.pullAns.set(d.fid, Date.now());
   trimMap(S.pullAns, 64);
   setTimeout(function () {
-    if (!S.vids.get(d.fid)) return;
+    if (!srcOf(d.fid)) return;
     if (S.pushing.has(d.fid)) return;
     var stop = S.pullStop.get(d.fid);
     if (stop && stop.src !== S.myId && Date.now() - stop.ts < 6000) return;   /* 别人接单了，让给他 */
-    var total = Math.max(1, Math.ceil(S.vids.get(d.fid).blob.size / CHUNK));
+    var total = Math.max(1, Math.ceil(srcOf(d.fid).blob.size / CHUNK));
     /* 手里已经有路就用现成的；没有就先按树开传，洞打通后后面的块自动改走直连 */
     var box = { conn: directTo(d.from) };
     pushVideoTo(d.fid, d.from, d.mid || '', d.have ? b64ToBits(d.have, total) : null, box);
@@ -4647,8 +4708,32 @@ function sweepDirect() {
   });
 }
 
-function pushVideoTo(fid, to, mid, have, box) {
+/* 长语音：只广播时长和大小，谁点开谁再来要。发送端自己立刻能听 */
+function sendVoiceLazy(fid, mid, ts, blob, mime, dur) {
+  S.srcs.set(fid, { blob: blob, mime: mime, kind: 'voice', dur: dur, ts: ts });
+  trimMap(S.srcs, VID_KEEP);
+  var total = Math.max(1, Math.ceil(blob.size / CHUNK));
+  var el = placeholderBubble({ from: S.myId, ts: ts, mid: mid, fid: fid, kind: 'voice' });
+  histPut({ id: mid, room: S.code, ts: ts, from: S.myId, name: S.myName,
+            kind: 'voice', dur: dur, cnt: 0 });
+  attachMedia(el, 'voice', blob, mime, dur, {});
+  routeSend({ t: 'file-begin', fid: fid, mid: mid, from: S.myId, ts: ts,
+              kind: 'voice', name: 'voice', mime: mime, size: blob.size,
+              total: total, lazy: 1, dur: dur });
+  return Promise.resolve();
+}
+
+/* 本机能应答的源：视频在 S.vids，长语音在 S.srcs。其余一律当没有 */
+function srcOf(fid) {
   var v = S.vids.get(fid);
+  if (v && v.blob) return v;
+  var a = S.srcs.get(fid);
+  if (a && a.blob) return a;
+  return null;
+}
+
+function pushVideoTo(fid, to, mid, have, box) {
+  var v = srcOf(fid);
   if (!v || !v.blob || !to) return;
   var blob = v.blob;
   var total = Math.max(1, Math.ceil(blob.size / CHUNK));
@@ -4659,7 +4744,8 @@ function pushVideoTo(fid, to, mid, have, box) {
     routeSend(d);
   };
   send({ t: 'file-begin', fid: fid, mid: mid || '', to: to, pull: 1,
-              kind: 'video', name: 'video', mime: v.mime || 'video/mp4',
+              kind: v.kind || 'video', name: v.kind === 'voice' ? 'voice' : 'video',
+              mime: v.mime || (v.kind === 'voice' ? 'audio/mp4' : 'video/mp4'),
               size: blob.size, total: total, dur: v.dur || 0, ts: Date.now() });
   return new Promise(function (r) {
     /* 对面要先按 size 分配一块大缓冲，9MB 的视频实测要几十毫秒；
@@ -5743,7 +5829,9 @@ function onHdNeed(d) {
   if (Date.now() - last < HD_COOL_MS) return;      /* 刚给过同一张，别重复推 */
   S.hdCool.set(ck, Date.now());
   setTimeout(function () {
-    sendTier(d.fid, blob, d.mid || '', d.from || '', tier);
+    var box = { conn: directTo(d.from) };
+    sendTier(d.fid, blob, d.mid || '', d.from || '', tier, box);
+    if (!box.conn) dialDirect(d.from, function (c) { if (c) box.conn = c; });
   }, 80 + Math.random() * 160);
 }
 
@@ -5757,10 +5845,16 @@ function onHdNope(d) {
 }
 
 /* 每一档的流都用一个不重复的 fid：同一个 ofid 反复请求不会撞上上一次的接收缓冲 */
-function sendTier(ofid, blob, mid, to, tier) {
+function sendTier(ofid, blob, mid, to, tier, box) {
+  box = box || { conn: null };
   var fid = ofid + '#' + (tier === 'full' ? 'f' : 'm') + '#' + Math.random().toString(36).slice(2, 7);
   var total = Math.max(1, Math.ceil(blob.size / CHUNK));
-  routeSend({
+  function live() { return !!(box.conn && box.conn.open); }
+  function head(d) {
+    if (live() && sendDirect(box.conn, d)) return;
+    routeSend(d);
+  }
+  head({
     t: 'file-begin', fid: fid, ofid: ofid, mid: mid || '', to: to || '', hd: true, tier: tier,
     kind: 'image', name: 'hd', mime: blob.type || 'image/jpeg',
     size: blob.size, total: total, from: S.myId, ts: Date.now()
@@ -5772,6 +5866,15 @@ function sendTier(ofid, blob, mid, to, tier) {
         chain = chain.then(function () {
           var start = seq * CHUNK;
           var chunk = buf.slice(start, Math.min(start + CHUNK, blob.size));
+          /* 洞打通之后一块一条边；断了自动退回树，块幂等所以中途换路不会坏 */
+          if (live()) {
+            return waitLow(box.conn.dataChannel).then(function () {
+              if (live() && sendDirect(box.conn, { t: 'file-chunk', fid: fid, seq: seq, data: chunk, to: to || '' })) return;
+              outLinks().forEach(function (c) {
+                if (c.open) tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk, to: to || '' });
+              });
+            });
+          }
           var outs = outLinks();
           var p = Promise.resolve();
           outs.forEach(function (c) {
@@ -5787,7 +5890,9 @@ function sendTier(ofid, blob, mid, to, tier) {
       })(seq);
     }
     return chain;
-  }).then(function () { routeSend({ t: 'file-end', fid: fid }); });
+  }).then(function () {
+    head({ t: 'file-end', fid: fid, to: to || '' });
+  });
 }
 
 function trimMap(map, max) {

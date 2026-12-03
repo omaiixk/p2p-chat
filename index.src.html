@@ -1201,6 +1201,7 @@ var FLASH_PENDING = 5 * 60 * 1000; // 闪照未打开自动销毁
 var RECALL_WINDOW = 2 * 60 * 1000; // 撤回时限：2 分钟
 var RECALL_KEEP = 10 * 60 * 1000;  // 待补发撤回指令的保留时长
 var RELAY_FANOUT = 3;              // 互助转发：每个中继节点最多挂几个下级
+var CORE_DEPTH = 2;                // 核心层取树的前几层：2 = 房主 + 3 + 9 人
 var DEDUP_MAX = 6000;              // 帧去重表上限（条）
 
 /* ================= 工具 ================= */
@@ -1351,7 +1352,7 @@ var S = {
   starSet: new Set(),        // 房主已下发的核心名单（访客用它判断该连谁）
   starConns: new Map(),      // peerId -> conn：核心备用直连（不等于树上的边）
   shadowConn: null,          // 影子到房主的连接，交接时直接转正
-  coreDepth: 1,              // 核心 = 树的前 d 层 ∪ 影子。d=1 → 4 人，d=2 → 13 人
+  coreDepth: 2,              // 核心 = 树的前 d 层 ∪ 影子。固定 2：第 1 层 3 人 + 第 2 层 9 人
   starDrops: new Map(),      // peerId -> ts：房主让我收备用边，这不是掉线
 };
 
@@ -3355,11 +3356,10 @@ function corePlan() {
   return want;
 }
 function syncCore() {
-  /* 主动降级：核心层随人数加深，深层备用边不再加码。
-     不是等心跳超时率上来才裁，那时已经晚了。 */
-  var n = S.members.size;
-  var want = n <= 5 ? 1 : n <= 14 ? 2 : 3;
-  if (want !== S.coreDepth) S.coreDepth = want;
+  /* 核心层固定取树的前两层（第 1 层 3 人 + 第 2 层 9 人），不再随人数加深。
+     50 人时房主只需要 13 条直连，而不是三层方案的 39 条；
+     代价是第 3 层及以后完全交给树，没有直达房主的低延迟路径。 */
+  if (S.coreDepth !== CORE_DEPTH) { S.coreDepth = CORE_DEPTH; S.coreKey = ''; }
   var want = corePlan();
   var ids = [];
   want.forEach(function (id) { ids.push(id); });

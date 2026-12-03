@@ -24,7 +24,9 @@ if (DEV_TOOLS) {
     window.__probe = function () { return { ready: true, href: location.href }; };
     window.__t = { dial: dialDirect, direct: directTo, push: pushVideoTo, sweep: sweepDirect,
       enq: enqueue, src: srcOf, serve: serveSrc, want: wantVoice, srcs: S.srcs, inc: S.incoming,
-      active: S.activeSrc, score: scoreOffer, served: noteServed };
+      active: S.activeSrc, score: scoreOffer, served: noteServed,
+      swap: function (fid) { var it = S.incoming.get(fid); if (it) askOther(fid, it); return !!it; },
+      swapCnt: S.swapCnt, swapCool: S.swapCool, black: S.srcBlack, offers: S.offers };
   } catch (e) {}
 }`;
 
@@ -55,6 +57,21 @@ function build(mode) {
     const banned = ['__p2p', '__guard', 'DEV_TOOLS', 'devtools=1', '@devtools', '@devguard'];
     const hit = banned.filter((k) => html.includes(k));
     if (hit.length) throw new Error('发布产物里残留了测试钩子：' + hit.join(', '));
+  }
+
+  if (mode !== 'prod') {
+    /* 只给 dev 用：给发送链路加一个可控延迟，好在本地回环上复现"源很慢"。
+       生产构建不经过这里，产物里不会出现这段。 */
+    const anchor = `chain = chain.then(function () {
+          if (killed()) return;`;
+    if (html.includes(anchor)) {
+      html = html.replace(anchor, `chain = chain.then(function () {
+          if (!window.__slowMs) return;
+          return new Promise(function (r) { setTimeout(r, window.__slowMs); });
+        });
+        chain = chain.then(function () {
+          if (killed()) return;`);
+    }
   }
 
   if (mode === 'probe') {

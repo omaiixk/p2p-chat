@@ -72,11 +72,9 @@ html,body{
   -webkit-touch-callout:none;             /* iOS 长按不再弹系统菜单 */
 }
 input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
-/* Safari 的底部地址栏是靠"页面往下滚"收起来的；页面一点都不滚，它就永远占着那一整条。
-   给它 1px 的滚动余量：够触发收起，又不会真把界面滚走（键盘自动滚动也被限制在 1px 内）。
-   只对 iOS 生效，桌面/安卓维持原来的完全固定。 */
-html.ios{position:static;height:100%;overflow-y:auto;overscroll-behavior-y:none;background:var(--bg)}
-html.ios body{position:static;height:auto;min-height:calc(100% + 1px);inset:auto}
+/* iOS 地址栏收起不做"给页面 1px 滚动"那套：页面一旦可滚，
+   Safari 的原生滚动就会和固定壳互相拉扯（表现为内容被裁一半、下面一大片空）。
+   保持整页不可滚，界面自己贴住可视视口。 */
 body{
   background:var(--bg);color:var(--txt);
   font:15px/1.55 system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Microsoft YaHei",sans-serif;
@@ -738,10 +736,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .gback .gbl{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .gback .gbl b{font-size:13px;font-weight:600;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gback .gbl b span{font-variant-numeric:tabular-nums;letter-spacing:.06em;color:var(--acc)}
-/* 键盘弹出时 iOS 会把"可视视口"滚到别处（为了把输入框顶出来）。
-   与其抢着把页面滚回 0，不如让这几块铺满可视视口、跟着它走：
-   用户看到的就永远是正确的，也不会和浏览器来回拉扯。 */
-#gate,#app,.modal{top:var(--vvt);bottom:auto;height:var(--vh)}
+/* 主界面和浮层要压着键盘上沿，所以贴着"可视视口"走；
+   首页例外——它是一整张满屏页面，键盘弹起时让 iOS 自己把页面顶上去（原生手感，也不会卡在半截）。 */
+#app,.modal{top:var(--vvt);bottom:auto;height:var(--vh)}
+#gate{height:100%;top:0}
 .gback .gbl i{font-style:normal;font-size:11.5px;color:var(--dim2)}
 .gback #btnRejoin{flex:none;height:32px;padding:0 13px;border-radius:9px;border:0;
   background:var(--acc);color:var(--acc-ink);font-size:12.5px;font-weight:600;font-family:inherit}
@@ -1438,6 +1436,7 @@ function applyViewport() {
   var maxH = window.innerHeight || h;
   if (h > maxH) h = maxH;        // 地址栏收起时也不超过布局视口
   if (h < 240) return;           // 键盘动画的中间态，丢掉，避免高度瞬间塌陷
+  var ih = window.innerHeight || 0;
   /* 键盘开合是几十上百像素的跳变；滑动的时候 visualViewport 会有一两个像素的抖动，
      每次都改 --vh 就是整页重排，看着像"卡卡的抖"。留 6px 容差。 */
   if (h !== lastH && (!lastH || Math.abs(h - lastH) >= 6)) {
@@ -1488,7 +1487,10 @@ function resetScroll() {
   if (b && b.scrollTop) b.scrollTop = 0;
 }
 window.addEventListener('resize', syncVH);
-window.addEventListener('pageshow', function () { resetScroll(); syncVH(); });
+window.addEventListener('pageshow', function () { lastH = 0; resetScroll(); syncVH(); });
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) { lastH = 0; syncVH(); }   /* 回前台重算，防高度停在旧值 */
+});
 window.addEventListener('orientationchange', function () { setTimeout(function () { resetScroll(); syncVH(); }, 260); });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', syncVH);
@@ -1506,6 +1508,8 @@ function afterKeyboard() {
   kbTimer = setTimeout(function () {
     /* 键盘还开着就绝不归零滚动：那正是把页面"压下来"的那一下 */
     if (!typingNow()) resetScroll();
+    /* 收起键盘后重新量一次，别让 --vh 停在键盘态 */
+    if (!typingNow()) lastH = 0;
     syncVH();
     if (S.joined) scrollBottom(true);
   }, IS_IOS ? 320 : 200);

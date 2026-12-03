@@ -413,3 +413,11 @@ at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新�
 
 **验证限制**：云主机上没有 iOS 设备，只用 Chrome 手工设 `--vh=600px / --vvt=80px` 核对了
 输入栏贴住"键盘上沿"（bottom=672=80+600-8）、回到常规态 `--vvt` 归 0 无残留。真机手感待实测。
+
+**后续 2**：修完跟随之后，用户反馈"顶部像被剪掉、滚不动"。这是首页的老毛病：
+`#gate{display:flex;align-items:center;justify-content:center;overflow:auto}` 在内容比容器高时，
+居中会把顶部挤到负坐标且滚不回去（Chrome 实测 `gwrap.top=-19`，`scrollTop` 停在 0 拉不动）。
+改法：`#gate` 不再 align/justify center，`.gwrap{margin:auto}`——空间够就居中，不够自动归零、能滚到顶。
+
+另加 `?diag=1` 浮层（默认不出现），直接读 `vv.h / offTop / pageTop / innerH / pgY / --vh / --vvt / app 矩形`，
+真机键盘问题在桌面复现不出来，只能靠它回读现场数值。

@@ -92,8 +92,10 @@ input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
 .ic-fill{fill:currentColor;stroke:none}
 
 /* ============ 入口 ============ */
-#gate{position:fixed;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;padding:26px;padding-top:calc(26px + var(--sat));padding-bottom:calc(26px + var(--sab));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
-.gwrap{width:100%;max-width:350px;text-align:center}
+#gate{position:fixed;inset:0;z-index:2;display:flex;padding:26px;padding-top:calc(26px + var(--sat));padding-bottom:calc(26px + var(--sab));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+/* margin:auto 而不是父级 align/justify center：键盘把可视区压矮、内容超出时，
+   居中会让顶部被裁在屏幕外且滚不回去；auto 边距在这种情况下归零，能正常滚到顶 */
+.gwrap{width:100%;max-width:350px;text-align:center;margin:auto}
 .logo{
   width:70px;height:70px;margin:0 auto 20px;border-radius:23px;
   background:linear-gradient(150deg,#4ee0bd,#178a74);
@@ -1476,6 +1478,31 @@ function afterKeyboard() {
 document.addEventListener('focusin', function (e) {
   if (e.target && e.target.id === 'input') afterKeyboard();
 });
+
+/* ?diag=1：真机排查浮层，平时不出现。键盘相关的毛病在桌面浏览器复现不出来，
+   只能靠这几行把 visualViewport 的真实取值读回来。 */
+if (/[?&]diag=1/.test(location.search)) (function () {
+  var box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:6px;top:6px;z-index:9999;padding:6px 8px;border-radius:8px;' +
+    'background:rgba(0,0,0,.82);color:#7dffb0;font:11px/1.55 ui-monospace,SFMono-Regular,monospace;' +
+    'white-space:pre;pointer-events:none;text-align:left';
+  document.body.appendChild(box);
+  var rs = getComputedStyle(rootEl);
+  (function tick() {
+    var vv = window.visualViewport || {};
+    var a = $('#app').getBoundingClientRect();
+    var g = $('#gate').getBoundingClientRect();
+    box.textContent =
+      'vv.h ' + Math.round(vv.height || 0) + '   offTop ' + Math.round(vv.offsetTop || 0) + '\n' +
+      'vv.pageTop ' + Math.round(vv.pageTop || 0) + '   innerH ' + window.innerHeight + '\n' +
+      'pgY ' + Math.round(window.pageYOffset || 0) + '   de.sc ' + Math.round(document.documentElement.scrollTop || 0) + '\n' +
+      '--vh ' + rs.getPropertyValue('--vh').trim() + '   --vvt ' + rs.getPropertyValue('--vvt').trim() + '\n' +
+      'app top ' + Math.round(a.top) + ' h ' + Math.round(a.height) + '\n' +
+      'gate top ' + Math.round(g.top) + ' h ' + Math.round(g.height) + '\n' +
+      'focus ' + ((document.activeElement && (document.activeElement.id || document.activeElement.tagName)) || '-');
+    requestAnimationFrame(tick);
+  })();
+})();
 document.addEventListener('focusout', function (e) {
   if (e.target && e.target.id === 'input') afterKeyboard();
 });

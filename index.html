@@ -1309,6 +1309,7 @@ var S = {
   vids: new Map(),                     /* fid -> { blob, cover, mime, ts }：我手里有原件的视频，能应答别人 */
   srcs: new Map(),                     /* fid -> { blob, mime, kind, dur, ts }：长语音原件，点开才给 */
   pullWant: new Map(),                 /* fid -> ts：我正在拉、还没到 */
+  offers: new Map(),                   /* fid -> { list, tried, timer, mid }：询价收到的一轮报价 */
   pullAns: new Map(),                  /* fid -> ts：我刚应答过，别重复推 */
   pullStop: new Map(),                 /* fid -> srcId：这一轮已经被谁接单 */
   pushing: new Set(),                  /* fid：我正在往外推视频 */
@@ -3080,6 +3081,7 @@ var DATA_T = {
   'file-abort': 1, 'file-cancel': 1, flash: 1, 'flash-burned': 1, recall: 1, sys: 1,
   'hd-need': 1, 'hd-nope': 1,
   'file-pull': 1, 'pull-stop': 1, 'star': 1, 'star-drop': 1,
+  'file-offer': 1, 'file-ask': 1,
   'hist-req': 1, 'hist-batch': 1, 'hist-none': 1
 };
 
@@ -3148,6 +3150,12 @@ function seenAlready(k) {
 /* 下行发送：普通帧直接发；chunk 遇到下游拥塞就排进队列，不丢 */
 function tx(conn, d) {
   if (!conn || !conn.open) return;
+  if (d.t === 'file-chunk' && d.data) {
+    var w = S.stat.upWin;
+    var nwb = Date.now();
+    if (!w || nwb - w.t0 > 30000) { S.stat.upWin = { t0: nwb, b: 0 }; w = S.stat.upWin; }
+    w.b += (d.data.byteLength || d.data.length || 0);
+  }
   var dc = conn.dataChannel;
   var q0 = S.txq.get(conn.peer);
   /* 队列里还有块没发完时，收尾帧必须排在它们后面。
@@ -3281,6 +3289,8 @@ function deliver(d) {
     case 'file-end': endIncoming(d.fid); break;
     case 'hd-need': onHdNeed(d); break;
     case 'file-pull': onFilePull(d); break;
+    case 'file-offer': onFileOffer(d); break;
+    case 'file-ask': onFileAsk(d); break;
     case 'pull-stop': onPullStop(d); break;
     case 'hd-nope': onHdNope(d); break;
     case 'hist-req': onHistReq(d); break;
@@ -4547,8 +4557,9 @@ function wantVoice(fid, mid, el) {
   S.pullWant.set(fid, Date.now());
   setVideoTip(el, TR('正在找源…'));
   var pc = S.pullCache.get(fid);
-  if (pc && pc.seen) routeSend({ t: 'file-pull', fid: fid, mid: mid || '', have: bitsToB64(pc.seen) });
-  else routeSend({ t: 'file-pull', fid: fid, mid: mid || '' });
+  if (pc && pc.seen) routeSend({ t: 'file-pull', fid: fid, mid: mid || '', neg: 1, have: bitsToB64(pc.seen) });
+  else routeSend({ t: 'file-pull', fid: fid, mid: mid || '', neg: 1 });
+  legacyPull(fid, mid, pc);
   setTimeout(function () {
     if (!S.pullWant.has(fid)) return;
     S.pullWant.delete(fid);
@@ -4592,11 +4603,12 @@ function wantVideo(fid, mid, el) {
   var pc = S.pullCache.get(fid);
   if (pc && pc.seen) {
     setVideoTip(el, TR('接着上次继续…'));
-    routeSend({ t: 'file-pull', fid: fid, mid: mid || '', have: bitsToB64(pc.seen) });
+    routeSend({ t: 'file-pull', fid: fid, mid: mid || '', neg: 1, have: bitsToB64(pc.seen) });
   } else {
     setVideoTip(el, TR('正在找源…'));
-    routeSend({ t: 'file-pull', fid: fid, mid: mid || '' });
+    routeSend({ t: 'file-pull', fid: fid, mid: mid || '', neg: 1 });
   }
+  legacyPull(fid, mid, pc);
   setTimeout(function () {
     if (!S.pullWant.has(fid)) return;
     S.pullWant.delete(fid);
@@ -4605,22 +4617,117 @@ function wantVideo(fid, mid, el) {
   }, 30000);
 }
 
-/* 别人在要：我有原件就接，但要错开一点，别几个人同时推同一段 */
+/* ---- 选源：先询价，再指派 ----
+   "谁先答谁赢"会让 8 跳外的慢源抢到活。改成收一轮报价，
+   按「有没有直连 > 路径跳数 > 最近 30 秒出了多少带宽」挑一个。 */
+var OFFER_MS = 320, ASK_WAIT_MS = 1600;
+
+function upLoad() {
+  var w = S.stat.upWin;
+  if (!w) return 0;
+  if (Date.now() - w.t0 > 30000) return 0;
+  return w.b;
+}
+
+function scoreOffer(o) {
+  return (o.dir ? -1000 : 0) + (o.hop || 0) * 40 + Math.min(600, (o.load || 0) / (512 * 1024));
+}
+
+function sendOffer(d, fid, v) {
+  var total = Math.max(1, Math.ceil(v.blob.size / CHUNK));
+  routeSend({ t: 'file-offer', fid: fid, mid: d.mid || '', to: d.from,
+              size: v.blob.size, total: total, kind: v.kind || 'video',
+              dir: directTo(d.from) ? 1 : 0, load: upLoad(), ts: Date.now() });
+}
+
+function onFileOffer(d) {
+  if (!d.fid || d.to !== S.myId || !d.from) return;
+  var o = S.offers.get(d.fid);
+  if (!o) { o = { list: [], tried: {}, timer: null, mid: d.mid || '' }; S.offers.set(d.fid, o); }
+  if (o.tried[d.from]) return;
+  if (d.none) { o.tried[d.from] = 1; return pickOffer(d.fid); }
+  o.list.push({ from: d.from, dir: d.dir ? 1 : 0, load: d.load || 0, hop: d.hop || 0 });
+  if (o.timer) return;
+  o.timer = setTimeout(function () { pickOffer(d.fid); }, OFFER_MS);
+}
+
+function pickOffer(fid) {
+  var o = S.offers.get(fid);
+  if (!o) return;
+  if (o.timer) { clearTimeout(o.timer); o.timer = null; }
+  if (S.incoming.has(fid) || srcOf(fid)) { S.offers.delete(fid); return; }
+  o.list.sort(function (a, b) { return scoreOffer(a) - scoreOffer(b); });
+  var pick = null, i;
+  for (i = 0; i < o.list.length; i++) {
+    if (!o.tried[o.list[i].from]) { pick = o.list[i]; break; }
+  }
+  if (!pick) { S.offers.delete(fid); return; }
+  o.tried[pick.from] = 1;
+  var pc = S.pullCache.get(fid);
+  routeSend({ t: 'file-ask', fid: fid, mid: o.mid || '', to: pick.from,
+              have: (pc && pc.seen) ? bitsToB64(pc.seen) : '' });
+  /* 指派出去 1.6 秒还没开工就换下一个；全都磨蹭就退回老的"谁有谁推" */
+  setTimeout(function () {
+    var oo = S.offers.get(fid);
+    if (!oo) return;
+    if (S.incoming.has(fid) || srcOf(fid)) { S.offers.delete(fid); return; }
+    if (oo.list.some(function (x) { return !oo.tried[x.from]; })) return pickOffer(fid);
+    S.offers.delete(fid);
+    var pcx = S.pullCache.get(fid);            /* 都不接：退回谁有谁推 */
+    if (pcx && pcx.seen) routeSend({ t: 'file-pull', fid: fid, mid: oo.mid || '', have: bitsToB64(pcx.seen) });
+    else routeSend({ t: 'file-pull', fid: fid, mid: oo.mid || '' });
+  }, ASK_WAIT_MS);
+}
+
+/* 询价发出去没人应（对面还是老版本），退回直接推 */
+function legacyPull(fid, mid, pc) {
+  setTimeout(function () {
+    if (S.incoming.has(fid) || srcOf(fid)) return;
+    if (S.offers.has(fid)) return;
+    if (!S.pullWant.has(fid)) return;
+    if (pc && pc.seen) routeSend({ t: 'file-pull', fid: fid, mid: mid || '', have: bitsToB64(pc.seen) });
+    else routeSend({ t: 'file-pull', fid: fid, mid: mid || '' });
+  }, 1400);
+}
+
+/* 别人在要：带 neg 就只报价；老客户端没这个标志，仍然直接推 */
 function onFilePull(d) {
   if (!d.fid || d.from === S.myId) return;
   var v = srcOf(d.fid);
   if (!v || !v.blob) return;
-  if (S.pushing.has(d.fid)) return;
-  var last = S.pullAns.get(d.fid) || 0;
-  if (Date.now() - last < 1200) return;          /* 刚有人应过，先让别人上 */
+  if (d.neg) { sendOffer(d, d.fid, v); return; }
+  beginPush(d);
+}
+
+/* 被指派了才真推 */
+function onFileAsk(d) {
+  if (!d.fid || d.to !== S.myId) return;
+  var v = srcOf(d.fid);
+  if (!v || !v.blob) { routeSend({ t: 'file-offer', fid: d.fid, to: d.from, none: 1 }); return; }
+  beginPush(d, 1);
+}
+
+function beginPush(d, forced) {
+  if (!d.fid || d.from === S.myId) return;
+  if (S.pushing.has(d.fid)) {
+    /* 正在给别人推同一份：小文件（语音、短片段）允许并行，大文件排队，
+       别把一条上行劈成两半让两个人都变慢 */
+    var vv = srcOf(d.fid);
+    if (!vv || !vv.blob || vv.blob.size > 256 * 1024) return;
+  }
+  if (!forced) {                                 /* 广播拉取才需要错峰，点名指派照做 */
+    var last = S.pullAns.get(d.fid) || 0;
+    if (Date.now() - last < 1200) return;
+  }
   S.pullAns.set(d.fid, Date.now());
   trimMap(S.pullAns, 64);
   setTimeout(function () {
-    if (!srcOf(d.fid)) return;
+    var v = srcOf(d.fid);
+    if (!v || !v.blob) return;
     if (S.pushing.has(d.fid)) return;
     var stop = S.pullStop.get(d.fid);
-    if (stop && stop.src !== S.myId && Date.now() - stop.ts < 6000) return;   /* 别人接单了，让给他 */
-    var total = Math.max(1, Math.ceil(srcOf(d.fid).blob.size / CHUNK));
+    if (stop && stop.src !== S.myId && Date.now() - stop.ts < 6000) return;
+    var total = Math.max(1, Math.ceil(v.blob.size / CHUNK));
     /* 手里已经有路就用现成的；没有就先按树开传，洞打通后后面的块自动改走直连 */
     var box = { conn: directTo(d.from) };
     var pr = pushVideoTo(d.fid, d.from, d.mid || '', d.have ? b64ToBits(d.have, total) : null, box);

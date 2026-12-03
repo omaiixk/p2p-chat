@@ -54,7 +54,7 @@
   --acc-dim:#1d9b83;
   --acc-ink:#04140f;
   --danger:#e2644f;
-  --tint-top:#16453d;
+  --tint-top:rgba(22,69,61,.52);
   --vh:100vh;
   --vvt:0px;
   --sat:env(safe-area-inset-top,0px);
@@ -91,12 +91,9 @@ body.lock{position:relative;height:100%;overflow:hidden}
    保持整页不可滚，界面自己贴住可视视口。 */
 body{
   color:var(--txt);
-  /* 顶端先是一段平色（前 84px 不变），再慢慢落到底色。
-     为什么要平色：iOS 26 的状态栏是 Safari 用底部那条"取样器"的颜色刷上去的，
-     刷上去的是一块实心色；页面顶边如果本身就不平，交界处就会露出一道缝。
-     平色 + 取样器同色 = 那块色就是页面自己的颜色，看不出来。 */
+  /* 顶部环境光改成低不透明度并提前淡出，避免一大段实心绿色压在页面上。 */
   background:
-    linear-gradient(180deg,var(--tint-top) 0,var(--tint-top) 84px,#0b1c18 220px,#08090c 430px),
+    linear-gradient(180deg,var(--tint-top) 0,rgba(22,69,61,.38) 56px,rgba(11,28,24,.18) 180px,rgba(8,9,12,0) 360px),
     radial-gradient(95% 26% at 50% 100%,rgba(52,211,176,.05),rgba(8,9,12,0) 72%),
     var(--bg);
   font:15px/1.55 system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Microsoft YaHei",sans-serif;
@@ -165,10 +162,16 @@ header{
   position:absolute;top:0;left:0;right:0;z-index:6;
   display:flex;align-items:center;gap:6px;
   padding:calc(9px + var(--sat)) calc(10px + var(--sar)) 9px calc(10px + var(--sal));
-  /* 磨砂而不是实心：iOS 上状态栏/刘海那块看到的是页面背景被虚化后的样子 */
-  background:linear-gradient(180deg,rgba(8,10,14,.42),rgba(8,10,14,.30));
-  backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
-  border-bottom:1px solid rgba(255,255,255,.07);
+  /* 只留一层很淡的暗色；真正的磨砂放在 ::before，并向下半部渐隐。 */
+  background:linear-gradient(180deg,rgba(8,10,14,.16),rgba(8,10,14,.03));
+  border-bottom:1px solid rgba(255,255,255,.035);
+}
+header::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(180deg,rgba(8,10,14,.08),rgba(8,10,14,0));
+  backdrop-filter:blur(18px) saturate(1.25);-webkit-backdrop-filter:blur(18px) saturate(1.25);
+  -webkit-mask-image:linear-gradient(180deg,#000 0%,#000 50%,transparent 100%);
+  mask-image:linear-gradient(180deg,#000 0%,#000 50%,transparent 100%);
 }
 .hd-title{flex:1;min-width:0;padding:0 2px}
 .hd-title b{display:block;font-size:15px;font-weight:600;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

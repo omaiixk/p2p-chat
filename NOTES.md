@@ -621,3 +621,10 @@ background-color 也会被涂成实色。
   Safari 只使用根背景色；聊天壳仍沿用原 resetScroll/键盘处理，未改布局。
 - 本地自动审计首页和聊天页：上下取样带内均无任何全宽 fixed/sticky 可见元素；
   没有横向 overflow，聊天壳仍 0..960。
+
+### 2026-12-03 顶部视觉减淡
+
+- body 顶部渐变从实心 `#16453d` 改为 52% 透明度，56px 后继续降低，360px 完全淡出。
+- 聊天页 header 本身不再整栏 backdrop-filter；磨砂移到 absolute 的 `header::before`，
+  用 mask 让上半部保留模糊、下半部渐隐。header 与 pseudo 都是 absolute，不参与 Safari fixed 取色。
+- 顶栏暗色叠加从 42%/30% 降至 16%/3%，底部分隔线也减弱。

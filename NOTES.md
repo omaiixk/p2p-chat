@@ -606,3 +606,18 @@ at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新�
 真机出现整页左移、右侧黑条、内容裁切。修复是仅把光晕恢复为 fixed（fixed 不产生
 文档横向 overflow），取样条仍保持 z-index:1000，因此不会回到上一次取色被拦截的问题。
 390px 窄屏实测：document.scrollWidth === clientWidth，body 左缘为 0，gate 左右缘为 0/385。
+
+### 2026-12-03 真正的透明渐变：撤销 solid tint 方案
+
+用户要的是 Liquid Glass 透出页面渐变，不是把黑条换成另一种实心条。实机案例
+HawkShift 的 26 组对照以及 1ar.io 的全面屏实践给出的方向一致：边缘没有合格的
+fixed/sticky 着色层时，Safari 才把正常页面像素合成到状态栏/工具栏后面；半透明
+background-color 也会被涂成实色。
+
+本次：
+- 删除 `#tintTop/#tintBot` 及其全部 CSS（纯色取样方案只适用于实心色，不再使用）；
+- 删除 `body::before` 光晕层，背景只保留 body 的正常文档渐变，避免任何 fixed 背景抢边缘；
+- 首页在 iOS 且未进房时给文档 1px 非零滚动（已有 56px 余量），避免 scrollY=0 时
+  Safari 只使用根背景色；聊天壳仍沿用原 resetScroll/键盘处理，未改布局。
+- 本地自动审计首页和聊天页：上下取样带内均无任何全宽 fixed/sticky 可见元素；
+  没有横向 overflow，聊天壳仍 0..960。

@@ -102,12 +102,9 @@ body{
   font:15px/1.55 system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Microsoft YaHei",sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
 }
-body::before{
-  /* fixed 不参与文档横向 overflow；z-index 低于取样条，不会拦截 Safari 取色。
-     不要再改成 absolute：左右负偏移会把根文档撑宽，造成整页横移和右侧黑条。 */
-  content:"";position:fixed;left:-20%;right:-20%;top:-30%;height:60%;z-index:0;pointer-events:none;
-  background:radial-gradient(50% 50% at 50% 50%,rgba(52,211,176,.10),transparent 72%);
-}
+/* 透明 Liquid Glass 的关键：顶部/底部不要放任何全宽 fixed/sticky 背景层。
+   背景只画在正常文档的 body 上，Safari 才会把真实页面像素合成到状态栏和工具栏后面。
+   不再使用 solid tint 取样条：那只能得到实心色，不能得到透明渐变。 */
 button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
 input,textarea{font-family:inherit;font-size:16px;color:var(--txt);background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:11px 14px;outline:none;width:100%;transition:border-color .18s,background .18s}
 input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
@@ -119,19 +116,7 @@ input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
 .ic{width:20px;height:20px;flex:0 0 auto;display:block;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
 .ic-fill{fill:currentColor;stroke:none}
 
-/* Safari 26 起不再看 theme-color，改从 body 背景色或边缘 fixed/sticky 元素取色。
-   下面两条按已跑通的 safari-color-tinting Demo 实现：100% 宽、12px 高、z-index:1000。
-   不能用负 z-index：否则全屏 fixed 光晕会先被命中，Safari 又退回 body 的黑色。 */
-/* Safari 26 工具栏取色取样器。
-   规则（WebKit 实测口径）：position:fixed、背景色不透明、无 backdrop-filter、
-   宽度≥88%视口、高度≥11px、并且要盖住"距边缘 4px 处、视口水平中心"这个点。
-   所以这里高度 12px 并把元素推到边缘外，只留 4~5px 贴着屏幕边——
-   取样成立，同时露出来的那一条正好等于页面顶部本来就是这个色，肉眼看不出来。 */
-#tintTop,#tintBot{position:fixed;left:0;width:100%;height:12px;margin:0;padding:0;
-  pointer-events:none;z-index:1000;opacity:1;visibility:visible;
-  backdrop-filter:none;-webkit-backdrop-filter:none;background-color:var(--bg)}
-#tintTop{top:-7px;background-color:var(--tint-top)}
-#tintBot{bottom:-8px;background-color:#06070a}
+
 
 /* ============ 入口 ============ */
 /* 首页比屏幕多一点高度（+56px），这样任何一次上滑都能让 Safari 把底部地址栏收成最窄。
@@ -928,8 +913,6 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 </div>
 
 <!-- 给 iOS 26 Safari 浏览器界面读色的两个空元素，页面上看不见 -->
-<div id="tintTop"></div>
-<div id="tintBot"></div>
 
 <!-- ================= 主界面 ================= -->
 <div id="app">
@@ -1559,7 +1542,17 @@ function resetScroll() {
   if (b && b.scrollTop) b.scrollTop = 0;
 }
 window.addEventListener('resize', syncVH);
-window.addEventListener('pageshow', function () { lastH = 0; resetScroll(); syncVH(); });
+function primeSafariPixels() {
+  /* iOS 26 在 scrollY=0 时可能只用根背景色；给正常文档一个 1px 的非零滚动，
+     Safari 才会把顶部/底部真实页面像素合成到 Liquid Glass 后面。
+     只用于首页文档流；聊天壳仍由 resetScroll 管理，避免旧版固定壳滚动回归。 */
+  if (!IS_IOS || S.joined || document.body.classList.contains('lock') || typingNow()) return;
+  if ((window.pageYOffset || 0) < 1) window.scrollTo(0, 1);
+}
+window.addEventListener('pageshow', function () {
+  lastH = 0; resetScroll(); syncVH();
+  setTimeout(primeSafariPixels, 0);
+});
 document.addEventListener('visibilitychange', function () {
   if (!document.hidden) { lastH = 0; syncVH(); }   /* 回前台重算，防高度停在旧值 */
 });
@@ -1618,6 +1611,7 @@ document.addEventListener('focusout', function (e) {
   if (e.target && e.target.id === 'input') afterKeyboard();
 });
 syncVH();
+setTimeout(primeSafariPixels, 0);
 
 /* ================= 入口 ================= */
 function setGateTip(t, info) {

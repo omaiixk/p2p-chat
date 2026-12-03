@@ -581,3 +581,21 @@ at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新�
 5. 进房时 `window.scrollTo(0,0)`：首页有 56px 文档余量，不清掉会被带进锁死的聊天页。
 
 **教训**：以后再遇到"iOS 顶/底条颜色不对"，先问"此刻视口边缘有没有一个合格的 fixed 取样器"，而不是去调页面背景。
+
+### 2026-12-03 补：上一版取样器失败的直接原因（已对照成功 Demo 源码）
+
+成功用例：`andesco/safari-color-tinting`（公开 Demo 的 `.fixed-bar` 使用 `z-index:1000`）。
+我们的取样条上一版写成了 `z-index:-1`，而 `body::before` 又是一个覆盖顶部取样点的
+全屏 `position:fixed` 渐变光晕。WebKit 的命中测试先碰到光晕，没读到取样条颜色，
+于是退回 `body` 的 `#08090c`——所以真机依然两条黑边。
+
+本次只修正这条因果链：
+- `#tintTop/#tintBot` 改为与成功 Demo 一致的 `z-index:1000`，显式 `opacity:1`、无 `backdrop-filter`；
+- 装饰性 `body::before` 从 `fixed` 改成 `absolute`，永久退出 fixed 边缘命中测试；
+- 尺寸继续保持 Demo 在 iOS 26.4 / 27.2 实测的隐藏条参数：12px 高，top:-7px、bottom:-8px。
+
+本地用 `elementsFromPoint` 验证（临时打开 pointer-events 仅用于测试）：顶部 4px 取样点
+第一个元素已是 `tintTop`；底部取样条也覆盖布局视口的底部探针。视觉无变化。
+
+注意：Safari 的“设置 → App → Safari → 标签页 → 允许网站着色”若被用户关闭，
+所有网页（包括公开 Demo）都无法染色，这不是 CSS 能覆盖的。

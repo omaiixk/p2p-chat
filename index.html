@@ -103,7 +103,8 @@ body{
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
 }
 body::before{
-  content:"";position:fixed;left:-20%;right:-20%;top:-30%;height:60%;z-index:0;pointer-events:none;
+  /* 纯装饰光晕必须退出 Safari 的 fixed 边缘命中测试；absolute 不影响铺满与视觉。 */
+  content:"";position:absolute;left:-20%;right:-20%;top:-30%;height:60%;z-index:0;pointer-events:none;
   background:radial-gradient(50% 50% at 50% 50%,rgba(52,211,176,.10),transparent 72%);
 }
 button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
@@ -117,16 +118,17 @@ input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
 .ic{width:20px;height:20px;flex:0 0 auto;display:block;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
 .ic-fill{fill:currentColor;stroke:none}
 
-/* Safari 26 起不再看 theme-color，改看"贴着屏幕上/下边缘 4px 内、宽度≥80%、
-   高度≥3px 的 fixed 或 sticky 元素"的 background-color，并把它刷满状态栏 / 工具栏那一带。
-   页面顶部是一段平色，这两个空元素就报同一个色，于是那块看起来就是页面自己透上来的。 */
+/* Safari 26 起不再看 theme-color，改从 body 背景色或边缘 fixed/sticky 元素取色。
+   下面两条按已跑通的 safari-color-tinting Demo 实现：100% 宽、12px 高、z-index:1000。
+   不能用负 z-index：否则全屏 fixed 光晕会先被命中，Safari 又退回 body 的黑色。 */
 /* Safari 26 工具栏取色取样器。
    规则（WebKit 实测口径）：position:fixed、背景色不透明、无 backdrop-filter、
    宽度≥88%视口、高度≥11px、并且要盖住"距边缘 4px 处、视口水平中心"这个点。
    所以这里高度 12px 并把元素推到边缘外，只留 4~5px 贴着屏幕边——
    取样成立，同时露出来的那一条正好等于页面顶部本来就是这个色，肉眼看不出来。 */
-#tintTop,#tintBot{position:fixed;left:0;width:100%;height:12px;
-  pointer-events:none;z-index:-1;background-color:var(--bg)}
+#tintTop,#tintBot{position:fixed;left:0;width:100%;height:12px;margin:0;padding:0;
+  pointer-events:none;z-index:1000;opacity:1;visibility:visible;
+  backdrop-filter:none;-webkit-backdrop-filter:none;background-color:var(--bg)}
 #tintTop{top:-7px;background-color:var(--tint-top)}
 #tintBot{bottom:-8px;background-color:#06070a}
 

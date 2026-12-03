@@ -435,3 +435,15 @@ at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新�
 2) `fitSafe()` 统一测量：首页 `.gwrap`、所有 `.modal.on` 里的 `.sheet`，超过容器高度就加 `.tight`
    （`align-items:flex-start` + 浮层可滚）。打开面板、`syncVH` 的 rAF 都调用。
 3) 实测 420px 视口：设置面板 `sheetTop=50 h=370 modalH=420`（贴着底、头部完整），首页 380px 时 `tight=true`、`logoTop=26`。
+
+**后续 5**：满屏 + iOS 地址栏收起
+
+- `html` 也补 `background:var(--bg)`：`viewport-fit=cover` 下刘海与底部圆角区域由页面自己上色，不再可能出现白边。
+- 安全区本来就在用：header `--sat`、composer `--sab`、gate 上下都加、面板底栏也加。控制元素不会被状态栏/小横条压住，背景则铺到最外。
+- iOS 底部地址栏：Safari 是"页面往下滚"才收起工具栏，而我们把 html/body 全 fixed、一点都滚不了 → 那一条永远占着。
+  改成 `html.ios{position:static;height:100%;overflow-y:auto}` + `body{min-height:calc(100% + 1px)}`：
+  1px 余量足以触发收起，又不会真把界面滚走；键盘自动滚动也被限制在 1px 内（比原来更可控）。
+  `resetScroll()` 改成 3px 以内不动，免得把用户刚收起的地址栏又撑回去。
+- 实测（Chrome 强制 html.ios）：`scrollable=1`、`bodyH=961`、滚到 1px 后 `#gate/#app` 仍在 `[0,960]` 不动、`--vvt` 仍 0。
+
+**仍待真机确认**：地址栏是否如预期收起（`?diag=1` 看 `vv.h` 是否变大、`pgY` 是否停在 1）。

@@ -599,3 +599,10 @@ at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新�
 
 注意：Safari 的“设置 → App → Safari → 标签页 → 允许网站着色”若被用户关闭，
 所有网页（包括公开 Demo）都无法染色，这不是 CSS 能覆盖的。
+
+### 2026-12-03 横向黑条回归（已修）
+
+`body::before` 从 fixed 改为 absolute 后，`left/right:-20%` 把根文档横向撑宽，
+真机出现整页左移、右侧黑条、内容裁切。修复是仅把光晕恢复为 fixed（fixed 不产生
+文档横向 overflow），取样条仍保持 z-index:1000，因此不会回到上一次取色被拦截的问题。
+390px 窄屏实测：document.scrollWidth === clientWidth，body 左缘为 0，gate 左右缘为 0/385。

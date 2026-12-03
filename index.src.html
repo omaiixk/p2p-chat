@@ -103,8 +103,9 @@ body{
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
 }
 body::before{
-  /* 纯装饰光晕必须退出 Safari 的 fixed 边缘命中测试；absolute 不影响铺满与视觉。 */
-  content:"";position:absolute;left:-20%;right:-20%;top:-30%;height:60%;z-index:0;pointer-events:none;
+  /* fixed 不参与文档横向 overflow；z-index 低于取样条，不会拦截 Safari 取色。
+     不要再改成 absolute：左右负偏移会把根文档撑宽，造成整页横移和右侧黑条。 */
+  content:"";position:fixed;left:-20%;right:-20%;top:-30%;height:60%;z-index:0;pointer-events:none;
   background:radial-gradient(50% 50% at 50% 50%,rgba(52,211,176,.10),transparent 72%);
 }
 button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}

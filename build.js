@@ -23,7 +23,8 @@ if (DEV_TOOLS) {
     window.__p2p = S;            /* 内部状态：房间、连接、拓扑、消息 */
     window.__probe = function () { return { ready: true, href: location.href }; };
     window.__t = { dial: dialDirect, direct: directTo, push: pushVideoTo, sweep: sweepDirect,
-      enq: enqueue, src: srcOf, want: wantVoice, srcs: S.srcs, inc: S.incoming };
+      enq: enqueue, src: srcOf, serve: serveSrc, want: wantVoice, srcs: S.srcs, inc: S.incoming,
+      active: S.activeSrc, score: scoreOffer, served: noteServed };
   } catch (e) {}
 }`;
 

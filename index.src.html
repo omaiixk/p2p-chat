@@ -1308,6 +1308,7 @@ var S = {
   hdCool: new Map(),                   /* fid|tier -> ts：应答冷却，防同一张图被反复索要 */
   vids: new Map(),                     /* fid -> { blob, cover, mime, ts }：我手里有原件的视频，能应答别人 */
   srcs: new Map(),                     /* fid -> { blob, mime, kind, dur, ts }：长语音原件，点开才给 */
+  activeSrc: new Map(),                /* fid -> { ts, streak, lastServe }：短期完整副本的分发资格 */
   pullWant: new Map(),                 /* fid -> ts：我正在拉、还没到 */
   offers: new Map(),                   /* fid -> { list, tried, timer, mid }：询价收到的一轮报价 */
   pullAns: new Map(),                  /* fid -> ts：我刚应答过，别重复推 */
@@ -4349,7 +4350,8 @@ function endIncoming(fid) {
     if (isVoice) {
       S.srcs.set(fid, { blob: vb, mime: meta.mime || 'audio/mp4', kind: 'voice',
                         ts: Date.now(), dur: meta.dur || 0 });
-      trimMap(S.srcs, VID_KEEP);
+      markActiveSource(fid);
+      trimSources(S.srcs);
       var vel = el || $('.msg[data-fid="' + fid + '"]');
       if (vel) {
         vel.classList.remove('ph-only');
@@ -4359,7 +4361,8 @@ function endIncoming(fid) {
     }
     S.vids.set(fid, { blob: vb, cover: '', mime: meta.mime || 'video/mp4',
                       ts: Date.now(), dur: meta.dur || 0 });
-    trimMap(S.vids, VID_KEEP);
+    markActiveSource(fid);
+    trimSources(S.vids);
     if (el) playLocalVideo(el, fid);
     return;
   }
@@ -4450,6 +4453,11 @@ var VID_KEEP = 3;
 /* 长语音也走"点开才传"：2KB/s 下 40KB 约 20 秒，短语音照旧随消息广播，
    一按就能听，不让人等 */
 var LAZY_VOICE = 40 * 1024;
+/* 完整收到的人立刻成为短期新源。活跃只影响"替别人分发"，
+   不影响本地气泡里的 blob 反复播放；没人再要就自然退出。 */
+var SRC_ACTIVE_MS = 3 * 60 * 1000;
+var SRC_REST_MS = 30000;
+var SRC_BUSY_LOAD = 5 * 1024 * 1024;
 
 /* 块位图：只传"我已有哪几块"，1700 块也就 300 来个字符 */
 function bitsToB64(seen) {
@@ -4630,14 +4638,20 @@ function upLoad() {
 }
 
 function scoreOffer(o) {
-  return (o.dir ? -1000 : 0) + (o.hop || 0) * 40 + Math.min(600, (o.load || 0) / (512 * 1024));
+  var loaded = (o.load || 0) >= SRC_BUSY_LOAD;
+  var direct = o.dir && !loaded ? -1000 : 0;
+  var relay = (o.streak || 0) >= 2 ? 900 : 0;   /* 连出两份：有其他副本就让次级节点接 */
+  return direct + relay + (o.hop || 0) * 40 + (o.busy || 0) * 500 +
+    Math.min(600, (o.load || 0) / (512 * 1024));
 }
 
 function sendOffer(d, fid, v) {
   var total = Math.max(1, Math.ceil(v.blob.size / CHUNK));
   routeSend({ t: 'file-offer', fid: fid, mid: d.mid || '', to: d.from,
               size: v.blob.size, total: total, kind: v.kind || 'video',
-              dir: directTo(d.from) ? 1 : 0, load: upLoad(), ts: Date.now() });
+              dir: directTo(d.from) ? 1 : 0, load: upLoad(),
+              streak: sourceStreak(fid), busy: S.pushing.has(fid) && v.blob.size > 256 * 1024 ? 1 : 0,
+              ts: Date.now() });
 }
 
 function onFileOffer(d) {
@@ -4646,7 +4660,8 @@ function onFileOffer(d) {
   if (!o) { o = { list: [], tried: {}, timer: null, mid: d.mid || '' }; S.offers.set(d.fid, o); }
   if (o.tried[d.from]) return;
   if (d.none) { o.tried[d.from] = 1; return pickOffer(d.fid); }
-  o.list.push({ from: d.from, dir: d.dir ? 1 : 0, load: d.load || 0, hop: d.hop || 0 });
+  o.list.push({ from: d.from, dir: d.dir ? 1 : 0, load: d.load || 0, hop: d.hop || 0,
+                streak: d.streak || 0, busy: d.busy || 0 });
   if (o.timer) return;
   o.timer = setTimeout(function () { pickOffer(d.fid); }, OFFER_MS);
 }
@@ -4693,7 +4708,7 @@ function legacyPull(fid, mid, pc) {
 /* 别人在要：带 neg 就只报价；老客户端没这个标志，仍然直接推 */
 function onFilePull(d) {
   if (!d.fid || d.from === S.myId) return;
-  var v = srcOf(d.fid);
+  var v = serveSrc(d.fid);
   if (!v || !v.blob) return;
   if (d.neg) { sendOffer(d, d.fid, v); return; }
   beginPush(d);
@@ -4702,7 +4717,7 @@ function onFilePull(d) {
 /* 被指派了才真推 */
 function onFileAsk(d) {
   if (!d.fid || d.to !== S.myId) return;
-  var v = srcOf(d.fid);
+  var v = serveSrc(d.fid);
   if (!v || !v.blob) { routeSend({ t: 'file-offer', fid: d.fid, to: d.from, none: 1 }); return; }
   beginPush(d, 1);
 }
@@ -4712,7 +4727,7 @@ function beginPush(d, forced) {
   if (S.pushing.has(d.fid)) {
     /* 正在给别人推同一份：小文件（语音、短片段）允许并行，大文件排队，
        别把一条上行劈成两半让两个人都变慢 */
-    var vv = srcOf(d.fid);
+    var vv = serveSrc(d.fid);
     if (!vv || !vv.blob || vv.blob.size > 256 * 1024) return;
   }
   if (!forced) {                                 /* 广播拉取才需要错峰，点名指派照做 */
@@ -4722,11 +4737,13 @@ function beginPush(d, forced) {
   S.pullAns.set(d.fid, Date.now());
   trimMap(S.pullAns, 64);
   setTimeout(function () {
-    var v = srcOf(d.fid);
+    var v = serveSrc(d.fid);
     if (!v || !v.blob) return;
-    if (S.pushing.has(d.fid)) return;
+    if (S.pushing.has(d.fid) && v.blob.size > 256 * 1024) return;
+    /* pullStop 是"我上次下载时选了谁"，不是全局唯一的接单锁。
+       点名指派必须忽略它，否则刚看完的人 6 秒内不能成为新源。 */
     var stop = S.pullStop.get(d.fid);
-    if (stop && stop.src !== S.myId && Date.now() - stop.ts < 6000) return;
+    if (!forced && stop && stop.src !== S.myId && Date.now() - stop.ts < 6000) return;
     var total = Math.max(1, Math.ceil(v.blob.size / CHUNK));
     /* 手里已经有路就用现成的；没有就先按树开传，洞打通后后面的块自动改走直连 */
     var box = { conn: directTo(d.from) };
@@ -4734,12 +4751,13 @@ function beginPush(d, forced) {
     if (!box.conn) dialDirect(d.from, function (c) { if (c) box.conn = c; });
     /* 双中心是所有人的上游：这一单要是没连上、只能沿树爬，就顺手在
        一个已经连着的核心邻居那儿留一份，下一个要的人两跳就能拿到 */
-    if (S.role === 'host' || S.isShadow) {
-      Promise.resolve(pr).then(function () {
-        if (box.dir || S.pullAbort.has(d.fid)) return;
-        setTimeout(function () { mirrorBig(d.fid, d.from, d.mid || ''); }, 1500);
-      });
-    }
+    Promise.resolve(pr).then(function () {
+      if (S.pullAbort.has(d.fid)) return;
+      noteServed(d.fid);
+      if (S.role !== 'host' && !S.isShadow) return;
+      if (box.dir) return;
+      setTimeout(function () { mirrorBig(d.fid, d.from, d.mid || ''); }, 1500);
+    });
   }, 70 + Math.random() * 180);
 }
 
@@ -4829,7 +4847,8 @@ function sweepDirect() {
 /* 长语音：只广播时长和大小，谁点开谁再来要。发送端自己立刻能听 */
 function sendVoiceLazy(fid, mid, ts, blob, mime, dur) {
   S.srcs.set(fid, { blob: blob, mime: mime, kind: 'voice', dur: dur, ts: ts });
-  trimMap(S.srcs, VID_KEEP);
+  markActiveSource(fid);
+  trimSources(S.srcs);
   var total = Math.max(1, Math.ceil(blob.size / CHUNK));
   var el = placeholderBubble({ from: S.myId, ts: ts, mid: mid, fid: fid, kind: 'voice' });
   histPut({ id: mid, room: S.code, ts: ts, from: S.myId, name: S.myName,
@@ -4839,6 +4858,41 @@ function sendVoiceLazy(fid, mid, ts, blob, mime, dur) {
               kind: 'voice', name: 'voice', mime: mime, size: blob.size,
               total: total, lazy: 1, dur: dur });
   return Promise.resolve();
+}
+
+/* 完整副本的短期活跃源：只续分发资格，不扩大 VID_KEEP。
+   每次刷新把 Map 条目移到最后，淘汰时先走沉默的旧源。 */
+function sourceMeta(fid) {
+  var m = S.activeSrc.get(fid);
+  if (!m) { m = { ts: 0, streak: 0, lastServe: 0 }; S.activeSrc.set(fid, m); }
+  return m;
+}
+function markActiveSource(fid) {
+  if (!fid || !srcOf(fid)) return;
+  var m = sourceMeta(fid);
+  m.ts = Date.now();
+  S.activeSrc.delete(fid); S.activeSrc.set(fid, m);
+  var map = S.vids.has(fid) ? S.vids : S.srcs;
+  var v = map.get(fid);
+  if (v) { map.delete(fid); map.set(fid, v); }
+}
+function serveSrc(fid) {
+  var v = srcOf(fid);
+  if (!v || !v.blob) return null;
+  var m = S.activeSrc.get(fid);
+  if (!m || Date.now() - m.ts > SRC_ACTIVE_MS) return null;
+  return v;
+}
+function sourceStreak(fid) {
+  var m = S.activeSrc.get(fid);
+  if (!m || Date.now() - m.lastServe > SRC_REST_MS) return 0;
+  return m.streak || 0;
+}
+function noteServed(fid) {
+  var m = sourceMeta(fid), now = Date.now();
+  m.streak = now - m.lastServe > SRC_REST_MS ? 1 : (m.streak || 0) + 1;
+  m.lastServe = now;
+  markActiveSource(fid);
 }
 
 /* 本机能应答的源：视频在 S.vids，长语音在 S.srcs。其余一律当没有 */
@@ -4947,7 +5001,8 @@ function sendVideoJob(fid, mid, ts, blob, mime, name, dur) {
   return grabCover(blob, 360).then(function (c) {
     var realDur = c.dur || dur || 0;
     S.vids.set(fid, { blob: blob, cover: c.cover, mime: mime, ts: ts, dur: realDur });
-    trimMap(S.vids, VID_KEEP);
+    markActiveSource(fid);
+    trimSources(S.vids);
     var el = videoBubble({ from: S.myId, ts: ts, mid: mid, fid: fid,
                            dur: realDur, cover: c.cover, size: blob.size });
     histPut({ id: mid, room: S.code, ts: ts, from: S.myId, name: S.myName,
@@ -6029,6 +6084,25 @@ function sendTier(ofid, blob, mid, to, tier, box) {
   }).then(function () {
     head({ t: 'file-end', fid: fid, to: to || '' });
   });
+}
+
+/* 容量仍然是 VID_KEEP=3，但优先淘汰已经沉默的普通副本；
+   刚收完整、刚服务过别人的源不会被陈旧条目挤在错误的一端。 */
+function trimSources(map) {
+  var now = Date.now();
+  while (map.size > VID_KEEP) {
+    var victim = null, oldestActive = null;
+    map.forEach(function (v, k) {
+      var m = S.activeSrc.get(k);
+      var active = m && now - m.ts <= SRC_ACTIVE_MS;
+      if (!active && !victim) victim = k;
+      if (!oldestActive) oldestActive = k;
+    });
+    var key = victim || oldestActive;
+    if (key === undefined) break;
+    map.delete(key);
+    if (!srcOf(key)) S.activeSrc.delete(key);
+  }
 }
 
 function trimMap(map, max) {

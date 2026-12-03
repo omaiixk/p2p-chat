@@ -1,0 +1,194 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1640" height="1150" viewBox="0 0 1640 1150">
+<rect width="1640" height="1150" fill="#080f1c"/>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif}</style>
+<text x="44" y="56" font-size="37" fill="#f4f8fd" font-weight="700" text-anchor="start">50 人在线 · 核心层取前两层</text>
+<text x="44" y="96" font-size="20" fill="#8ea4bf" font-weight="400" text-anchor="start">fanout 3 · 核心 12 人（第 1 层 3 + 第 2 层 9）· 影子示例在第 1 层</text>
+<rect x="36" y="120" width="1124" height="950" rx="20" fill="#0d1726" stroke="#223652" />
+<rect x="1180" y="120" width="420" height="950" rx="20" fill="#0d1726" stroke="#223652" />
+<text x="64" y="164" font-size="24" fill="#eaf2ff" font-weight="650" text-anchor="start">连接拓扑</text>
+<text x="1208" y="164" font-size="24" fill="#eaf2ff" font-weight="650" text-anchor="start">连接数</text>
+<rect x="104" y="180" width="824" height="432" rx="18" fill="#10253d" stroke="#6b8fc4" stroke-width="1.6" stroke-dasharray="9 7"/>
+<text x="126" y="208" font-size="18" fill="#a7c8f2" font-weight="650" text-anchor="start">核心层 · 第 1 层 + 第 2 层，共 12 人</text>
+<line x1="540" y1="280" x2="330" y2="381" stroke="#5b7fa8" stroke-width="1.6" opacity="0.9" />
+<line x1="540" y1="280" x2="594" y2="381" stroke="#5b7fa8" stroke-width="1.6" opacity="0.9" />
+<line x1="540" y1="280" x2="858" y2="381" stroke="#5b7fa8" stroke-width="1.6" opacity="0.9" />
+<line x1="330" y1="423" x2="212" y2="535" stroke="#5b7fa8" stroke-width="1.4" opacity="0.9" />
+<line x1="330" y1="423" x2="300" y2="535" stroke="#5b7fa8" stroke-width="1.4" opacity="0.9" />
+<line x1="330" y1="423" x2="388" y2="535" stroke="#5b7fa8" stroke-width="1.4" opacity="0.9" />
+<line x1="594" y1="423" x2="476" y2="535" stroke="#5b7fa8" stroke-width="1.4" opacity="0.9" />
+<line x1="594" y1="423" x2="564" y2="535" stroke="#5b7fa8" stroke-width="1.4" opacity="0.9" />
+<line x1="594" y1="423" x2="652" y2="535" stroke="#5b7fa8" stroke-width="1.4" opacity="0.9" />
+<line x1="858" y1="423" x2="740" y2="535" stroke="#5b7fa8" stroke-width="1.4" opacity="0.9" />
+<line x1="858" y1="423" x2="828" y2="535" stroke="#5b7fa8" stroke-width="1.4" opacity="0.9" />
+<line x1="858" y1="423" x2="916" y2="535" stroke="#5b7fa8" stroke-width="1.4" opacity="0.9" />
+<line x1="212" y1="565" x2="192" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="212" y1="565" x2="212" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="212" y1="565" x2="232" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="300" y1="565" x2="280" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="300" y1="565" x2="300" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="300" y1="565" x2="320" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="388" y1="565" x2="368" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="388" y1="565" x2="388" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="388" y1="565" x2="408" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="476" y1="565" x2="456" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="476" y1="565" x2="476" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="476" y1="565" x2="496" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="564" y1="565" x2="544" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="564" y1="565" x2="564" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="564" y1="565" x2="584" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="652" y1="565" x2="632" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="652" y1="565" x2="652" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="652" y1="565" x2="672" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="740" y1="565" x2="720" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="740" y1="565" x2="740" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="740" y1="565" x2="760" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="828" y1="565" x2="808" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="828" y1="565" x2="828" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="828" y1="565" x2="848" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="916" y1="565" x2="896" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="916" y1="565" x2="916" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="916" y1="565" x2="936" y2="705" stroke="#5b7fa8" stroke-width="1.05" opacity="0.75" />
+<line x1="192" y1="723" x2="192" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<line x1="212" y1="723" x2="212" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<line x1="232" y1="723" x2="232" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<line x1="280" y1="723" x2="280" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<line x1="300" y1="723" x2="300" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<line x1="320" y1="723" x2="320" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<line x1="368" y1="723" x2="368" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<line x1="388" y1="723" x2="388" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<line x1="408" y1="723" x2="408" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<line x1="456" y1="723" x2="456" y2="854" stroke="#e8875c" stroke-width="1.5" opacity="0.95" />
+<path d="M 534 278 Q 476 328.0 328 391" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 714 328.0 332 391" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 473 328.0 592 391" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 717 328.0 596 391" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 470 328.0 856 391" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 720 328.0 860 391" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 467 402.0 210 539" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 723 402.0 214 539" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 464 402.0 298 539" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 726 402.0 302 539" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 461 402.0 386 539" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 729 402.0 390 539" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 458 402.0 474 539" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 732 402.0 478 539" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 455 402.0 562 539" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 735 402.0 566 539" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 452 402.0 650 539" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 738 402.0 654 539" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 449 402.0 738 539" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 741 402.0 742 539" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 446 402.0 826 539" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 744 402.0 830 539" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<path d="M 534 278 Q 443 402.0 914 539" fill="none" stroke="#f2b94b" stroke-width="1.1" opacity="0.5"/>
+<path d="M 656 278 Q 747 402.0 918 539" fill="none" stroke="#3fd0b6" stroke-width="1.1" opacity="0.42"/>
+<line x1="566" y1="254" x2="626" y2="254" stroke="#ffffff" stroke-width="1.8" opacity="0.85" stroke-dasharray="7 6"/>
+<circle cx="540" cy="254" r="26" fill="#f2b94b" stroke="#ffe9b8" stroke-width="2"/>
+<text x="540" y="261" font-size="21" fill="#1b2130" font-weight="700" text-anchor="middle">房</text>
+<circle cx="650" cy="254" r="24" fill="#3fd0b6" stroke="#b8fff2" stroke-width="2"/>
+<text x="650" y="261" font-size="20" fill="#0f2620" font-weight="700" text-anchor="middle">影</text>
+<circle cx="330" cy="402" r="21" fill="#6fa3ea" stroke="#cfe0f7" stroke-width="1.6"/>
+<text x="330" y="408" font-size="15" fill="#0e1b2c" font-weight="700" text-anchor="middle">1</text>
+<circle cx="594" cy="402" r="21" fill="#6fa3ea" stroke="#cfe0f7" stroke-width="1.6"/>
+<text x="594" y="408" font-size="15" fill="#0e1b2c" font-weight="700" text-anchor="middle">2</text>
+<circle cx="858" cy="402" r="21" fill="#6fa3ea" stroke="#cfe0f7" stroke-width="1.6"/>
+<text x="858" y="408" font-size="15" fill="#0e1b2c" font-weight="700" text-anchor="middle">3</text>
+<circle cx="212" cy="550" r="16" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.4"/>
+<text x="212" y="555" font-size="12" fill="#0e1b2c" font-weight="700" text-anchor="middle">1</text>
+<circle cx="300" cy="550" r="16" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.4"/>
+<text x="300" y="555" font-size="12" fill="#0e1b2c" font-weight="700" text-anchor="middle">2</text>
+<circle cx="388" cy="550" r="16" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.4"/>
+<text x="388" y="555" font-size="12" fill="#0e1b2c" font-weight="700" text-anchor="middle">3</text>
+<circle cx="476" cy="550" r="16" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.4"/>
+<text x="476" y="555" font-size="12" fill="#0e1b2c" font-weight="700" text-anchor="middle">4</text>
+<circle cx="564" cy="550" r="16" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.4"/>
+<text x="564" y="555" font-size="12" fill="#0e1b2c" font-weight="700" text-anchor="middle">5</text>
+<circle cx="652" cy="550" r="16" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.4"/>
+<text x="652" y="555" font-size="12" fill="#0e1b2c" font-weight="700" text-anchor="middle">6</text>
+<circle cx="740" cy="550" r="16" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.4"/>
+<text x="740" y="555" font-size="12" fill="#0e1b2c" font-weight="700" text-anchor="middle">7</text>
+<circle cx="828" cy="550" r="16" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.4"/>
+<text x="828" y="555" font-size="12" fill="#0e1b2c" font-weight="700" text-anchor="middle">8</text>
+<circle cx="916" cy="550" r="16" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.4"/>
+<text x="916" y="555" font-size="12" fill="#0e1b2c" font-weight="700" text-anchor="middle">9</text>
+<circle cx="192" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="212" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="232" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="280" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="300" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="320" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="368" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="388" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="408" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="456" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="476" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="496" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="544" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="564" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="584" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="632" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="652" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="672" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="720" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="740" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="760" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="808" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="828" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="848" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="896" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="916" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="936" cy="714" r="9.5" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="192" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<circle cx="212" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<circle cx="232" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<circle cx="280" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<circle cx="300" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<circle cx="320" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<circle cx="368" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<circle cx="388" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<circle cx="408" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<circle cx="456" cy="866" r="12" fill="#e8875c" stroke="#ffd4bf" stroke-width="1.5"/>
+<text x="946" y="407" font-size="17" fill="#8ea4bf" font-weight="500" text-anchor="start">第 1 层 · 3 人</text>
+<text x="946" y="555" font-size="17" fill="#8ea4bf" font-weight="500" text-anchor="start">第 2 层 · 9 人</text>
+<text x="150" y="690" font-size="18" fill="#9fb8d8" font-weight="550" text-anchor="start">第 3 层 · 27 人（核心外）</text>
+<text x="500" y="846" font-size="18" fill="#e8875c" font-weight="550" text-anchor="start">第 4 层 · 10 人（叶子）</text>
+<text x="594" y="918" font-size="18" fill="#c8b585" font-weight="500" text-anchor="middle">金色 / 青色细线 = 房主与影子各自到 12 个核心成员的一条备用边</text>
+<text x="594" y="954" font-size="18" fill="#8ea4bf" font-weight="500" text-anchor="middle">两者平行绘制；与树边重合时复用同一条物理连接，不额外建连</text>
+<text x="594" y="990" font-size="18" fill="#d8a184" font-weight="500" text-anchor="middle">橙色只挂在树上：核心外成员没有直达双中心的路径</text>
+<text x="594" y="1026" font-size="17" fill="#7e94ae" font-weight="400" text-anchor="middle">第 3、4 层共 37 人，按 fanout 3 逐级转发；核心成员之间不两两互连</text>
+<text x="1208" y="206" font-size="19" fill="#8ea4bf" font-weight="400" text-anchor="start">总人数</text>
+<text x="1568" y="206" font-size="24" fill="#f4f8fd" font-weight="700" text-anchor="end">50</text>
+<text x="1208" y="252" font-size="19" fill="#8ea4bf" font-weight="400" text-anchor="start">核心层</text>
+<text x="1568" y="252" font-size="24" fill="#f2b94b" font-weight="700" text-anchor="end">12</text>
+<text x="1208" y="298" font-size="19" fill="#8ea4bf" font-weight="400" text-anchor="start">核心外</text>
+<text x="1568" y="298" font-size="24" fill="#e8875c" font-weight="700" text-anchor="end">37</text>
+<line x1="1208" y1="326" x2="1572" y2="326" stroke="#26384f" stroke-width="1.2" opacity="1" />
+<text x="1208" y="366" font-size="19" fill="#a9bad0" font-weight="400" text-anchor="start">树形边</text>
+<text x="1568" y="366" font-size="23" fill="#eaf2ff" font-weight="650" text-anchor="end">49</text>
+<text x="1208" y="408" font-size="19" fill="#a9bad0" font-weight="400" text-anchor="start">房主物理连接</text>
+<text x="1568" y="408" font-size="27" fill="#f2b94b" font-weight="700" text-anchor="end">13</text>
+<text x="1208" y="450" font-size="19" fill="#a9bad0" font-weight="400" text-anchor="start">影子物理连接</text>
+<text x="1568" y="450" font-size="27" fill="#3fd0b6" font-weight="700" text-anchor="end">13</text>
+<text x="1208" y="492" font-size="19" fill="#a9bad0" font-weight="400" text-anchor="start">核心成员</text>
+<text x="1568" y="492" font-size="22" fill="#eaf2ff" font-weight="650" text-anchor="end">4–6</text>
+<text x="1208" y="534" font-size="19" fill="#a9bad0" font-weight="400" text-anchor="start">第 3 层成员</text>
+<text x="1568" y="534" font-size="22" fill="#eaf2ff" font-weight="650" text-anchor="end">1–4</text>
+<text x="1208" y="576" font-size="19" fill="#a9bad0" font-weight="400" text-anchor="start">第 4 层成员</text>
+<text x="1568" y="576" font-size="22" fill="#e8875c" font-weight="650" text-anchor="end">1</text>
+<line x1="1208" y1="604" x2="1572" y2="604" stroke="#26384f" stroke-width="1.2" opacity="1" />
+<text x="1208" y="644" font-size="19" fill="#a9bad0" font-weight="400" text-anchor="start">全房物理连接</text>
+<text x="1568" y="644" font-size="25" fill="#f4f8fd" font-weight="700" text-anchor="end">约 61</text>
+<text x="1208" y="674" font-size="15" fill="#7e94ae" font-weight="400" text-anchor="start">（树 49 + 影子备用约 12）</text>
+<rect x="1204" y="700" width="372" height="140" rx="12" fill="#132a26" stroke="#2f6b5e" />
+<text x="1224" y="734" font-size="19" fill="#3fd0b6" font-weight="700" text-anchor="start">核心降档的收益</text>
+<text x="1224" y="768" font-size="17" fill="#a9d8ce" font-weight="400" text-anchor="start">房主从 39 条直连降到 13 条，</text>
+<text x="1224" y="796" font-size="17" fill="#a9d8ce" font-weight="400" text-anchor="start">影子同样；50 人时双中心</text>
+<text x="1224" y="824" font-size="17" fill="#a9d8ce" font-weight="400" text-anchor="start">不必各扛近 40 条连接。</text>
+<rect x="1204" y="858" width="372" height="124" rx="12" fill="#251d20" stroke="#6d443d" />
+<text x="1224" y="892" font-size="19" fill="#ffc2a6" font-weight="700" text-anchor="start">代价</text>
+<text x="1224" y="925" font-size="17" fill="#e7c2b6" font-weight="400" text-anchor="start">第 3 层起没有直达双中心</text>
+<text x="1224" y="953" font-size="17" fill="#e7c2b6" font-weight="400" text-anchor="start">的路径，多 1–2 跳。</text>
+<text x="1208" y="1012" font-size="16" fill="#7e94ae" font-weight="400" text-anchor="start">核心满 12 人后有人离开不补位：</text>
+<text x="1208" y="1038" font-size="16" fill="#7e94ae" font-weight="400" text-anchor="start">补位要两条新边，抖动不值得。</text>
+<text x="44" y="1108" font-size="20" fill="#93a7bf" font-weight="500" text-anchor="start">注：当前房间上限仍是 15 人，这是 50 人拓扑推演；核心深度已改为固定两层。</text>
+</svg>

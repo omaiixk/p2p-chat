@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="1060" viewBox="0 0 1520 1060">
+<rect width="1520" height="1060" fill="#080f1c"/>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif}</style>
+<text x="44" y="58" font-size="35" fill="#f4f8fd" font-weight="700" text-anchor="start">叶子 A 发视频 → 叶子 B 看完整视频：一条 V 形路径</text>
+<text x="44" y="96" font-size="19" fill="#8ea4bf" font-weight="400" text-anchor="start">50 人 · fanout 3 · A 在第 4 层、B 在另一支路第 4 层 · 中间隔着 6 跳</text>
+<rect x="36" y="120" width="1000" height="890" rx="20" fill="#0d1726" stroke="#223652" />
+<rect x="1056" y="120" width="428" height="890" rx="20" fill="#0d1726" stroke="#223652" />
+<text x="64" y="164" font-size="23" fill="#eaf2ff" font-weight="650" text-anchor="start">实际路径（每块 12KB 都走这一条）</text>
+<text x="1080" y="164" font-size="23" fill="#eaf2ff" font-weight="650" text-anchor="start">帧序列与账</text>
+<line x1="520" y1="231" x2="300" y2="330" stroke="#4a6a92" stroke-width="1.5" opacity="0.85" />
+<line x1="520" y1="231" x2="520" y2="330" stroke="#4a6a92" stroke-width="1.5" opacity="0.85" />
+<line x1="520" y1="231" x2="740" y2="330" stroke="#4a6a92" stroke-width="1.5" opacity="0.85" />
+<line x1="300" y1="345" x2="220" y2="437" stroke="#4a6a92" stroke-width="1.35" opacity="0.7" />
+<line x1="300" y1="345" x2="300" y2="437" stroke="#4a6a92" stroke-width="1.35" opacity="0.7" />
+<line x1="300" y1="345" x2="380" y2="437" stroke="#4a6a92" stroke-width="1.35" opacity="0.7" />
+<line x1="520" y1="345" x2="440" y2="437" stroke="#4a6a92" stroke-width="1.35" opacity="0.7" />
+<line x1="520" y1="345" x2="520" y2="437" stroke="#4a6a92" stroke-width="1.35" opacity="0.7" />
+<line x1="520" y1="345" x2="600" y2="437" stroke="#4a6a92" stroke-width="1.35" opacity="0.7" />
+<line x1="740" y1="345" x2="660" y2="437" stroke="#4a6a92" stroke-width="1.35" opacity="0.7" />
+<line x1="740" y1="345" x2="740" y2="437" stroke="#4a6a92" stroke-width="1.35" opacity="0.7" />
+<line x1="740" y1="345" x2="820" y2="437" stroke="#4a6a92" stroke-width="1.35" opacity="0.7" />
+<line x1="220" y1="473" x2="150" y2="566" stroke="#4a6a92" stroke-width="1.2" opacity="0.6" />
+<line x1="220" y1="473" x2="220" y2="566" stroke="#4a6a92" stroke-width="1.2" opacity="0.6" />
+<line x1="220" y1="473" x2="290" y2="566" stroke="#4a6a92" stroke-width="1.2" opacity="0.6" />
+<line x1="220" y1="592" x2="220" y2="684" stroke="#4a6a92" stroke-width="1.2" opacity="0.6" />
+<line x1="820" y1="473" x2="750" y2="566" stroke="#4a6a92" stroke-width="1.2" opacity="0.6" />
+<line x1="820" y1="473" x2="820" y2="566" stroke="#4a6a92" stroke-width="1.2" opacity="0.6" />
+<line x1="820" y1="473" x2="890" y2="566" stroke="#4a6a92" stroke-width="1.2" opacity="0.6" />
+<line x1="820" y1="592" x2="820" y2="684" stroke="#4a6a92" stroke-width="1.2" opacity="0.6" />
+<rect x="330" y="556" width="400" height="50" rx="10" fill="#111d2c" stroke="#24374f" />
+<text x="530" y="588" font-size="15" fill="#5f7896" font-weight="500" text-anchor="middle">第 3 层其余 21 人 · 只转发不落块</text>
+<rect x="400" y="676" width="240" height="48" rx="10" fill="#111d2c" stroke="#24374f" />
+<text x="520" y="706" font-size="15" fill="#5f7896" font-weight="500" text-anchor="middle">第 4 层其余 8 人</text>
+<line x1="150" y1="700" x2="150" y2="580" stroke="#ff8f52" stroke-width="4.2" opacity="0.95" />
+<line x1="150" y1="580" x2="220" y2="455" stroke="#ff8f52" stroke-width="4.2" opacity="0.95" />
+<line x1="220" y1="455" x2="300" y2="330" stroke="#ff8f52" stroke-width="4.2" opacity="0.95" />
+<line x1="300" y1="330" x2="520" y2="205" stroke="#ff8f52" stroke-width="4.2" opacity="0.95" />
+<line x1="520" y1="205" x2="740" y2="330" stroke="#ff8f52" stroke-width="4.2" opacity="0.95" />
+<line x1="740" y1="330" x2="820" y2="455" stroke="#ff8f52" stroke-width="4.2" opacity="0.95" />
+<line x1="820" y1="455" x2="820" y2="580" stroke="#ff8f52" stroke-width="4.2" opacity="0.95" />
+<line x1="820" y1="580" x2="820" y2="700" stroke="#ff8f52" stroke-width="4.2" opacity="0.95" />
+<circle cx="150.0" cy="640.0" r="13" fill="#2a1408" stroke="#ff8f52" stroke-width="1.6"/>
+<text x="150.0" y="645.0" font-size="13" fill="#ffc79f" font-weight="700" text-anchor="middle">1</text>
+<circle cx="185.0" cy="517.5" r="13" fill="#2a1408" stroke="#ff8f52" stroke-width="1.6"/>
+<text x="185.0" y="522.5" font-size="13" fill="#ffc79f" font-weight="700" text-anchor="middle">2</text>
+<circle cx="260.0" cy="392.5" r="13" fill="#2a1408" stroke="#ff8f52" stroke-width="1.6"/>
+<text x="260.0" y="397.5" font-size="13" fill="#ffc79f" font-weight="700" text-anchor="middle">3</text>
+<circle cx="410.0" cy="267.5" r="13" fill="#2a1408" stroke="#ff8f52" stroke-width="1.6"/>
+<text x="410.0" y="272.5" font-size="13" fill="#ffc79f" font-weight="700" text-anchor="middle">4</text>
+<circle cx="630.0" cy="267.5" r="13" fill="#2a1408" stroke="#ff8f52" stroke-width="1.6"/>
+<text x="630.0" y="272.5" font-size="13" fill="#ffc79f" font-weight="700" text-anchor="middle">5</text>
+<circle cx="780.0" cy="392.5" r="13" fill="#2a1408" stroke="#ff8f52" stroke-width="1.6"/>
+<text x="780.0" y="397.5" font-size="13" fill="#ffc79f" font-weight="700" text-anchor="middle">6</text>
+<circle cx="820.0" cy="517.5" r="13" fill="#2a1408" stroke="#ff8f52" stroke-width="1.6"/>
+<text x="820.0" y="522.5" font-size="13" fill="#ffc79f" font-weight="700" text-anchor="middle">7</text>
+<circle cx="820.0" cy="640.0" r="13" fill="#2a1408" stroke="#ff8f52" stroke-width="1.6"/>
+<text x="820.0" y="645.0" font-size="13" fill="#ffc79f" font-weight="700" text-anchor="middle">8</text>
+<circle cx="520" cy="205" r="25" fill="#f2b94b" stroke="#ffe9b8" stroke-width="2"/>
+<text x="520" y="212" font-size="20" fill="#1b2130" font-weight="700" text-anchor="middle">房</text>
+<circle cx="620" cy="205" r="21" fill="#3fd0b6" stroke="#b8fff2" stroke-width="2"/>
+<text x="620" y="211" font-size="17" fill="#0f2620" font-weight="700" text-anchor="middle">影</text>
+<line x1="545" y1="205" x2="599" y2="205" stroke="#ffffff" stroke-width="1.4" opacity="0.5" stroke-dasharray="6 5"/>
+<circle cx="300" cy="330" r="18" fill="#6fa3ea" stroke="#cfe0f7" stroke-width="1.5"/>
+<text x="300" y="335" font-size="13" fill="#0e1b2c" font-weight="700" text-anchor="middle">1</text>
+<circle cx="520" cy="330" r="18" fill="#6fa3ea" stroke="#cfe0f7" stroke-width="1.5"/>
+<text x="520" y="335" font-size="13" fill="#0e1b2c" font-weight="700" text-anchor="middle">2</text>
+<circle cx="740" cy="330" r="18" fill="#6fa3ea" stroke="#cfe0f7" stroke-width="1.5"/>
+<text x="740" y="335" font-size="13" fill="#0e1b2c" font-weight="700" text-anchor="middle">3</text>
+<circle cx="220" cy="455" r="13" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.3"/>
+<circle cx="300" cy="455" r="13" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.3"/>
+<circle cx="380" cy="455" r="13" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.3"/>
+<circle cx="440" cy="455" r="13" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.3"/>
+<circle cx="520" cy="455" r="13" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.3"/>
+<circle cx="600" cy="455" r="13" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.3"/>
+<circle cx="660" cy="455" r="13" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.3"/>
+<circle cx="740" cy="455" r="13" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.3"/>
+<circle cx="820" cy="455" r="13" fill="#6fa3ea" stroke="#bcd2f2" stroke-width="1.3"/>
+<circle cx="150" cy="580" r="10" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="220" cy="580" r="10" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="290" cy="580" r="10" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="750" cy="580" r="10" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="820" cy="580" r="10" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="890" cy="580" r="10" fill="#41679c" stroke="#9fbde6" stroke-width="1"/>
+<circle cx="150" cy="700" r="15" fill="#ff8f52" stroke="#ffd4bf" stroke-width="2"/>
+<text x="150" y="705" font-size="15" fill="#3a1206" font-weight="700" text-anchor="middle">A</text>
+<circle cx="820" cy="700" r="15" fill="#ff8f52" stroke="#ffd4bf" stroke-width="2"/>
+<text x="820" y="705" font-size="15" fill="#3a1206" font-weight="700" text-anchor="middle">B</text>
+<text x="150" y="748" font-size="15" fill="#ffb68c" font-weight="600" text-anchor="middle">发视频</text>
+<text x="820" y="748" font-size="15" fill="#ffb68c" font-weight="600" text-anchor="middle">看视频</text>
+<text x="56" y="336" font-size="14" fill="#6f88a6" font-weight="500" text-anchor="start">第 1 层</text>
+<text x="56" y="461" font-size="14" fill="#6f88a6" font-weight="500" text-anchor="start">第 2 层</text>
+<text x="56" y="586" font-size="14" fill="#6f88a6" font-weight="500" text-anchor="start">第 3 层</text>
+<text x="56" y="706" font-size="14" fill="#6f88a6" font-weight="500" text-anchor="start">第 4 层</text>
+<text x="64" y="790" font-size="17" fill="#d8a184" font-weight="500" text-anchor="start">上行 4 跳：A → 父 → 祖父 → 曾祖 → 房主</text>
+<text x="64" y="822" font-size="17" fill="#d8a184" font-weight="500" text-anchor="start">下行 4 跳：房主 → 曾祖 → 祖父 → 父 → B</text>
+<text x="64" y="866" font-size="17" fill="#8ea4bf" font-weight="400" text-anchor="start">每块都完整走一遍这 8 跳；沿途节点只转发、不缓存，</text>
+<text x="64" y="896" font-size="17" fill="#8ea4bf" font-weight="400" text-anchor="start">所以中间 6 个人手里没有副本，下一个要看的人还得再走一遍。</text>
+<text x="64" y="940" font-size="17" fill="#ff9f6e" font-weight="600" text-anchor="start">A 与 B 之间没有直连，也从不尝试直连——房主是唯一的汇合点。</text>
+<text x="1084" y="210" font-size="18" fill="#93a7bf" font-weight="400" text-anchor="start">视频大小</text>
+<text x="1452" y="210" font-size="22" fill="#f4f8fd" font-weight="700" text-anchor="end">20 MB</text>
+<text x="1084" y="256" font-size="18" fill="#93a7bf" font-weight="400" text-anchor="start">分块</text>
+<text x="1452" y="256" font-size="22" fill="#eaf2ff" font-weight="700" text-anchor="end">12 KB × 1707</text>
+<text x="1084" y="302" font-size="18" fill="#93a7bf" font-weight="400" text-anchor="start">每块跳数</text>
+<text x="1452" y="302" font-size="22" fill="#ffb68c" font-weight="700" text-anchor="end">8</text>
+<text x="1084" y="348" font-size="18" fill="#93a7bf" font-weight="400" text-anchor="start">线上总流量</text>
+<text x="1452" y="348" font-size="22" fill="#ff8f52" font-weight="700" text-anchor="end">约 160 MB</text>
+<text x="1084" y="394" font-size="18" fill="#93a7bf" font-weight="400" text-anchor="start">房主上下行</text>
+<text x="1452" y="394" font-size="22" fill="#f2b94b" font-weight="700" text-anchor="end">各 20 MB</text>
+<text x="1084" y="440" font-size="18" fill="#93a7bf" font-weight="400" text-anchor="start">中间节点缓存</text>
+<text x="1452" y="440" font-size="22" fill="#8ea4bf" font-weight="700" text-anchor="end">0</text>
+<line x1="1084" y1="478" x2="1452" y2="478" stroke="#26384f" stroke-width="1.2" opacity="1" />
+<text x="1084" y="516" font-size="19" fill="#eaf2ff" font-weight="650" text-anchor="start">为什么是 V 形</text>
+<text x="1084" y="550" font-size="16" fill="#a9bad0" font-weight="400" text-anchor="start">A 发往 B 时 nextHop 算不出路：</text>
+<text x="1084" y="578" font-size="16" fill="#a9bad0" font-weight="400" text-anchor="start">B 在另一支路，只能往上交给父节点，</text>
+<text x="1084" y="606" font-size="16" fill="#a9bad0" font-weight="400" text-anchor="start">一路爬到房主；房主再从 pmap 找到</text>
+<text x="1084" y="634" font-size="16" fill="#a9bad0" font-weight="400" text-anchor="start">B 那条支路的入口，往下扇。</text>
+<rect x="1080" y="660" width="380" height="150" rx="12" fill="#251d20" stroke="#6d443d" />
+<text x="1100" y="694" font-size="18" fill="#ffc2a6" font-weight="700" text-anchor="start">代价</text>
+<text x="1100" y="726" font-size="16" fill="#e7c2b6" font-weight="400" text-anchor="start">20MB 视频在线上跑掉 160MB，</text>
+<text x="1100" y="754" font-size="16" fill="#e7c2b6" font-weight="400" text-anchor="start">8 倍放大；房主是必经点，</text>
+<text x="1100" y="782" font-size="16" fill="#e7c2b6" font-weight="400" text-anchor="start">它的上下行就是端到端速度上限。</text>
+<rect x="1080" y="828" width="380" height="140" rx="12" fill="#132a26" stroke="#2f6b5e" />
+<text x="1100" y="862" font-size="18" fill="#3fd0b6" font-weight="700" text-anchor="start">10 个人同时点开</text>
+<text x="1100" y="894" font-size="16" fill="#a9d8ce" font-weight="400" text-anchor="start">房主上下行各 200MB，</text>
+<text x="1100" y="922" font-size="16" fill="#a9d8ce" font-weight="400" text-anchor="start">且 10 次拉取请求各泛洪一遍全房。</text>
+<text x="44" y="1046" font-size="17" fill="#93a7bf" font-weight="400" text-anchor="start">注：`file-pull` 不带 to，逐跳泛洪全树；首个 `file-begin(pull:1)` 到达 B 后立刻 `pull-stop`，其余源退出，所以多源实际退化成单源。</text>
+</svg>

@@ -392,6 +392,19 @@ header::before{
 .reply-bar .rb-t{flex:1;min-width:0;font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reply-bar .rb-x{flex:0 0 auto;width:22px;height:22px;border:0;border-radius:50%;background:transparent;color:var(--dim2);font-size:16px;line-height:1;padding:0}
 .reply-bar .rb-x:hover{background:rgba(255,255,255,.08);color:#fff}
+/* 输入框上方：粘贴/拖入的待发图片 */
+.paste-bar{display:flex;align-items:center;gap:6px;padding:6px;border-radius:9px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);min-width:0}
+.paste-bar[hidden]{display:none}
+.paste-list{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.paste-list::-webkit-scrollbar{display:none}
+.paste-thumb{position:relative;flex:0 0 auto;width:52px;height:52px;border-radius:8px;overflow:hidden;background:#0a0e13}
+.paste-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.paste-thumb .paste-x{position:absolute;top:2px;right:2px;width:18px;height:18px;padding:0;border:0;border-radius:50%;
+  background:rgba(8,10,14,.72);color:#e8eef5;font-size:13px;line-height:18px;text-align:center}
+.paste-bar .paste-clear{flex:0 0 auto;width:24px;height:24px;border:0;border-radius:50%;background:transparent;
+  color:var(--dim2);font-size:17px;line-height:1;padding:0}
+.paste-bar .paste-clear:hover{background:rgba(255,255,255,.08);color:#fff}
 /* 气泡里的引用 */
 .msg .body .quote{display:block;margin:0 0 6px;padding:5px 8px;border-radius:7px;border-left:3px solid rgba(255,255,255,.28);
   background:rgba(255,255,255,.07);font-size:12px;line-height:1.35;max-width:100%;cursor:pointer;
@@ -966,6 +979,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
         <span class="rb-n" data-dyn id="rbName"></span>
         <span class="rb-t" data-dyn id="rbText"></span>
         <button type="button" class="rb-x" id="rbOff" aria-label="取消回复">×</button>
+      </div>
+      <div class="paste-bar" id="pasteBar" hidden>
+        <div class="paste-list" id="pasteList" data-dyn></div>
+        <button type="button" class="paste-clear" id="pasteClear" aria-label="取消图片">×</button>
       </div>
       <textarea data-dyn id="input" rows="1" placeholder="说点什么…" enterkeyhint="send"></textarea>
     </div>
@@ -4075,7 +4092,7 @@ function autosize() {
   input.style.height = Math.min(input.scrollHeight, 148) + 'px';
 }
 function syncSend() {
-  var has = !!input.value.trim(), w = !!S.waiting;
+  var has = !!input.value.trim() || !!(pasted && pasted.length), w = !!S.waiting;
   $('#btnSend').classList.toggle('off', !has && !w);
   $('#btnSend').classList.toggle('hold', w);
   $('#composer').classList.toggle('has-text', has || w);
@@ -4135,6 +4152,84 @@ function clearReply() {
 }
 $('#rbOff').onclick = clearReply;
 
+/* ============ 粘贴图片 ============
+   Ctrl+V 直接贴图（截图、网页图片、文件管理器里复制的图片）先落在输入框上方，
+   和微信桌面端一样看得到缩略图；按发送或回车时再走原来的图片队列。 */
+var pasted = [];
+var PASTE_MAX = 9;
+function pasteRender() {
+  var bar = $('#pasteBar'), listEl = $('#pasteList');
+  if (!bar || !listEl) return;
+  bar.hidden = !pasted.length;
+  listEl.textContent = '';
+  pasted.forEach(function (it, i) {
+    var d = document.createElement('div');
+    d.className = 'paste-thumb';
+    var im = document.createElement('img');
+    im.src = it.url;
+    im.alt = '';
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'paste-x';
+    b.setAttribute('aria-label', TR('移除图片'));
+    b.dataset.i = String(i);
+    b.textContent = '×';
+    d.appendChild(im);
+    d.appendChild(b);
+    listEl.appendChild(d);
+  });
+  syncSend();
+}
+function pasteClear() {
+  pasted.forEach(function (it) { try { URL.revokeObjectURL(it.url); } catch (e) {} });
+  pasted = [];
+  pasteRender();
+}
+function pasteAdd(files) {
+  var room = PASTE_MAX - pasted.length;
+  if (room <= 0) { toast('一次最多 9 张'); return; }
+  var take = files.slice(0, room);
+  var skipped = 0, over = 0;
+  take.forEach(function (f) {
+    if (!f || !/^image\//.test(f.type || '')) return;
+    if (f.size > FILE_MAX) { over++; return; }
+    pasted.push({ f: f, url: URL.createObjectURL(f) });
+  });
+  if (files.length > room) toast('一次最多 9 张');
+  if (over) toast('有 ' + over + TR(' 张超过 20MB，已跳过'));
+  pasteRender();
+}
+$('#pasteList').onclick = function (e) {
+  var x = e.target.closest && e.target.closest('.paste-x');
+  if (!x) return;
+  var i = Number(x.dataset.i);
+  var it = pasted[i];
+  if (it) { try { URL.revokeObjectURL(it.url); } catch (_) {} pasted.splice(i, 1); pasteRender(); }
+};
+$('#pasteClear').onclick = pasteClear;
+/* 只接管"剪贴板里真的有图片"的粘贴；纯文字、公告编辑器和图片编辑器里一律不动 */
+document.addEventListener('paste', function (e) {
+  var cd = e.clipboardData;
+  if (!cd) return;
+  var files = [];
+  if (cd.files && cd.files.length) files = Array.prototype.slice.call(cd.files);
+  if (!files.length && cd.items) {
+    for (var i = 0; i < cd.items.length; i++) {
+      var it = cd.items[i];
+      if (it.kind === 'file' && /^image\//.test(it.type || '')) {
+        var f = it.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+  }
+  if (!files.length) return;
+  if (document.querySelector('.modal.on, #editor.on, #preview.on, #recBar.on')) return;
+  if (!S.joined) return;
+  e.preventDefault();
+  pasteAdd(files);
+  input.focus();
+});
+
 /* 点引用跳到原消息：找不到说明它已经不在本机了，别装作跳过去了 */
 function jumpTo(mid) {
   var rec = mid ? S.msgs.get(mid) : null;
@@ -4160,15 +4255,23 @@ function quoteNode(rp) {
 function sendText() {
   if (S.waiting) return toast(TXT_REBUILD);
   var v = input.value.trim();
-  if (!v) return;
+  var pics = pasted.length;
+  if (!v && !pics) return;
   if (!S.joined) return toast(TXT_REBUILD);
-  input.value = ''; autosize(); syncSend();
-  var d = { t: 'msg', mid: uid(), from: S.myId, ts: Date.now(), text: v.slice(0, 4000) };
-  if (replyTo) d.rp = { id: replyTo.id, from: replyTo.from, name: replyTo.name, text: replyTo.text };
-  clearReply();
-  routeSend(d);
-  renderText(d);
-  buzz(12);
+  if (v) {
+    input.value = ''; autosize(); syncSend();
+    var d = { t: 'msg', mid: uid(), from: S.myId, ts: Date.now(), text: v.slice(0, 4000) };
+    if (replyTo) d.rp = { id: replyTo.id, from: replyTo.from, name: replyTo.name, text: replyTo.text };
+    clearReply();
+    routeSend(d);
+    renderText(d);
+    buzz(12);
+  }
+  if (pics) {
+    var files = pasted.map(function (x) { return x.f; });
+    pasteClear();
+    sendAlbum(files);
+  }
 }
 $('#btnSend').onclick = sendText;
 
@@ -5806,7 +5909,7 @@ function openMsgMenu(mid, rect) {
 
   var copyBtn = menuEl.querySelector('[data-m="copy"]');
   var recallBtn = menuEl.querySelector('[data-m="recall"]');
-  copyBtn.style.display = txt ? '' : 'none';
+  copyBtn.style.display = (txt || rec.kind === 'image') ? '' : 'none';
   recallBtn.style.display = mine ? '' : 'none';
   recallBtn.disabled = expired;
   recallBtn.querySelector('span').textContent = expired ? TR('撤回（已超时）') : TR('撤回');
@@ -5868,6 +5971,39 @@ function copyText(t) {
   if (navigator.clipboard && window.isSecureContext) {
     navigator.clipboard.writeText(t).then(function () { toast('已复制'); }, legacy);
   } else legacy();
+}
+
+/* 复制图片到系统剪贴板：统一转成 PNG，粘贴时才认得到 */
+function copyImage(url) {
+  if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem || !window.isSecureContext) {
+    return toast(TR('复制失败'));
+  }
+  fetch(url).then(function (r) { return r.blob(); }).then(function (blob) {
+    return new Promise(function (res, rej) {
+      var u = URL.createObjectURL(blob);
+      var im = new Image();
+      im.onload = function () {
+        try {
+          var c = document.createElement('canvas');
+          c.width = im.naturalWidth || im.width;
+          c.height = im.naturalHeight || im.height;
+          c.getContext('2d').drawImage(im, 0, 0);
+          c.toBlob(function (png) {
+            URL.revokeObjectURL(u);
+            png ? res(png) : rej(new Error('encode'));
+          }, 'image/png');
+        } catch (e) { URL.revokeObjectURL(u); rej(e); }
+      };
+      im.onerror = function () { URL.revokeObjectURL(u); rej(new Error('decode')); };
+      im.src = u;
+    });
+  }).then(function (png) {
+    return navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+  }).then(function () {
+    toast('已复制');
+  }, function () {
+    toast(TR('复制失败'));
+  });
 }
 
 /* 长按触发菜单后，吞掉随之而来的那一次点击（否则会误开图片预览） */
@@ -5944,6 +6080,7 @@ menuEl.addEventListener('click', function (e) {
   } else if (act === 'copy') {
     var rec = S.msgs.get(mid);
     if (rec && rec._txt) copyText(rec._txt);
+    else if (rec && rec.kind === 'image' && rec.url) copyImage(rec.url);
   } else if (act === 'recall') {
     if (b.disabled) return toast('超过 2 分钟，不能撤回');
     recallMsg(mid);
@@ -7614,6 +7751,7 @@ function leave() {
     /* 访客离开不再广播 sys：系统提示只由房主发，房主那边会检测到断开并提示「XX 离开了」 */
   } catch (e) {}
   S.flash.forEach(function (r) { clearTimeout(r.timer); r.blob = null; });
+  pasteClear();
   S.flash.clear();
   S.fulls.clear(); S.hdCache.clear(); S.hdWant.clear(); S.hdCool.clear(); S.noticeHdBlob = null; S.noticeHdTier = 0;
   /* 移交时留半秒把 bye 发出去，再断开信令 */

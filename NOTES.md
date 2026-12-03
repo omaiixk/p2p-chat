@@ -473,3 +473,32 @@ at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新�
 
 限制：云主机没有 iOS 设备，"地址栏收起"这条只能靠真机确认。为了布局稳定，
 本轮不再用"给页面 1px 滚动"这种副作用换地址栏收起。
+
+## 改用标准分工：首页=普通文档流，聊天页=锁死壳（不再全站固定壳）
+
+上一轮之后用户仍不满意，问"这难道没有标准方案"。有，而且不是什么高级技巧，就是分工：
+
+- **落地页不该是固定壳**。它本来就是一张普通网页：`min-height:100%`、内容多了就往下长、
+  键盘弹起交给 iOS 原生滚。任何营销页都这么做，不需要一行视口补丁。
+- **聊天页才需要锁死**：`body.lock{position:fixed;inset:0;overflow:hidden}`，
+  壳的高度跟 `visualViewport` 走，唯一的滚动是消息列表。这是 Telegram Web / Slack 的路子。
+
+之前所有怪现象的根源就是把这两件事混在一起：全站 `html,body{position:fixed}`，
+于是首页也被迫用"固定高度 + 自己算余量"，内容一高就裁、一裁就补 tight、越补越乱。
+
+现在的实现：
+
+- `html{overflow:hidden}`，`body{height:100%;overflow-y:auto;overscroll-behavior-y:contain}`；
+  进房 `body.lock` 锁死，回首页 `kickToGate` / 离开（reload）解锁。
+- `#gate{position:relative;min-height:calc(100% + 56px)}`，`.gwrap{margin:auto}`。
+  +56px 是为了留出可滚余量，让 Safari 的底部地址栏能被上滑收窄；因为首页是文档流，
+  这点余量只是被滚掉，不会裁任何东西——上一版裁一半是因为它在固定壳里。
+- `resetScroll()` 只在 `body.lock` 时归零；首页的滚动一概不碰（键盘顶起来时它本来就该走）。
+- `fitSafe()` 去掉首页分支：首页高度是自然的，没有"超了"这回事；只保留浮层判定。
+
+实测（Chrome，本地 dev）：
+- 首页 960 视口：gate h=1016（+56 余量），logo top=279，body 960/1016，可滚 56px，无裁切。
+- 首页 420 矮视口：gate h=509（自然撑高），logo top=26（此前是 -19 被裁），可滚 89px，
+  滚到底 logo 到 -63，内容完整可达。
+- 聊天页：lock=true、app=[0,960]、composerBottom=960、pgY=0；假键盘 vv=360 时
+  app=[0,360]、composerBottom=360、listH=165，收起回 960。

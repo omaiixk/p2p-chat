@@ -1858,6 +1858,7 @@ function applyInvite(code) {
 var ROOM_KEY = APP + '.last';
 var ROOM_TTL = 12 * 3600 * 1000;      /* 超过 12 小时不再自动恢复 */
 var resuming = false;
+var resumeHostFallback = false;   /* 上次是房主：先按成员找现有房间，找不到再恢复成房主 */
 
 function loadLastRoom() {
   var o = null;
@@ -1867,7 +1868,7 @@ function loadLastRoom() {
   return o;
 }
 function saveLastRoom(code, role) {
-  LS.put(ROOM_KEY, { code: code, role: role, ts: Date.now(), ep: S.epoch || 0, at: Date.now() });
+  LS.put(ROOM_KEY, { code: code, role: role, ts: Date.now(), ep: S.epoch || 0, re: S.roomEpoch || 0, at: Date.now() });
 }
 function clearLastRoom() { LS.del(ROOM_KEY); }
 
@@ -1929,6 +1930,7 @@ function roomFail(msg, p) {
 
 function doJoin(code, name, keep) {
   S.code = code; S.myName = name;
+  resumeHostFallback = false;
   if (keep) saveNick(name);     /* 只有手动填过的昵称才记下来 */
   setGateTip('');
   startGuest();
@@ -2011,7 +2013,11 @@ $('#btnJoin').onclick = function () {
   S.code = last.code; S.myName = nm;
   setTimeout(function () {
     if (!resuming) return;
-    if (last.role === 'host') startHost(0); else startGuest();
+    /* 不能因为上次是房主就直接重建：协调者可能已经换人、代次也变了，
+       直接抢第 0 代只会在旧 id 上另起一个同房号的空房间，看着就是"只剩我一个人"。
+       统一先按成员身份把各代房间探一遍，真没人应答再恢复成房主。 */
+    resumeHostFallback = (last.role === 'host');
+    startGuest();
   }, 300);
 })();
 
@@ -2143,7 +2149,7 @@ function wireHostPeer(p) {
 /* ----------------- 访客 ----------------- */
 function startGuest() {
   S.closed = false;
-  var lastEp = resuming ? ((loadLastRoom() || {}).ep || 0) : 0;
+  var lastEp = resuming ? ((loadLastRoom() || {}).re || 0) : 0;
   S.max = 0;
   S.relayOn = true;
   S.down = new Map(); S.up = null; S.kidPlan = []; S.got = new Map();
@@ -2153,15 +2159,29 @@ function startGuest() {
   var p;
   try { p = new Peer(undefined, opts); } catch (e) { roomFail(errText(e)); return; }
   S.peer = p;
+  /* 各代都探完仍没人应答：上次是房主的话，恢复成房主；否则按连接失败处理 */
+  function giveUp() {
+    if (S.joined) return;
+    clearTimeout(guard);
+    if (resumeHostFallback) {
+      resumeHostFallback = false;
+      safeDestroy(p);
+      startHost(0);
+      return;
+    }
+    roomFail(TXT_RETRY, p);
+  }
   var guard = setTimeout(function () {
     if (!S.joined) {
-      roomFail(TXT_RETRY, p);
+      giveUp();
     }
   }, 25000);
 
   p.on('open', function (pid) {
     S.role = 'guest'; S.myId = pid;
-  var joinEp = 0, joinTries = 0;
+  /* 先试上次待的那一代，找不到再按 0..MAX 依次绕一圈 */
+  var joinEp = resuming ? Math.min(ROOM_EPOCH_MAX, Math.max(0, lastEp | 0)) : 0;
+  var joinTries = 0;
   function dialHost() {
     if (S.joined || S.closed) return;
     if (joinTries++ > 0) {
@@ -2169,8 +2189,7 @@ function startGuest() {
       if (joinEp > ROOM_EPOCH_MAX) { joinEp = 0; }
     }
     if (joinTries > ROOM_EPOCH_MAX + 1) {
-      clearTimeout(guard);
-      roomFail(TXT_RETRY, p);
+      giveUp();
       return;
     }
     S.roomEpoch = joinEp;
@@ -2192,6 +2211,7 @@ function startGuest() {
                   dt: rootEl.classList.contains('desktop') ? 1 : 0 });
       S.onceIn = true;
       S.joined = true;
+      resumeHostFallback = false;
       setWait(false);
       S.members.set(pid, S.myName);
       enterApp();
@@ -2215,15 +2235,8 @@ function startGuest() {
   wireGuestDown(p);
 
   p.on('error', function (e) {
-    if (e.type === 'peer-unavailable') {
-      /* 房号每一代都没人应，才算真的不存在；只是某一代空着就继续往下找 */
-      if (joinEp >= ROOM_EPOCH_MAX) {
-        clearTimeout(guard);
-        roomFail(TXT_RETRY);
-      }
-      return;
-    }
-    clearTimeout(guard); roomFail(errText(e));
+    if (e.type === 'peer-unavailable') return;   /* 这一代空着：交给 conn 的错误回调试下一代 */
+    giveUp();
   });
 }
 

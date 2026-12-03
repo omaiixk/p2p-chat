@@ -1235,7 +1235,7 @@ function isDesktop() { return window.matchMedia('(pointer:fine)').matches; }
 
 /* ================= 配置 ================= */
 var DEF_CFG = {
-  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 8, relay: true, priv: false, handover: false, brief: 10,
+  host: '', port: 443, path: '/', key: 'peerjs', secure: true, max: 15, relay: true, priv: false, handover: false, brief: 10,
   ice: ['stun:stun.qq.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun.miwifi.com:3478']
 };
 function loadCfg() {
@@ -1266,6 +1266,15 @@ function buildPeerOpts() {
      没配 turn 时打开会根本连不上，所以这里静默降级，界面上另有提示。 */
   var hasTurn = servers.some(function (x) { return /^turns?:/i.test(String((x && x.urls) || '')); });
   if (c.priv && hasTurn) o.config.iceTransportPolicy = 'relay';
+  /* 本地压测：?signal=host:port 指向自建信令。只在 localhost 生效，
+     线上域名走不到这个分支，不会被人用来把房间接到别的信令上。 */
+  if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/.test(location.hostname)) {
+    var m = /[?&]signal=([^&]+)/.exec(location.search);
+    if (m) {
+      var hp = decodeURIComponent(m[1]).split(':');
+      o.host = hp[0]; o.port = Number(hp[1]) || 9000; o.path = '/'; o.key = 'peerjs'; o.secure = false;
+    }
+  }
   if (c.host) {
     o.host = c.host; o.port = Number(c.port) || 443;
     o.path = c.path || '/'; o.key = c.key || 'peerjs'; o.secure = !!c.secure;
@@ -1311,7 +1320,7 @@ var S = {
   onceIn: false,             // 我进过房间没有（hello 里带 again，让新房主别把我当新人）
   leaveT: new Map(),         // peerId -> 判离定时器（重连接得上就取消，别刷"离开了"）
   suspects: new Set(),       // 房主视角：静默但没断的成员（不给中继名额）
-  max: 8,
+  max: 15,
   brief: 10,                 // 进门简报：给新成员带最近几条（0=不带）
   relayOn: true,             // 成员互助转发（中继树）总开关
   hostId: '',                // 房主真实 peer id（访客用）
@@ -1338,6 +1347,12 @@ var S = {
   shadowId: '',              // 房主指定、交接时先上的那个人（纯网络层，界面上不标）
   isShadow: false,           // 我是不是那个影子
   desk: new Set(),           // 桌面端成员：切后台不会被冻结，优先当影子
+  coreSet: new Set(),        // 核心成员 id：房主 + 影子始终与它直连
+  starSet: new Set(),        // 房主已下发的核心名单（访客用它判断该连谁）
+  starConns: new Map(),      // peerId -> conn：核心备用直连（不等于树上的边）
+  shadowConn: null,          // 影子到房主的连接，交接时直接转正
+  coreDepth: 1,              // 核心 = 树的前 d 层 ∪ 影子。d=1 → 4 人，d=2 → 13 人
+  starDrops: new Map(),      // peerId -> ts：房主让我收备用边，这不是掉线
 };
 
 /* ================= 平台识别 ================= */
@@ -1859,6 +1874,9 @@ function wireHostPeer(p) {
       S.conns.set(conn.peer, conn);
       S.down.set(conn.peer, conn);      /* 直连=下级：接管后继承的树不用重算也有出口 */
       S.seen.set(conn.peer, Date.now());
+      if (S.starSet.has(conn.peer) || S.coreSet.has(conn.peer)) {
+        sendOn(conn, { t: 'star', on: 1, core: Array.from(S.coreSet) });
+      }
       flushPending(conn);
     });
     conn.on('data', function (d) { onData(d, conn.peer); });
@@ -1969,7 +1987,9 @@ function chooseShadow() {
   });
   if (best === cur) return;
   S.shadowId = best;
-  fanout({ t: 'shadow', id: best, gen: S.gen });
+  S.coreKey = '';
+  fanout({ t: 'shadow', id: best, gen: S.gen, core: Array.from(corePlan()) });
+  applyStar();                                   /* 新房主要给影子一条备用边 */
 }
 
 /* 交接排序：所有成员按 peerId 哈希排序，第 0 位先动手，后面的依次等待，避免同时抢注 */
@@ -2100,10 +2120,19 @@ function claimHost() {
     var prevMyId = S.myId;
     S.role = 'host'; S.myId = pid; S.joined = true;
     setWait(false);
+    var saved = new Map();                        /* 备用边转正式：少建一圈连接 */
+    S.conns.forEach(function (c, id) { if (c && c.open) saved.set(id, c); });
     S.conns = new Map(); S.seen = new Map(); S.members = new Map();
+    saved.forEach(function (c, id) {
+      if (!S.members.has(id)) S.members.set(id, TR('成员'));
+      S.conns.set(id, c); S.seen.set(id, Date.now());
+      if (S.order.indexOf(id) < 0) S.order.push(id);
+    });
     S.shadowId = ''; S.isShadow = false; S.desk = new Set();
+    S.coreKey = '';
     S.members.set(pid, S.myName);
     S.up = null; S.down = new Map(); S.order = []; S.got = new Map();
+    S.starSet = new Set(); S.starConns = new Map(); S.coreSet = new Set(); S.coreKey = '';
     S.lastSq = new Map(); S.txq = new Map(); S.suspects = new Set();
     S.hostLostAt = 0;
     stopHandover();
@@ -2227,7 +2256,11 @@ function rejoinAsGuest() {
       stopHandover();
     });
     conn.on('data', function (d) { onData(d, 'host'); });
-    conn.on('close', function () { if (!S.closed && S.conns.get('host') === conn) hostLost(); });
+    conn.on('close', function () {
+      if (S.closed || S.conns.get('host') !== conn) return;
+      if (S.starDrops.has('host') && Date.now() - S.starDrops.get('host') < 15000) return;   /* 是我主动收的备用边 */
+      hostLost();
+    });
     /* 房间里还没有人抢到号时，connect 会立刻报 peer-unavailable：
        必须马上放开重试标志，否则要白等 8 秒才试下一次 */
     conn.on('error', function () {
@@ -2262,8 +2295,16 @@ function rejoinAsGuest() {
 /* 访客也能被别人连（房主可能把它排成某个成员的下级） */
 function wireGuestDown(p) {
   p.on('connection', function (conn) {
+    S.conns.set(conn.peer, conn);
     conn.on('data', function (d) {
       if (!d || typeof d !== 'object') return;
+      if (d.t === 'star') {
+        S.starSet.add(conn.peer);
+        if (Array.isArray(d.core)) { S.starList = d.core; }
+        ensureStar(d.core || []);
+        return;
+      }
+      if (d.t === 'star-drop') { guestDropStar(conn.peer); return; }
       if (d.t === 'attach') {
         if (!S.relayOn) { try { conn.close(); } catch (e) {} return; }
         if (d.epoch && S.treeEpoch && d.epoch < S.treeEpoch) { try { conn.close(); } catch (e) {} return; }
@@ -2280,12 +2321,68 @@ function wireGuestDown(p) {
         S.down.delete(conn.peer);
         S.txq.delete(conn.peer);
         updateRelayInfo();
+      } else {
+        S.starSet.delete(conn.peer);           /* 只是备用边断了，不代表人走了 */
+        S.starConns.delete(conn.peer);
       }
     });
     conn.on('error', function () {});
   });
 }
 /* @devtools 由 build.js 注入测试钩子；发布产物里这一行会被整段删掉 */
+
+/* 访客侧：我在核心里就跟房主 / 影子各连一条备用边，出核心就收。
+   这条边只作备用，不参与日常扇出；降级时用 star-drop 明确告知，避免误判成掉线。 */
+var starTry = new Map();
+function ensureStar(list) {
+  if (!Array.isArray(list)) return;
+  var hubs = [S.hostId];
+  if (S.shadowId && S.shadowId !== S.hostId) hubs.push(S.shadowId);
+  hubs.forEach(function (h) {
+    if (!h || h === S.myId) return;
+    if (S.down.has(h) || S.up && S.up.peer === h) return;
+    if (S.conns.has(h) && S.conns.get(h).open) return;
+    var last = starTry.get(h) || 0;
+    if (Date.now() - last < 15000) return;
+    starTry.set(h, Date.now());
+    var conn;
+    try { conn = S.peer.connect(h, { reliable: true, serialization: 'binary' }); }
+    catch (e) { return; }
+    var done = false;
+    var guard = setTimeout(function () { if (!done) { done = true; try { conn.close(); } catch (e) {} } }, 12000);
+    conn.on('open', function () {
+      if (done) return; done = true; clearTimeout(guard);
+      S.conns.set(h, conn);
+      S.starConns.set(h, conn);
+      S.starSet.add(h);
+      if (S.isShadow && h === S.hostId) S.shadowConn = conn;
+      S.seen.set(h, Date.now());
+      sendOn(conn, { t: 'hello', name: S.myName, id: S.myId, again: 1 });
+      updateRelayInfo();
+    });
+    conn.on('data', function (d) { onData(d, h); });
+    conn.on('close', function () {
+      S.starSet.delete(h); S.starConns.delete(h);
+      if (S.conns.get(h) === conn) S.conns.delete(h);
+      if (S.shadowConn === conn) S.shadowConn = null;
+      updateRelayInfo();
+    });
+    conn.on('error', function () {});
+  });
+}
+function guestDropStar(id) {
+  S.starDrops.set(id, Date.now());
+  S.starSet.delete(id);
+  var c = S.starConns.get(id);
+  if (c && c.open) {
+    setTimeout(function () {
+      if (!S.down.has(id)) {
+        try { c.close(); } catch (e) {}
+        if (S.conns.get(id) === c) S.conns.delete(id);
+      }
+    }, 200);
+  }
+}
 
 /* 心跳：每个节点每 8 秒探活一次自己的直连。
    静默 30 秒 = 可疑（可能是手机切后台被节流，不踢，只把它从中继位置挪开，
@@ -2346,6 +2443,7 @@ function guestHealth() {
   /* 房主 7 秒没有任何帧 = 判为掉线，触发移交（若对方只是被后台节流，
      抢注会因房间号占用失败而自动退回，属于可自愈的误判） */
   if (S.joined && S.role === 'guest' && !S.hostLostAt &&
+      S.up === S.conns.get('host') && S.conns.has('host') &&
       now - (S.seen.get('host') || 0) > HOST_QUIET_MS) {
     hostLost();
     return;
@@ -2819,6 +2917,7 @@ function onData(d, from) {
       if (S.role !== 'host') return;
       if (!S.conns.has(from)) return;
       S.members.set(from, String(d.name || TR('访客')).slice(0, 12));
+      S.coreKey = '';                            /* 成员变了，核心名单要重算 */
       if (S.order.indexOf(from) < 0) S.order.push(from);
       var nc = S.conns.get(from);
       if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
@@ -2899,6 +2998,8 @@ function onData(d, from) {
       if (!hostCtl(from)) return;
       S.shadowId = String(d.id || '');
       S.isShadow = !!S.shadowId && S.shadowId === S.myId;
+      if (S.isShadow && S.hostId && !S.conns.has(S.hostId)) ensureStar([S.hostId]);
+      if (S.isShadow && Array.isArray(d.core)) ensureStar(d.core);
       break;
 
     case 'bye':
@@ -2960,7 +3061,7 @@ var DATA_T = {
   msg: 1, 'file-begin': 1, 'file-chunk': 1, 'file-end': 1,
   'file-abort': 1, 'file-cancel': 1, flash: 1, 'flash-burned': 1, recall: 1, sys: 1,
   'hd-need': 1, 'hd-nope': 1,
-  'file-pull': 1, 'pull-stop': 1,
+  'file-pull': 1, 'pull-stop': 1, 'star': 1, 'star-drop': 1,
   'hist-req': 1, 'hist-batch': 1, 'hist-none': 1
 };
 
@@ -3225,10 +3326,70 @@ function applyHostTree() {
     if (c && c.open) sendOn(c, {
       t: 'tree', epoch: S.treeEpoch, host: S.myId,
       parent: pl.parent.get(id), kids: pl.kids.get(id) || [], fan: RELAY_FANOUT,
-      pm: S.pmap
+      pm: S.pmap, core: Array.from(corePlan())
     });
   });
+  syncCore();
   updateRelayInfo();
+}
+
+/* ---- 核心层：树的前 d 层 ∪ 影子。房主与影子始终与这一小圈直连 ---- */
+function corePlan() {
+  var want = new Set();
+  var q = [S.myId], qn = new Map(); qn.set(S.myId, 0);
+  for (var i = 0; i < q.length; i++) {
+    var id = q[i], d = qn.get(id);
+    if (d >= S.coreDepth) continue;
+    var kids = [];
+    /* pmap 里房主映射到自己（pmap[host]=host），不排除会把自己当成自己的孩子，
+       BFS 原地打转、层数被顶满，核心层只剩第一层。 */
+    S.pmap && Object.keys(S.pmap).forEach(function (k) {
+      if (k !== id && S.pmap[k] === id) kids.push(k);
+    });
+    kids.forEach(function (k) {
+      if (qn.has(k)) return;                 /* 已入队就别重复，防环 */
+      qn.set(k, d + 1); q.push(k); want.add(k);
+    });
+  }
+  if (S.shadowId && S.shadowId !== S.myId) want.add(S.shadowId);
+  return want;
+}
+function syncCore() {
+  /* 主动降级：核心层随人数加深，深层备用边不再加码。
+     不是等心跳超时率上来才裁，那时已经晚了。 */
+  var n = S.members.size;
+  var want = n <= 5 ? 1 : n <= 14 ? 2 : 3;
+  if (want !== S.coreDepth) S.coreDepth = want;
+  var want = corePlan();
+  var ids = [];
+  want.forEach(function (id) { ids.push(id); });
+  ids.sort();
+  var key = ids.join(',');
+  if (key === S.coreKey) return;                 /* 名单没变就别反复开关连接 */
+  S.coreKey = key;
+  S.coreSet = want;
+  applyStar();
+}
+
+/* 核心备用直连：先把新的连上，再关旧的。断的是备用边，不是掉线。 */
+function applyStar() {
+  var isHub = S.role === 'host' || S.isShadow;
+  if (!isHub) { return; }
+  S.conns.forEach(function (c, id) {
+    if (!S.members.has(id)) return;
+    var keep = S.coreSet.has(id);
+    if (keep) {
+      S.starSet.add(id);
+      if (c.open && !S.down.has(id)) sendOn(c, { t: 'star', on: 1, core: Array.from(S.coreSet) });
+    } else if (S.starSet.has(id)) {
+      S.starSet.delete(id);
+      if (c.open) {
+        S.starDrops.set(id, Date.now());
+        try { c.send({ t: 'star-drop', id: S.myId }); } catch (e) {}
+        if (!S.down.has(id)) setTimeout(function () { try { c.close(); } catch (e) {} }, 200);
+      }
+    }
+  });
 }
 
 /* ---- 访客：按房主下发的拓扑改接线路 ---- */
@@ -3239,6 +3400,16 @@ function applyGuestTree(d) {
   var parentId = d.parent || d.host || S.hostId;
   var kids = Array.isArray(d.kids) ? d.kids.slice() : [];
   S.kidPlan = kids;
+  if (Array.isArray(d.core)) {
+    S.starList = d.core;
+    var inCore = d.core.indexOf(S.myId) >= 0 || S.isShadow;
+    if (inCore) ensureStar(d.core);
+    else {
+      S.starSet.forEach(function (id) { if (S.down.get(id) !== S.up) guestDropStar(id); });
+      var hc = S.conns.get('host');
+      if (S.up && S.up !== hc && hc && hc.open && !S.down.has(S.hostId)) guestDropStar('host');
+    }
+  }
 
   S.down.forEach(function (c, id) {
     if (kids.indexOf(id) < 0) { try { c.close(); } catch (e) {} S.down.delete(id); }
@@ -3339,6 +3510,7 @@ function broadcastRoster() {
 }
 
 function dropConn(id) {
+  S.coreKey = '';                              /* 人变了，核心名单要重算 */
   var known = S.members.has(id);
   var name = S.members.get(id) || TR('有人');
   S.conns.delete(id); S.members.delete(id); S.seen.delete(id);

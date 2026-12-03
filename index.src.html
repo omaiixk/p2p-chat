@@ -1319,6 +1319,9 @@ var S = {
   hostSince: 0,              // 当前这任房主是什么时候接手的（0=原始房主），用来给旧房主的气泡摘皇冠
   claiming: false, rejoining: false, hostLostAt: 0, rejoinTimer: null,
   waiting: false,            // 交接期间：能打字，但发不出去
+  shadowId: '',              // 房主指定、交接时先上的那个人（纯网络层，界面上不标）
+  isShadow: false,           // 我是不是那个影子
+  desk: new Set(),           // 桌面端成员：切后台不会被冻结，优先当影子
 };
 
 /* ================= 平台识别 ================= */
@@ -1766,6 +1769,7 @@ function startHost(attempt) {
   S.brief = loadCfg().brief;
   S.relayOn = loadCfg().relay;
   S.order = []; S.down = new Map(); S.up = null; S.got = new Map();
+  S.shadowId = ''; S.isShadow = false; S.desk = new Set();
   S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
   setGateBusy(true, resuming ? TR('正在恢复房间 ') + S.code + '…' : TR('正在创建房间…'));
   var id = APP + '-' + S.code;
@@ -1881,7 +1885,8 @@ function startGuest() {
       S.up = conn;                       /* 树还没下发前，先按星型走房主 */
       S.seen.set('host', Date.now());
       S.epoch = lastEp || Date.now();
-      conn.send({ t: 'hello', name: S.myName, id: pid, again: S.onceIn ? 1 : 0 });
+      conn.send({ t: 'hello', name: S.myName, id: pid, again: S.onceIn ? 1 : 0,
+                  dt: rootEl.classList.contains('desktop') ? 1 : 0 });
       S.onceIn = true;
       S.joined = true;
       setWait(false);
@@ -1923,6 +1928,32 @@ function broadcastSnap() {
   if (S.role !== 'host') return;
   fanout({ t: 'snap', gen: S.gen, hs: S.hostSince, notice: S.notice, noticeImg: S.noticeImg, nid: S.noticeHdId,
            intro: S.intro, max: S.max, relay: S.relayOn, handover: S.handover, brief: S.brief });
+}
+
+/* 影子：房主在自己直连里挑一个，交接时让他先上。
+   界面完全无痕——不播报、不加标识，只是在抢注那一刻有人跑在前面。
+   桌面端优先：手机切后台会被系统冻结，等它接盘常常等不到。
+   挑谁不影响树，谁都是直连房主，所以换影子不需要重排。 */
+function chooseShadow() {
+  if (S.role !== 'host') return;
+  var now = Date.now(), cur = S.shadowId;
+  /* 还在就别换：来回改会让所有人收到一串没用的广播 */
+  if (cur) {
+    var cc = S.conns.get(cur);
+    if (cc && cc.open && S.members.has(cur) && !S.suspects.has(cur) &&
+        now - (S.seen.get(cur) || 0) < SUSPECT_MS) return;
+  }
+  var best = '', deskRank = 9, idxRank = 1e9;
+  S.conns.forEach(function (c, id) {
+    if (!c.open || !S.members.has(id) || S.suspects.has(id)) return;
+    if (now - (S.seen.get(id) || 0) > SUSPECT_MS) return;
+    var dr = S.desk.has(id) ? 0 : 1;
+    var i = S.order.indexOf(id); if (i < 0) i = 1e6;
+    if (dr < deskRank || (dr === deskRank && i < idxRank)) { deskRank = dr; idxRank = i; best = id; }
+  });
+  if (best === cur) return;
+  S.shadowId = best;
+  fanout({ t: 'shadow', id: best, gen: S.gen });
 }
 
 /* 交接排序：所有成员按 peerId 哈希排序，第 0 位先动手，后面的依次等待，避免同时抢注 */
@@ -2005,7 +2036,10 @@ function handoverStep() {
      N-1 个人同时去撞"还空着的房间号"，全都会拿到 peer-unavailable，
      这些白跑的请求会把唯一那个抢注请求挤慢，人越多越明显。 */
   if (HO.tries === 1) {
-    if (inTime && rank === 0 && cost === 0) claimHost();
+    /* 有影子就先让他上：他和房主一直连着，手上的状态最新，也省掉一群人同时撞号。
+       其他人这一拍一个信令都不发；他没抢到，下一拍立刻轮到正常排序。 */
+    var goFirst = S.isShadow || (!S.shadowId && rank === 0 && cost === 0);
+    if (inTime && goFirst) claimHost();
     if (HO.timer) clearTimeout(HO.timer);
     HO.timer = setTimeout(handoverStep, 600);
     return;
@@ -2051,6 +2085,7 @@ function claimHost() {
     S.role = 'host'; S.myId = pid; S.joined = true;
     setWait(false);
     S.conns = new Map(); S.seen = new Map(); S.members = new Map();
+    S.shadowId = ''; S.isShadow = false; S.desk = new Set();
     S.members.set(pid, S.myName);
     S.up = null; S.down = new Map(); S.order = []; S.got = new Map();
     S.lastSq = new Map(); S.txq = new Map(); S.suspects = new Set();
@@ -2116,7 +2151,7 @@ function claimHost() {
     HO.claimPeer = null; HO.claimTries = 0; HO.deadline = 0;
     /* 抢注期间可能已经有一条重连在飞，成为房主后把它关掉 */
     S.rejoining = false;
-    broadcastRoster(); broadcastSnap();
+    broadcastRoster(); broadcastSnap(); chooseShadow();
   });
   p.on('error', function (e) {
     fail(!!(e && e.type === 'unavailable-id'));
@@ -2286,6 +2321,7 @@ function hostHealth() {
   }
   var k = ids.sort().join(',');
   if (k !== suspKey) { suspKey = k; S.suspects = new Set(ids); applyHostTree(); }
+  chooseShadow();                    /* 影子掉线 / 被冻结：换一个顶上 */
 }
 
 /* 访客：上行（某个成员）不吭声就改走房主，并请房主重排 */
@@ -2772,7 +2808,11 @@ function onData(d, from) {
       if (nc && nc.open && (S.notice || S.noticeImg)) nc.send({ t: 'notice', text: S.notice, img: S.noticeImg });
       if (nc && nc.open) nc.send({ t: 'snap', gen: S.gen, notice: S.notice, noticeImg: S.noticeImg,
         nid: S.noticeHdId, intro: S.intro, max: S.max, relay: S.relayOn, handover: S.handover, brief: S.brief });
+      /* 桌面端不会因为切后台被冻结，是更靠得住的影子 */
+      if (d.dt) S.desk.add(from); else S.desk.delete(from);
+      if (nc && nc.open && S.shadowId) nc.send({ t: 'shadow', id: S.shadowId, gen: S.gen });
       broadcastRoster();
+      chooseShadow();
       /* 接管后的 12 秒内不重排：回来的人本来就是树上的老人，各自只重建一条上行，
          这时候重排会让所有人再断一次（这才是"卡"的来源）。人齐了再统一归位。 */
       if (!S.adoptMode) applyHostTree();
@@ -2836,6 +2876,13 @@ function onData(d, from) {
         renderNotice(true);
         scrollBottom(false);
       }
+      break;
+
+    case 'shadow':
+      /* 房主指定谁在交接时先上。纯网络层约定，界面上不出现任何东西 */
+      if (!hostCtl(from)) return;
+      S.shadowId = String(d.id || '');
+      S.isShadow = !!S.shadowId && S.shadowId === S.myId;
       break;
 
     case 'bye':
@@ -3257,6 +3304,7 @@ function dropConn(id) {
   }
   if (S.role === 'host') {
     broadcastRoster();
+    chooseShadow();                    /* 走的人可能正是影子 */
     applyHostTree();                   /* 有人走：把断掉的下级重新挂到别人身上 */
   } else {
     syncChrome();

@@ -152,3 +152,13 @@
 - 实测（3 人房，191KB 视频）：收方占位态 `vids=0 / incoming=0`，零字节；点开后约 2 秒播放；房主应答 18 帧（1+16+1），未按成员数放大。
 
 已知限制：无断点续传（中间节点掉线要重新点开）；视频仍 20MB 上限；封面 base64 约 8–15KB，随 `file-begin` 全量广播一次。
+
+## 2026-12-03 断点续传（多源拼接的地基）
+
+- 位图 `have`：`wantVideo` 把 `S.pullCache` 里这一路的 `seen` 编成 base64（`bitsToB64`）随 `file-pull` 发出去，`onFilePull` 用 `b64ToBits` 还原，`pushVideoTo` 逐块 `if (have && have[seq]) return;` 跳过。实测：预置前 100 块，续传只发 656 块，房主 `out` 增量 659 帧（完整应是 758），省约 1.2MB，收端补全后直接成片。
+- `S.pullCache`：断线、换源、超时的残流存内存（`buf` + `seen` + `got` + `meta`）。下次点开同一 fid、同一长度时 `beginIncoming` 直接复用旧缓冲，不重新分配、不从 0 开始。
+- 三个写入口：`abortIncoming(fid,'handoff')`（有人接单）、`endIncoming` 不完整时、5 秒一次的扫描器（`meta.pull` 且 20 秒无进展）；10 分钟过期。`pullWant` 有效期 25 秒，超时和 abort 都会清。
+- `pullAbort` 下沉到 `tx` / `drain`：叫停后已经在背压队列里的块也一并丢弃。此前只拦生成端，`routeSend` 同步跑完 756 块只要几十毫秒，叫停时数据早就全进队列了，"喊停了还在发"。
+- `file-end` / `file-abort` 在队列非空时也入队（之前插队到块前面，收端以为传完其实只到 11%）。
+
+已知限制：`S.pullCache` 只在内存，刷新即丢，只覆盖"同一页面内的断线 / 换源"；本地 WebRTC 环回太快（9MB 不到 1 秒），造不出自然中断，用预置 `seen` 位图验证的续传分支。

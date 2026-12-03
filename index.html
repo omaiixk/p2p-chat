@@ -1354,6 +1354,8 @@ var S = {
   shadowConn: null,          // 影子到房主的连接，交接时直接转正
   coreDepth: 2,              // 核心 = 树的前 d 层 ∪ 影子。固定 2：第 1 层 3 人 + 第 2 层 9 人
   starDrops: new Map(),      // peerId -> ts：房主让我收备用边，这不是掉线
+  dconn: new Map(),          // peerId -> { conn, ts }：媒体拉取的临时直连，用完就关
+  noDirect: new Map(),       // peerId -> ts：打洞失败过，十分钟内不再试
 };
 
 /* ================= 平台识别 ================= */
@@ -2482,6 +2484,7 @@ function guestHealth() {
     S.retryAt = 0;
     attachUp(S.pendParent, S.treeEpoch);
   }
+  sweepDirect();
   updateRelayInfo();
 }
 
@@ -4556,18 +4559,106 @@ function onFilePull(d) {
     var stop = S.pullStop.get(d.fid);
     if (stop && stop.src !== S.myId && Date.now() - stop.ts < 6000) return;   /* 别人接单了，让给他 */
     var total = Math.max(1, Math.ceil(S.vids.get(d.fid).blob.size / CHUNK));
-    pushVideoTo(d.fid, d.from, d.mid || '', d.have ? b64ToBits(d.have, total) : null);
+    /* 手里已经有路就用现成的；没有就先按树开传，洞打通后后面的块自动改走直连 */
+    var box = { conn: directTo(d.from) };
+    pushVideoTo(d.fid, d.from, d.mid || '', d.have ? b64ToBits(d.have, total) : null, box);
+    if (!box.conn) dialDirect(d.from, function (c) { if (c) box.conn = c; });
   }, 70 + Math.random() * 180);
 }
 
-function pushVideoTo(fid, to, mid, have) {
+/* ---- 媒体直连：大文件不该沿树爬八跳 ----
+   消息是 1:N，泛洪是对的；视频/原图是 1:1，谁要只该走一条路。
+   优先借用已经存在的连接（树边、核心备用边），没有就临时打一条。
+   边打边传：先按树发，洞打通后后续块无缝切直连；直连断了自动切回树。
+   块按 fid+seq 落位且幂等，中途换路径不会坏。 */
+var DIAL_MS = 2500, DCONN_TTL = 60000;
+
+function directTo(pid) {
+  var c = S.conns.get(pid) || S.down.get(pid) || (S.up && S.up.peer === pid ? S.up : null);
+  if (c && c.open) return c;
+  var r = S.dconn.get(pid);
+  if (r && r.conn && r.conn.open) { r.ts = Date.now(); return r.conn; }
+  return null;
+}
+
+function canDial(pid) {
+  if (!pid || pid === S.myId) return false;
+  if (S.role === 'host' || S.isShadow) return false;   /* 房主 / 影子连着一圈，不占他们名额 */
+  if (pid === S.hostId || pid === S.shadowId) return false;
+  if (!S.members.has(pid)) return false;
+  return true;
+}
+
+/* 临时打洞。成功给 conn，失败给 null；失败记十分钟，别每次点开都白等 */
+function dialDirect(pid, cb) {
+  var have = directTo(pid);
+  if (have) return cb(have);
+  if (!canDial(pid)) return cb(null);
+  var bad = S.noDirect.get(pid);
+  if (bad && Date.now() - bad < 10 * 60 * 1000) return cb(null);
+  if (!S.peer || S.peer.destroyed) return cb(null);
+  var conn;
+  try { conn = S.peer.connect(pid, { reliable: true, serialization: 'binary' }); }
+  catch (e) { S.noDirect.set(pid, Date.now()); return cb(null); }
+  var done = false;
+  var guard = setTimeout(function () {
+    if (done) return; done = true;
+    S.noDirect.set(pid, Date.now());
+    try { conn.close(); } catch (e) {}
+    cb(null);
+  }, DIAL_MS);
+  conn.on('open', function () {
+    if (done) return; done = true; clearTimeout(guard);
+    S.dconn.set(pid, { conn: conn, ts: Date.now() });
+    S.seen.set(pid, Date.now());
+    cb(conn);
+  });
+  conn.on('data', function (d) { onData(d, pid); });
+  conn.on('close', function () {
+    var r = S.dconn.get(pid);
+    if (r && r.conn === conn) S.dconn.delete(pid);
+    if (S.conns.get(pid) === conn) S.conns.delete(pid);
+  });
+  conn.on('error', function () {});
+}
+
+/* 直连发送：字段和 routeSend 保持一致，接收端才认得 */
+function sendDirect(conn, d) {
+  if (!conn || !conn.open) return false;
+  d.from = d.from || S.myId;
+  d.g = S.gen || 0;
+  d.sq = ++S.sq;
+  d.hop = 0;
+  markGot(fkey(d));
+  tx(conn, d);
+  S.stat.out++;
+  return true;
+}
+
+/* 闲置一分钟的临时直连收掉，别一直挂着 */
+function sweepDirect() {
+  var now = Date.now();
+  S.dconn.forEach(function (r, pid) {
+    if (!r || !r.conn) { S.dconn.delete(pid); return; }
+    if (!r.conn.open || now - (r.ts || 0) > DCONN_TTL) {
+      try { r.conn.close(); } catch (e) {}
+      S.dconn.delete(pid);
+    }
+  });
+}
+
+function pushVideoTo(fid, to, mid, have, box) {
   var v = S.vids.get(fid);
   if (!v || !v.blob || !to) return;
   var blob = v.blob;
   var total = Math.max(1, Math.ceil(blob.size / CHUNK));
   S.pushing.add(fid);
   S.pullAbort.delete(fid);
-  routeSend({ t: 'file-begin', fid: fid, mid: mid || '', to: to, pull: 1,
+  var send = function (d) {
+    if (box && box.conn && box.conn.open && sendDirect(box.conn, d)) return;
+    routeSend(d);
+  };
+  send({ t: 'file-begin', fid: fid, mid: mid || '', to: to, pull: 1,
               kind: 'video', name: 'video', mime: v.mime || 'video/mp4',
               size: blob.size, total: total, dur: v.dur || 0, ts: Date.now() });
   return new Promise(function (r) {
@@ -4583,7 +4674,7 @@ function pushVideoTo(fid, to, mid, have) {
           if (have && have[seq]) return;              /* 对面已经有了，别再打一遍 */
           var st = seq * CHUNK;
           var part = buf.slice(st, Math.min(st + CHUNK, blob.size));
-          routeSend({ t: 'file-chunk', fid: fid, seq: seq, data: part, to: to });
+          send({ t: 'file-chunk', fid: fid, seq: seq, data: part, to: to });
         });
       })(seq);
     }
@@ -4591,7 +4682,7 @@ function pushVideoTo(fid, to, mid, have) {
   }).then(function () {
     S.pushing.delete(fid);
     if (S.pullAbort.has(fid)) return;
-    routeSend({ t: 'file-end', fid: fid, to: to });
+    send({ t: 'file-end', fid: fid, to: to });
   }).catch(function () { S.pushing.delete(fid); });
 }
 

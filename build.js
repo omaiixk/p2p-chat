@@ -22,6 +22,7 @@ if (DEV_TOOLS) {
   try {
     window.__p2p = S;            /* 内部状态：房间、连接、拓扑、消息 */
     window.__probe = function () { return { ready: true, href: location.href }; };
+    window.__t = { dial: dialDirect, direct: directTo, push: pushVideoTo, sweep: sweepDirect };
   } catch (e) {}
 }`;
 

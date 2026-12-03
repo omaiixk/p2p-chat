@@ -564,3 +564,20 @@ at 拨到 20 分钟前→显示"离开约 20 分钟"仍不自动进；点重新�
 
 风险备注：如果某个 iOS 版本在没有 theme-color 时退化成"用 canvas 底色"，那它还是会取到 #08090c。
 真遇到就退回"把 theme-color 设成和顶边同色"的方案，代价是底部工具栏也会一起变色。
+
+## 2026-12-03 iOS 状态栏黑条：不是页面画错了，是 Safari 自己在取色
+
+前几轮把光晕从 html 搬到 body、删 theme-color，都没用。查到 WebKit 源码级口径（PageColorSampler / LocalFrameView::fixedContainerEdges）：
+
+1. **Safari 26 根本不用 `theme-color`**（Safari 15–18 才用）。它给状态栏/工具栏上色的默认来源是 **`body` 的 `background-color`**（注意是 color，不是 background-image 的渐变）。我们 body 的背景色是 `#08090c`，所以状态栏永远是黑的——这才是"上下两条大黑边"的真因。
+2. 想让它变别的色，必须在**边缘放一个 fixed/sticky 元素**当取样器：
+   - 必须盖住"离边缘 4px、视口水平中心"那个点（顶部探针取第 4~5 行，底部取 H-4~H-3 行）；
+   - 宽度 ≥ `0.9 × (视口宽 - 8px)`；高度 **>10px**（否则改成读像素，且会读到过期值）；
+   - 元素自身要有不透明 `background-color`，不能被 `display:none` / `visibility:hidden` / `opacity<0.1` 干掉；
+   - **路径上任何一层带 `backdrop-filter` 都会让它放弃取色**（所以磨砂 header 永远不可能当取样器）；
+   - `pointer-events:none` 不影响、`z-index` 不影响；absolute 元素若不在 fixed 容器里，根本不参与这次命中测试。
+3. 落地做法（现在的实现）：`#tintTop/#tintBot` 各 12px 高、100% 宽、`z-index:-1`，分别 `top:-7px` / `bottom:-8px`——露在屏幕上的只有 4~5px，而这条颜色正好等于页面顶部/底部本来就有的颜色，所以肉眼看不见，但取样成立。
+4. 另外补了两处：页面顶部（0~84px）改成 `--tint-top` 纯平色带，保证状态栏那条和下面的渐变无缝；`#list` 的 `padding-top` 改成 `--hh*2 + --pinH + --introH + 16px`（列表盒子被提到 -hh，内边距必须把这部分补回来，否则第一条消息钻到公告条底下）。
+5. 进房时 `window.scrollTo(0,0)`：首页有 56px 文档余量，不清掉会被带进锁死的聊天页。
+
+**教训**：以后再遇到"iOS 顶/底条颜色不对"，先问"此刻视口边缘有没有一个合格的 fixed 取样器"，而不是去调页面背景。

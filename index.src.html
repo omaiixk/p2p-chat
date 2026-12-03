@@ -54,6 +54,7 @@
   --acc-dim:#1d9b83;
   --acc-ink:#04140f;
   --danger:#e2644f;
+  --tint-top:#16453d;
   --vh:100vh;
   --vvt:0px;
   --sat:env(safe-area-inset-top,0px);
@@ -82,19 +83,21 @@ html{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:cont
 /* 光晕画在 body 上：body 是铺满视口的那一层，画在 html 上会被它整个盖掉
    （上一版状态栏发黑就是这个原因——html 的渐变根本没露出来）。
    圆心压在屏幕顶边，所以状态栏那一条是整个页面最亮的地方。 */
-body{overflow:visible}
+body{overflow:visible;position:relative}
 /* 进房之后整页锁死：这时唯一的滚动是消息列表，页面本身一点都不动 */
-body.lock{position:fixed;inset:0;overflow:hidden}
+body.lock{position:relative;height:100%;overflow:hidden}
 /* iOS 地址栏收起不做"给页面 1px 滚动"那套：页面一旦可滚，
    Safari 的原生滚动就会和固定壳互相拉扯（表现为内容被裁一半、下面一大片空）。
    保持整页不可滚，界面自己贴住可视视口。 */
 body{
   color:var(--txt);
-  /* 光晕画在 body 上：body 是铺满视口的那一层，画在 html 上会被它整个盖掉
-     （状态栏发黑就是这个原因——html 的渐变根本没露出来）。 */
+  /* 顶端先是一段平色（前 84px 不变），再慢慢落到底色。
+     为什么要平色：iOS 26 的状态栏是 Safari 用底部那条"取样器"的颜色刷上去的，
+     刷上去的是一块实心色；页面顶边如果本身就不平，交界处就会露出一道缝。
+     平色 + 取样器同色 = 那块色就是页面自己的颜色，看不出来。 */
   background:
-    radial-gradient(185% 70% at 50% -6%,rgba(58,226,189,.28),rgba(40,140,118,.14) 34%,rgba(16,58,50,.055) 58%,rgba(8,9,12,0) 82%),
-    radial-gradient(95% 30% at 50% 100%,rgba(52,211,176,.06),rgba(8,9,12,0) 72%),
+    linear-gradient(180deg,var(--tint-top) 0,var(--tint-top) 84px,#0b1c18 220px,#08090c 430px),
+    radial-gradient(95% 26% at 50% 100%,rgba(52,211,176,.05),rgba(8,9,12,0) 72%),
     var(--bg);
   font:15px/1.55 system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Microsoft YaHei",sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
@@ -113,6 +116,19 @@ input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
 /* 图标 */
 .ic{width:20px;height:20px;flex:0 0 auto;display:block;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
 .ic-fill{fill:currentColor;stroke:none}
+
+/* Safari 26 起不再看 theme-color，改看"贴着屏幕上/下边缘 4px 内、宽度≥80%、
+   高度≥3px 的 fixed 或 sticky 元素"的 background-color，并把它刷满状态栏 / 工具栏那一带。
+   页面顶部是一段平色，这两个空元素就报同一个色，于是那块看起来就是页面自己透上来的。 */
+/* Safari 26 工具栏取色取样器。
+   规则（WebKit 实测口径）：position:fixed、背景色不透明、无 backdrop-filter、
+   宽度≥88%视口、高度≥11px、并且要盖住"距边缘 4px 处、视口水平中心"这个点。
+   所以这里高度 12px 并把元素推到边缘外，只留 4~5px 贴着屏幕边——
+   取样成立，同时露出来的那一条正好等于页面顶部本来就是这个色，肉眼看不出来。 */
+#tintTop,#tintBot{position:fixed;left:0;width:100%;height:12px;
+  pointer-events:none;z-index:-1;background-color:var(--bg)}
+#tintTop{top:-7px;background-color:var(--tint-top)}
+#tintBot{bottom:-8px;background-color:#06070a}
 
 /* ============ 入口 ============ */
 /* 首页比屏幕多一点高度（+56px），这样任何一次上滑都能让 Safari 把底部地址栏收成最窄。
@@ -152,7 +168,9 @@ h1{font-size:23px;margin:0 0 7px;letter-spacing:.4px;font-weight:700}
 .tip.info{color:var(--dim)}
 
 /* ============ 主界面 ============ */
-#app{position:fixed;left:0;right:0;top:0;height:var(--vh);z-index:1;display:none;flex-direction:column}
+/* 用 absolute 而不是 fixed：Safari 的取样器只认 fixed / sticky，
+   绝对定位会被它跳过——这样状态栏后面才是页面本身，而不是被刷成一块实色。 */
+#app{position:absolute;left:0;right:0;top:0;height:var(--vh);z-index:1;display:none;flex-direction:column}
 #app.on{display:flex}
 :root{--hh:calc(54px + var(--sat))}   /* 顶栏高度，进页面后由 JS 量准，给列表留出下钻的距离 */
 header{
@@ -176,15 +194,17 @@ header{
 @media (max-width:380px){#btnCopyLink{display:none}}
 
 /* 群公告条 */
-/* 上面有进门简报时，顶栏的让位已经由它做了，公告条回到普通间距 */
-#introBar:not([hidden]) + #pin{margin-top:8px}
+/* 公告条也是浮层：压在列表上方，往上滑就淡出，不占列表的高度 */
 #pin{
-  flex:0 0 auto;margin:calc(var(--hh) + 8px) calc(10px + var(--sar)) 0 calc(10px + var(--sal));
+  position:absolute;top:calc(var(--hh) + var(--introH,0px) + 8px);
+  left:calc(10px + var(--sal));right:calc(10px + var(--sar));z-index:5;margin:0;
+  transition:opacity .16s ease,transform .16s ease;
   border:1px solid rgba(52,211,176,.22);border-radius:14px;
   background:linear-gradient(180deg,rgba(52,211,176,.10),rgba(52,211,176,.025));
   overflow:hidden;
 }
 #pin[hidden]{display:none}
+#pin.hid{opacity:0;transform:translateY(-8px);pointer-events:none}
 #pin.empty{border-style:dashed;border-color:var(--line2);background:none;cursor:pointer}
 .pin-top{display:flex;align-items:center;gap:6px;padding:8px 10px 2px 12px;min-height:22px}
 .pin-ic{width:14px;height:14px;stroke-width:1.9;color:var(--acc);opacity:.9}
@@ -242,9 +262,11 @@ header{
 .hopick .hint{font-size:10.5px;color:var(--dim2);text-align:center;margin-top:5px}
 
 #list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px calc(12px + var(--sar)) 14px calc(12px + var(--sal));overscroll-behavior:contain;position:relative}
-/* 顶栏是浮层，列表可以顶到屏幕最上面：内边距保证第一条消息仍在顶栏下方，
-   但滚动起来之后，旧消息会从磨砂顶栏底下穿过去。 */
-#introBar[hidden] + #pin[hidden] + #list{margin-top:calc(-1 * var(--hh));padding-top:calc(var(--hh) + 14px)}
+/* 顶栏、公告、简报都是浮层，列表顶到屏幕最上面：内边距保证第一条消息仍在顶栏下方，
+   往上滚之后旧消息就从磨砂顶栏底下穿过去。 */
+#list{margin-top:calc(-1 * var(--hh));
+  /* 列表盒子被提到了 -hh，所以内边距要把这 hh 补回来，再留出顶栏 + 公告/简报 + 一点间距 */
+  padding-top:calc(var(--hh) * 2 + var(--pinH,0px) + var(--introH,0px) + 16px)}
 .sys{text-align:center;color:#6c7480;font-size:11.5px;margin:12px 0;user-select:none;letter-spacing:.2px}
 
 .msg{display:flex;gap:8px;margin:9px 0 4px;align-items:flex-end;max-width:100%}
@@ -756,7 +778,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .hd-title b{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .hd-title b:active{opacity:.55}
 /* 房间简介 */
-#introBar{margin-top:var(--hh);padding:7px 16px 9px 15px;font-size:12px;line-height:1.5;color:var(--dim);
+#introBar{position:absolute;top:var(--hh);left:0;right:0;z-index:5;padding:7px 16px 9px 15px;font-size:12px;line-height:1.5;color:var(--dim);
   border-bottom:1px solid rgba(255,255,255,.04);background:rgba(255,255,255,.015);
   border-left:2px solid rgba(45,212,164,.45);margin-left:0}
 #introBar[hidden]{display:none!important}
@@ -901,6 +923,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     </div>
   </div>
 </div>
+
+<!-- 给 iOS 26 Safari 浏览器界面读色的两个空元素，页面上看不见 -->
+<div id="tintTop"></div>
+<div id="tintBot"></div>
 
 <!-- ================= 主界面 ================= -->
 <div id="app">
@@ -1461,7 +1487,7 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } ca
 /* 思路：页面本身做成不可滚动的画布（html,body 固定），键盘只改 --vh。
    不去碰 offsetTop、也不做位移补偿 —— iOS 的"自动滚动让输入框可见"因为没有可滚区域
    直接失效，输入框就稳定贴在键盘上沿，不会跳到屏幕外。 */
-var lastH = 0, lastTop = 0, lastHH = 0, vvRaf = 0;
+var lastH = 0, lastTop = 0, lastHH = 0, lastPinH = 0, lastIntroH = 0, vvRaf = 0;
 
 function applyViewport() {
   var vv = window.visualViewport;
@@ -1480,12 +1506,24 @@ function applyViewport() {
      以前我们在 scroll 里立刻 scrollTo(0,0) 把它按回去，浏览器又滚回来，
      一推一拉就是用户看到的"页面被强行压下来、一直抖"。
      现在不按了：界面整体下移同样的距离，贴在可视视口上。 */
+  var pinEl = document.querySelector('#pin');
+  if (pinEl) {
+    var ph = pinEl.hidden ? 0 : pinEl.offsetHeight;
+    if (ph !== lastPinH) { lastPinH = ph; rootEl.style.setProperty('--pinH', ph + 'px'); }
+  }
+  var ibEl = document.querySelector('#introBar');
+  if (ibEl) {
+    var ih2 = ibEl.hidden ? 0 : ibEl.offsetHeight;
+    if (ih2 !== lastIntroH) { lastIntroH = ih2; rootEl.style.setProperty('--introH', ih2 + 'px'); }
+  }
   var hd = document.querySelector('#app header');
   if (hd) {
     var hh = Math.round(hd.getBoundingClientRect().height);
     if (hh > 0 && hh !== lastHH) { lastHH = hh; rootEl.style.setProperty('--hh', hh + 'px'); }
   }
-  var top = Math.round((vv && vv.offsetTop) || 0);
+  /* 关键：只有真的有输入框在输入时，iOS 才可能是把可视视口"抬起来"露出输入框；
+     页面自己滚过一截也会让 offsetTop 变大，那种情况必须归零，否则整屏会被推下去一截。 */
+  var top = typingNow() ? Math.round((vv && vv.offsetTop) || 0) : 0;
   if (top < 0) top = 0;
   if (top !== lastTop) {
     lastTop = top;
@@ -1511,6 +1549,7 @@ function resetScroll() {
   /* 首页是正常可滚页面（键盘顶起来时本来就该跟着走），不要去按它；
      只有进房后的锁死壳才需要把残余滚动归零。 */
   if (!document.body.classList.contains('lock')) return;
+  if (!window.pageYOffset && !(document.documentElement.scrollTop)) return;
   if (window.pageYOffset) window.scrollTo(0, 0);
   var de = document.documentElement, b = document.body;
   if (de && de.scrollTop) de.scrollTop = 0;
@@ -2447,6 +2486,7 @@ function claimHost() {
     wireHostPeer(p);
     saveLastRoom(S.code, 'host');
     document.body.classList.add('lock');
+    window.scrollTo(0, 0);
     $('#gate').style.display = 'none'; $('#app').classList.add('on');
     $('#hdCode').textContent = TR('房间 ') + S.code;
 
@@ -2805,6 +2845,7 @@ function enterApp() {
   updateRelayInfo();
   setGateBusy(false); setGateTip('');
   document.body.classList.add('lock');
+  window.scrollTo(0, 0);
   $('#gate').style.display = 'none';
   $('#app').classList.add('on');
   $('#hdCode').textContent = TR('房间 ') + S.code;
@@ -4038,6 +4079,13 @@ function syncSend() {
 input.addEventListener('input', function () { autosize(); syncSend(); });
 input.addEventListener('focus', function () { openTray(false); });
 $('#list').addEventListener('pointerdown', function () { openTray(false); });
+/* 浮层式的公告条挡在列表上方，往上滑就让它淡出，别一直压着消息 */
+$('#list').addEventListener('scroll', function () {
+  var pin = $('#pin');
+  if (pin.hidden) return;
+  var y = list.scrollTop;
+  pin.classList.toggle('hid', y > 12);
+}, { passive: true });
 input.addEventListener('keydown', function (e) {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
   e.preventDefault(); sendText();   /* 手机上回车也是发送，换行用 Shift+Enter */

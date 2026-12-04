@@ -1294,7 +1294,7 @@ var FLASH_PENDING = 5 * 60 * 1000; // 闪照未打开自动销毁
 /* 撤回不设时效：自己发的消息随时可以收回；对端不在线时暂存，连上就补发 */
 var RECALL_KEEP = 24 * 3600 * 1000;  // 待补发撤回指令的保留时长（仅防内存无限增长）
 var RELAY_FANOUT = 3;              // 互助转发：每个中继节点最多挂几个下级
-var CORE_DEPTH = 2;                // 核心层取树的前几层：2 = 房主 + 3 + 9 人
+var CORE_DEPTH = 1;                // 核心层只取主节点的直接子节点（+ 影子）
 var DEDUP_MAX = 6000;              // 帧去重表上限（条）
 
 /* ================= 工具 ================= */
@@ -1468,7 +1468,7 @@ var S = {
   starSet: new Set(),        // 房主已下发的核心名单（访客用它判断该连谁）
   starConns: new Map(),      // peerId -> conn：核心备用直连（不等于树上的边）
   shadowConn: null,          // 影子到房主的连接，交接时直接转正
-  coreDepth: 2,              // 核心 = 树的前 d 层 ∪ 影子。固定 2：第 1 层 3 人 + 第 2 层 9 人
+  coreDepth: 1,              // 核心 = 主节点直接子节点 ∪ 影子。固定 1：只留第 1 层
   starDrops: new Map(),      // peerId -> ts：房主让我收备用边，这不是掉线
   dconn: new Map(),          // peerId -> { conn, ts }：媒体拉取的临时直连，用完就关
   noDirect: new Map(),       // peerId -> ts：打洞失败过，十分钟内不再试
@@ -3763,7 +3763,7 @@ function applyHostTree() {
   updateRelayInfo();
 }
 
-/* ---- 核心层：树的前 d 层 ∪ 影子。房主与影子始终与这一小圈直连 ---- */
+/* ---- 核心层：主节点的直接子节点 ∪ 影子。房主与影子只跟这一小圈保持直连 ---- */
 function corePlan() {
   var want = new Set();
   var q = [S.myId], qn = new Map(); qn.set(S.myId, 0);
@@ -3785,9 +3785,9 @@ function corePlan() {
   return want;
 }
 function syncCore() {
-  /* 核心层固定取树的前两层（第 1 层 3 人 + 第 2 层 9 人），不再随人数加深。
-     50 人时房主只需要 13 条直连，而不是三层方案的 39 条；
-     代价是第 3 层及以后完全交给树，没有直达房主的低延迟路径。 */
+  /* 核心层固定只取主节点的直接子节点（最多 RELAY_FANOUT=3 人）加影子。
+     50 人时房主通常只有 3–4 条直连，影子也只需要接这一小圈；
+     代价是第 2 层及以后完全交给树，没有直达双中心的备用边。 */
   if (S.coreDepth !== CORE_DEPTH) { S.coreDepth = CORE_DEPTH; S.coreKey = ''; }
   var want = corePlan();
   var ids = [];

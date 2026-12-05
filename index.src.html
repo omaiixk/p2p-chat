@@ -1443,6 +1443,7 @@ var S = {
   hostId: '',                // 房主真实 peer id（访客用）
   up: null,                  // 数据上行连接（房主为 null；访客为房主或上级成员）
   down: new Map(),           // 数据下行：peerId -> conn（房主=直属下级，访客=下级成员）
+  treeReady: new Set(),      // 房主视角：已经确认挂到树上的成员（没确认的才走房主直连兜底）
   kidPlan: [],               // 房主分配给自己的下级名单（访客）
   treeEpoch: 0,              // 树版本号，每次成员变化 +1
   order: [],                 // 房主视角：成员加入顺序（树按此顺序稳定分配）
@@ -2065,6 +2066,7 @@ function startHost(attempt) {
   S.brief = DEF_CFG.brief;
   S.relayOn = true;
   S.order = []; S.down = new Map(); S.up = null; S.got = new Map();
+  S.treeReady = new Set();
   S.shadowId = ''; S.isShadow = false; S.desk = new Set();
   S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
   setGateBusy(true, resuming ? TR('正在恢复房间 ') + S.code + '…' : TR('正在创建房间…'));
@@ -2477,6 +2479,7 @@ function claimHost() {
     S.coreKey = '';
     S.members.set(pid, S.myName);
     S.up = null; S.down = new Map(); S.order = []; S.got = new Map();
+    S.treeReady = new Set();
     S.starSet = new Set(); S.starConns = new Map(); S.coreSet = new Set(); S.coreKey = '';
     S.lastSq = new Map(); S.txq = new Map(); S.suspects = new Set();
     S.hostLostAt = 0;
@@ -3448,6 +3451,32 @@ function onData(d, from) {
       break;
 
     case 'attached':
+      /* 父节点确认挂好：如果我的上行不是房主，就回房主一个 tree-ack，
+         让房主知道可以从"直连兜底"切到"沿树下发"了。直接子节点不需要，
+         房主在 applyHostTree 里已经把它们标成 ready。 */
+      if (S.role === 'guest' && S.up && S.up.peer === from &&
+          S.up !== S.conns.get('host')) {
+        var hcAck = S.conns.get('host');
+        if (hcAck && hcAck.open) {
+          sendOn(hcAck, { t: 'tree-ack', id: S.myId, epoch: S.treeEpoch, parent: from });
+        }
+      }
+      break;
+
+    case 'tree-ack':
+      /* 只认直连房主的成员回报；不接受中继代报，避免有人替别人抢 ready。 */
+      if (S.role !== 'host' || !from || (d.id && d.id !== from)) return;
+      if (!S.members.has(from)) return;
+      if (d.epoch && d.epoch !== S.treeEpoch) return;
+      if (d.parent && S.pmap[from] !== d.parent) return;
+      S.treeReady.add(from);
+      break;
+
+    case 'tree-lost':
+      /* 成员退回房主直连（父节点断了/挂载失败）：立刻取消树就绪，
+         让房主恢复对它直发，别让消息卡在一条已经不通的树路径里。 */
+      if (S.role !== 'host' || !from || (d.id && d.id !== from)) return;
+      S.treeReady.delete(from);
       break;
 
     case 'tree-req':
@@ -3487,14 +3516,18 @@ function sendOn(conn, d) {
   try { conn.send(d); } catch (e) {}
 }
 
-/* 自己产生的业务帧发往哪些连接：房主发下级，访客发上行 */
+/* 自己产生的业务帧发往哪些连接：房主发树上的直接下级，访客发上行。
+   房主不再对 S.conns 全量扇出：已经 tree-ack 的成员沿树走，只有还没挂好的
+   成员才临时走房主直连兜底。控制面（roster/snap/shadow）仍走 fanout。 */
 function outLinks() {
   var a = [];
   if (S.role === 'host') {
-    /* 凡是直连房主的成员都要给：树只是"少发几份"的优化，
-       万一某个成员没按计划挂到别人下面，也不能让它收不到消息 */
-    S.conns.forEach(function (c, id) {
+    S.down.forEach(function (c, id) {
       if (c && c.open && S.members.has(id) && a.indexOf(c) < 0) a.push(c);
+    });
+    S.conns.forEach(function (c, id) {
+      if (c && c.open && S.members.has(id) && !S.down.has(id) &&
+          !(S.treeReady && S.treeReady.has(id)) && a.indexOf(c) < 0) a.push(c);
     });
   } else if (S.up && S.up.open) a.push(S.up);
   return a;
@@ -3657,9 +3690,10 @@ function forward(d, fromConn) {
     if (d.to === S.myId) { S.stat.fwd++; return; }     /* 目标就是我，已经落地，别再外发 */
     var nh = nextHop(d.to);
     if (nh) { if (nh !== fromConn) tx(nh, d); S.stat.fwd++; return; }
-    /* 不在我的子树里：往上交给父节点；房主没处可交，兜底扇给直属下级 */
+    /* 不在我的子树里：往上交给父节点；房主没处可交，兜底沿数据出口扇出。
+       这里用 outLinks 而不是只遍历 S.down，接管后树还没铺开时也能给未 ready 的直连兜底。 */
     if (S.role === 'host') {
-      S.down.forEach(function (c) { if (c.open && c !== fromConn) tx(c, d); });
+      outLinks().forEach(function (c) { if (c && c.open && c !== fromConn) tx(c, d); });
     } else if (S.up && S.up.open && S.up !== fromConn) {
       tx(S.up, d);
     }
@@ -3734,10 +3768,12 @@ function treePlan() {
 
 function applyHostTree() {
   if (S.role !== 'host') return;
+  var oldPm = S.pmap || {}, oldReady = S.treeReady || new Set();
   S.treeEpoch++;
   S.down = new Map();
   if (!S.relayOn) {
     S.conns.forEach(function (c, id) { if (S.members.has(id)) S.down.set(id, c); });
+    S.treeReady = new Set(S.down.keys());
     S.pmap = {}; S.pmap[S.myId] = S.myId;
     S.conns.forEach(function (c, id) { if (S.members.has(id)) S.pmap[id] = S.myId; });
     S.conns.forEach(function (c, id) {
@@ -3753,6 +3789,15 @@ function applyHostTree() {
     var c = S.conns.get(id);
     if (c) S.down.set(id, c);
   });
+  /* 直接子节点本来就连着房主，发完 tree 就能走数据；
+     更深节点要等它们从父节点收到 attached 后回 tree-ack，才不再走房主直连。
+     父节点没变的已 ready 成员继续保留，避免每次有人进出都全量回退。 */
+  var nextReady = new Set();
+  pl.order.forEach(function (id) {
+    var pid = pl.parent.get(id);
+    if (pid === S.myId || (oldReady.has(id) && oldPm[id] === pid)) nextReady.add(id);
+  });
+  S.treeReady = nextReady;
   pl.order.forEach(function (id) {
     var c = S.conns.get(id);
     if (c && c.open) sendOn(c, {
@@ -3908,7 +3953,12 @@ function detachUp() {
 function fallbackUp(msg) {
   var hc = S.conns.get('host');
   if (hc && hc.open) {
+    var wasHost = S.up === hc;
     S.up = hc;
+    if (!wasHost && S.role === 'guest') {
+      /* 退回房主直连：告诉房主我暂时不在树上了，别按树路径给我发。 */
+      sendOn(hc, { t: 'tree-lost', id: S.myId, epoch: S.treeEpoch });
+    }
     if (msg && !S._fbTip) { S._fbTip = 1; toast(msg); }
   }
   updateRelayInfo();
@@ -3946,7 +3996,7 @@ function dropConn(id) {
   var known = S.members.has(id);
   var name = S.members.get(id) || TR('有人');
   S.conns.delete(id); S.members.delete(id); S.seen.delete(id);
-  S.down.delete(id); S.txq.delete(id);
+  S.down.delete(id); S.txq.delete(id); S.treeReady.delete(id);
   S.order = S.order.filter(function (x) { return x !== id; });
   if (S.joined && known) {
     /* 断一条不等于走了：交接、换树、重新打洞都会先断后连。

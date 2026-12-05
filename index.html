@@ -3228,13 +3228,15 @@ $('#ntFile').onchange = function (e) {
   var f = e.target.files && e.target.files[0];
   this.value = '';
   if (!f) return;
-  toast('正在处理图片…');
-  ntCompress(f).then(function (o) {
-    if (!o || !o.thumb) return toast('图片处理失败');
-    NT_IMG = o.thumb; NT_HD = o.hd; NT_KEEP_HD = false;
-    ntImgUI();
-    toast('缩略图 ' + Math.round(o.thumb.length / 1024) + TR('KB · 原图点开才传'));
-  }).catch(function (err) { toast('图片处理失败'); });
+  openEditor(f, 'image', function (out) {
+    toast('正在处理图片…');
+    ntCompress(out).then(function (o) {
+      if (!o || !o.thumb) return toast('图片处理失败');
+      NT_IMG = o.thumb; NT_HD = o.hd; NT_KEEP_HD = false;
+      ntImgUI();
+      toast('缩略图 ' + Math.round(o.thumb.length / 1024) + TR('KB · 原图点开才传'));
+    }).catch(function (err) { toast('图片处理失败'); });
+  });
 };
 $('#ntDelImg').onclick = function () { NT_IMG = ''; NT_HD = ''; NT_KEEP_HD = false; ntImgUI(); };
 
@@ -4409,12 +4411,43 @@ $('#fileVid').onchange = function (e) {
 
 /* ================= 相册发送 ================= */
 var ALBUM_MAX = 9;
+/* 多图也逐张过同一个编辑器：裁完/打完码再回到相册分组发送。
+   取消任意一张 = 放弃整批，避免把用户没确认的图发出去。 */
+function editImages(files, kind, done) {
+  var list = files.slice(), out = [], i = 0, aborted = false;
+  function next() {
+    if (aborted) return;
+    if (i >= list.length) return done(out);
+    var f = list[i++];
+    var label = list.length > 1 ? (i + '/' + list.length) : '';
+    openEditor(f, kind, function (edited) {
+      out.push(edited);
+      next();
+    }, function () {
+      aborted = true;
+      done([]);
+    }, label);
+  }
+  next();
+}
+
 function sendAlbum(files) {
   if (!S.joined) return toast(TXT_REBUILD);
   var list = files.filter(function (f) { return f.size <= FILE_MAX; });
   if (list.length < files.length) toast('有 ' + (files.length - list.length) + TR(' 张超过 20MB，已跳过'));
   if (list.length > ALBUM_MAX) { list = list.slice(0, ALBUM_MAX); toast('一次最多 9 张'); }
   if (!list.length) return;
+  editImages(list, 'image', function (edited) {
+    if (!edited.length) return;
+    sendAlbumNow(edited);
+  });
+}
+
+function sendAlbumNow(list) {
+  if (!S.joined) return toast(TXT_REBUILD);
+  list = list.filter(function (f) { return f.size <= FILE_MAX; });
+  if (!list.length) return toast('超过 20MB，发不了');
+  if (list.length > ALBUM_MAX) list = list.slice(0, ALBUM_MAX);
   if (list.length === 1) { enqueue(list[0], 'image', {}); return; }
   var alb = uid(), mid = uid(), ts = Date.now();
   list.forEach(function (f, i) {
@@ -7823,7 +7856,7 @@ function leave() {
 
 /* ================= 图片编辑：裁剪 / 马赛克 ================= */
 var ED = {
-  on: false, cb: null, kind: 'image',
+  on: false, cb: null, cancelCb: null, kind: 'image', batch: '',
   cv: null, ctx: null, tmp: null, tctx: null,
   tool: 'crop', scale: 1, crop: null, drag: null,
   brush: 26, undo: [], drawing: false, lastPt: null
@@ -7833,8 +7866,8 @@ var edEl = $('#editor'), edCv = $('#edCanvas'), edStage = $('#edStage'), edCrop 
 
 function edClamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
-function openEditor(file, kind, cb) {
-  ED.cb = cb; ED.kind = kind || 'image';
+function openEditor(file, kind, cb, onCancel, batch) {
+  ED.cb = cb; ED.cancelCb = onCancel || null; ED.kind = kind || 'image'; ED.batch = batch || '';
   loadBitmap(file).then(function (src) {
     var sw = src.width || src.naturalWidth || 1, sh = src.height || src.naturalHeight || 1;
     var s = Math.min(1, 1600 / Math.max(sw, sh));
@@ -7860,6 +7893,9 @@ function openEditor(file, kind, cb) {
     requestAnimationFrame(edLayout);
   }).catch(function (e) {
     toast('读图失败：' + ((e && e.message) || e));
+    var cc = ED.cancelCb;
+    ED.cb = null; ED.cancelCb = null;
+    if (cc) cc();
   });
 }
 
@@ -7870,8 +7906,9 @@ function edSetToolUI(t) {
   edSizes.style.display = t === 'mosaic' ? 'flex' : 'none';
   var tip = $('#edTip');
   if (tip) {
-    tip.style.display = t === 'crop' ? 'block' : 'none';
-    tip.textContent = t === 'crop' ? TR('拖四角调整 · 框内拖动重选') : '';
+    tip.style.display = 'block';
+    tip.textContent = (t === 'crop' ? TR('拖四角调整 · 框内拖动重选') : '') +
+      (ED.batch ? (t === 'crop' ? ' · ' : '') + ED.batch : '');
   }
   edResetBtn.style.display = t === 'crop' ? 'flex' : 'none';
   edBrushEl.style.display = 'none';
@@ -8017,7 +8054,7 @@ function edDone() {
     var ext = mime === 'image/jpeg' ? '.jpg' : (mime === 'image/png' ? '.png' : '.webp');
     var f = new File([blob], 'edit-' + Date.now() + ext, { type: mime });
     var cb = ED.cb, kind = ED.kind;
-    edClose();
+    edClose(false);
     if (cb) cb(f, kind);
   };
   try {
@@ -8028,18 +8065,20 @@ function edDone() {
   } catch (e) { toast('生成图片失败'); }
 }
 
-function edClose() {
+function edClose(cancelled) {
+  var cc = ED.cancelCb;
   edEl.classList.remove('on');
-  ED.on = false; ED.cb = null; ED.undo = [];
+  ED.on = false; ED.cb = null; ED.cancelCb = null; ED.batch = ''; ED.undo = [];
   ED.drawing = false; ED.drag = null; ED.lastPt = null;
   edUndoBtn.disabled = true;
   edBrushEl.style.display = 'none';
   if (ED.cv) { ED.cv.width = 1; ED.cv.height = 1; }
   if (ED.tmp) { ED.tmp.width = 1; ED.tmp.height = 1; }
+  if (cancelled && cc) cc();
 }
 
 /* --- 事件 --- */
-$('#edCancel').onclick = function () { edClose(); };
+$('#edCancel').onclick = function () { edClose(true); };
 $('#edDone').onclick = function () { edDone(); };
 $('#edUndo').onclick = function () { edUndo(); };
 $('#edReset').onclick = function () {
@@ -8146,7 +8185,7 @@ edCv.addEventListener('pointerup', function () { ED.drawing = false; ED.lastPt =
 edCv.addEventListener('pointercancel', function () { ED.drawing = false; ED.lastPt = null; });
 edCv.addEventListener('pointerleave', function () { if (!ED.drawing) edBrushEl.style.display = 'none'; });
 window.addEventListener('resize', function () { if (ED.on) edLayout(); });
-document.addEventListener('keydown', function (e) { if (ED.on && e.key === 'Escape') { edClose(); } });
+document.addEventListener('keydown', function (e) { if (ED.on && e.key === 'Escape') { edClose(true); } });
 window.addEventListener('orientationchange', function () { setTimeout(function () { if (ED.on) edLayout(); }, 260); });
 
 /* ================= 杂项 ================= */

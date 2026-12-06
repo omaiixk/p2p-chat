@@ -80,7 +80,7 @@ footer{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);color:v
 {"@type":"Question","name":"需要注册或安装 App 吗？","acceptedAnswer":{"@type":"Answer","text":"都不需要。用浏览器打开网页，建一个房间，把链接发出去就能聊；手机可以添加到主屏幕当应用用。"}},
 {"@type":"Question","name":"聊天记录存在哪里？","acceptedAnswer":{"@type":"Answer","text":"没有服务器端存储。默认只在你自己这台设备的浏览器里留最多 200 条文字，可在设置里关掉；图片、视频、语音不落盘，换设备看不到历史。"}},
 {"@type":"Question","name":"消息会经过服务器吗？","acceptedAnswer":{"@type":"Answer","text":"信令服务器只负责帮双方找到彼此，相当于交换联系方式。聊天内容在浏览器之间直接加密传输，服务器不保存。"}},
-{"@type":"Question","name":"一个房间能有多少人？","acceptedAnswer":{"@type":"Answer","text":"最多 99 人（含建群的人），固定上限，不用设置。满了之后新来的人会收到提示，等人离开后再试。"}},
+{"@type":"Question","name":"一个房间能有多少人？","acceptedAnswer":{"@type":"Answer","text":"最多 13 人（含建群的人），固定上限，不用设置。满了之后新来的人会收到提示，等人离开后再试。"}},
 {"@type":"Question","name":"发视频会很费流量吗？","acceptedAnswer":{"@type":"Answer","text":"不会全员加载。视频、原图和长语音只发一个占位，谁点开谁才下载；没点开的人不花这份流量。看过的人会临时帮忙分发，减轻发送者的负担。"}},
 {"@type":"Question","name":"为什么有人进不了房间？","acceptedAnswer":{"@type":"Answer","text":"常见三种原因：房间号被占用或房间已关闭、房主不在线、双方网络都处在严格 NAT 之后无法打洞。最后一种可以在设置里填 TURN 服务器解决。默认信令连不上时，页面会自动换一条备用线路再试。"}},
 {"@type":"Question","name":"房间会被搜索引擎搜到吗？","acceptedAnswer":{"@type":"Answer","text":"不会。房间不在任何目录里登记，只有拿到带房间号的链接才能进入。"}},
@@ -133,7 +133,7 @@ footer{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);color:v
   <div><b>不在服务器上留记录</b><span>消息在浏览器之间直接传输，没有云端聊天记录可以被翻出来</span></div>
   <div><b>视频、原图点开才加载</b><span>群里发视频不会让每个人都自动下载一遍，不看就不费流量</span></div>
   <div><b>闪照与撤回</b><span>按住才能看、松手即销毁；自己发的消息随时可撤回</span></div>
-  <div><b>群公告与 99 人上限</b><span>群公告谁都能改，一个房间最多 99 人</span></div>
+  <div><b>群公告与 13 人上限</b><span>群公告谁都能改，一个房间最多 13 人</span></div>
   <div><b>完全免费，源码公开</b><span>一个静态页面跑在 GitHub Pages 上，没有会员、没有广告、没有内购</span></div>
 </div>
 
@@ -166,7 +166,7 @@ footer{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);color:v
 <details><summary>需要注册或者安装 App 吗？</summary><p>都不需要。浏览器打开网页就能用，手机上可以「添加到主屏幕」，用起来和 App 差不多。</p></details>
 <details><summary>聊天记录存在哪里？</summary><p>不在服务器上。默认在这台设备的浏览器里留最多 200 条文字，按房间号分开，刷新后回填并标注「本机记录、可能不完整」；可以在设置里关掉或一键清除。图片、语音、视频不落盘。群公告由房主设置，存在房主本机。</p></details>
 <details><summary>消息会经过服务器吗？</summary><p>信令服务器只负责帮双方找到彼此，相当于交换联系方式。聊天内容在浏览器之间直接加密传输，服务器不保存。</p></details>
-<details><summary>一个房间能有多少人？</summary><p>最多 99 人（含建群的人），固定上限，不用设置。满了之后新来的人会立刻收到提示，等人离开后再试即可。</p></details>
+<details><summary>一个房间能有多少人？</summary><p>最多 13 人（含建群的人），固定上限，不用设置。满了之后新来的人会立刻收到提示，等人离开后再试即可。</p></details>
 <details><summary>发视频会很费流量吗？</summary><p>不会让全群都自动下载。视频、原图和长语音只发一个占位（封面、时长、大小），谁点开谁才下载；没点开的人一个媒体字节都不收。看过的人会临时帮忙分发，所以人越多，发送者反而越省力。</p></details>
 <details><summary>为什么有人进不了房间？</summary><p>常见三种原因：房间号被占用或房间已经关闭、房主不在线、双方都在严格 NAT 后面打不通洞。最后一种最麻烦，需要在「设置 → 网络」里填一台 TURN 服务器中转。默认信令连不上时，页面会自动换一条备用线路再试。</p></details>
 <details><summary>房间会被搜索引擎搜到吗？</summary><p>不会。房间不在任何目录里登记，只有拿到带房间号的链接才能进。</p></details>

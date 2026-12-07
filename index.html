@@ -937,7 +937,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <button class="hbtn" id="btnSet2" aria-label="设置"><svg class="ic"><use href="#i-gear"/></svg></button>
     <div class="hd-title">
       <b data-dyn id="hdCode" title="点一下复制房间号">房间</b>
-      <span data-dyn id="hdInfo">连接中…</span>
+      <span data-dyn id="hdInfo" title="查看连接状态" style="cursor:pointer">连接中…</span>
     </div>
     <button class="hbtn" id="btnRefresh" aria-label="重新加载聊天记录" title="重新加载聊天记录"><svg class="ic"><use href="#i-refresh"/></svg></button>
     <button class="hbtn" id="btnCopyLink" aria-label="复制群链接"><svg class="ic"><use href="#i-link"/></svg></button>
@@ -1057,6 +1057,16 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
       <button class="sbtn" id="cfgSave">保存</button>
       <button class="sbtn ghost" id="cfgClose">关闭</button>
     </div>
+  </div>
+</div>
+
+<!-- ================= 连接状态 ================= -->
+<div class="modal" id="modalNet">
+  <div class="sheet">
+    <div class="set-grab" id="netGrab"><i></i></div>
+    <h3>连接状态</h3>
+    <div id="netBody" style="font-size:13px;line-height:1.7"></div>
+    <button class="sbtn ghost" id="netClose">关闭</button>
   </div>
 </div>
 
@@ -1560,6 +1570,7 @@ function trJoin(isCreator, done) {
       if (S.joined) updateHeader();
       /* 每个新 peer 进来都重发一次名字：只在"第一次连上"发的话，
          后进房的人会永远看到一片空白——早进来的人早就发过了。 */
+      if (S.joined && !isCreator) setTimeout(requestBrief, 700);
       if (S.joined) setTimeout(function () {
         if (!NET.whoTo) NET.whoTo = new Set();
         if (NET.whoTo.has(c.peerId)) return;
@@ -1569,6 +1580,11 @@ function trJoin(isCreator, done) {
            定向发给这个新 peer，不广播——广播会把同一份 base64 图重复发一圈。 */
         if (S.notice || S.noticeImg) trSend({ t: 'notice', text: S.notice, img: S.noticeImg,
           nid: S.noticeHdId, nrev: S.noticeRev, nts: S.noticeTs, nby: S.noticeBy }, c.peerId);
+        /* 房间配置也补一份：新来的人不该看到的是一片空白简介 */
+        if (S.role === 'host') trSend({ t: 'snap', gen: S.gen, hs: S.hostSince,
+          notice: S.notice, noticeImg: S.noticeImg, nid: S.noticeHdId,
+          nrev: S.noticeRev, nts: S.noticeTs, nby: S.noticeBy,
+          intro: S.intro, max: S.max, relay: S.relayOn, handover: S.handover, brief: S.brief }, c.peerId);
       }, 120);
     }, { replay: true });
 
@@ -1608,6 +1624,9 @@ function trJoin(isCreator, done) {
       if (gn) gn.style.display = 'none';
       enterApp();
       renderIntro();
+      /* 建房的人后于别人到位时，也要把配置推一轮给已经在场的人 */
+      if (isCreator) setTimeout(function () { if (S.role === 'host' && S.joined) broadcastSnap(); }, 1200);
+      else setTimeout(requestBrief, 1600);          /* 进门简报：没人问就没人给 */
       sysMsg(isCreator ? TR('房间已创建') : TR('你被邀请进群'));
       updateHeader();
       /* 名字交换交给 onPeerJoin 之后的第一次广播；这里不再发，
@@ -3211,6 +3230,47 @@ function enterApp() {
   if (S.role !== 'host') setTimeout(requestBrief, 1200);
 }
 
+/* 连接诊断：把"到底连上没有"摊开给人看。每个人一行，直连 / 几跳 / 没通，
+   再单独提示"同一个浏览器开了多个窗口共用身份"这种自坑情况。 */
+function netPanelHTML() {
+  var total = S.members.size || 1;
+  var cap = S.max || DEF_CFG.max;
+  var peers = {}, twins = 0;
+  try { peers = (S.room && S.room.getPeers) ? (S.room.getPeers() || {}) : {}; } catch (e) { peers = {}; }
+  Object.keys(peers).forEach(function (pid) {
+    if (peers[pid] && peers[pid].userId === S.myId) twins++;
+  });
+  var direct = 0, multi = 0, bad = 0, rows = [];
+  S.members.forEach(function (name, uid) {
+    var pid = (NET.peerByUser && NET.peerByUser.get(uid)) || uid;
+    var mine = uid === S.myId;
+    var info = peers[pid] || null;
+    var isDirect = mine ? true : !!(info && info.direct);
+    var hops = mine ? 0 : (info ? (info.direct ? 1 : (info.hops || 0)) : 0);
+    if (!mine) { if (hops === 1) direct++; else if (hops > 1) multi++; else bad++; }
+    var tag = mine ? '本机' : (hops === 1 ? '直连' : (hops > 1 ? hops + ' 跳' : '未连通'));
+    var col = mine ? 'var(--dim)' : (hops === 1 ? '#4ade80' : (hops > 1 ? '#fbbf24' : '#f87171'));
+    rows.push('<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07)">'
+      + '<span>' + esc(name || '成员') + (mine ? ' （我）' : '') + '</span>'
+      + '<span style="color:' + col + ';flex:none">' + tag + '</span></div>');
+  });
+  var sig = NET.mode === 'trystero'
+    ? (NET.fallback ? 'PeerJS（已回退）' : 'Trystero · 公共 MQTT ×4')
+    : 'PeerJS';
+  return '<div style="padding:2px 0 10px;color:var(--dim)">在线 <b style="color:var(--fg)">' + total + '/' + cap
+    + '</b> · 直连 ' + direct + ' · 多跳 ' + multi + (bad ? ' · <span style="color:#f87171">未连通 ' + bad + '</span>' : '')
+    + '<br>信令：' + esc(sig) + '</div>'
+    + (twins ? '<div style="margin:0 0 10px;padding:8px 10px;border-radius:8px;background:rgba(248,113,113,.12);color:#fca5a5;line-height:1.6">'
+        + '本浏览器还有 ' + twins + ' 个窗口共用同一个身份，彼此会被当成“自己”，人数也只算 1 个。'
+        + '要测多人，请换无痕窗口、别的浏览器或手机。</div>' : '')
+    + rows.join('');
+}
+function openNetPanel() {
+  var b = $('#netBody');
+  if (!b) return;
+  b.innerHTML = netPanelHTML();
+  $('#modalNet').classList.add('on');
+}
 function updateHeader() {
   var n = S.members.size || 1;
   var cap = S.max ? '/' + S.max : '';
@@ -3649,6 +3709,26 @@ function onData(d, from) {
       if (S.joined) updateHeader();
       /* 名字广播可能撞上别人还没进房：听到第一个人的时候补发一次自己的 */
       if (!S.whoSent) { S.whoSent = 1; trBroadcast({ t: 'who', from: S.myId, name: S.myName, hs: NET.joinedAt }); }
+      return;
+    }
+    if (d.t === 'snap') {
+      /* 房间级配置（群简介 / 人数上限 / 中继开关 / 进门简报条数）。
+         以前只有"房主广播、成员在 hostCtl 那一跳接住"，Trystero 下没有房主连接，
+         这些字段就一路静默到现在。这里按字段合并，公告仍以 notice 帧为准。 */
+      if (typeof d.intro === 'string') {
+        var nIntro = d.intro.slice(0, INTRO_MAX);
+        if (nIntro !== S.intro) { S.intro = nIntro; saveIntro(S.code, nIntro); renderIntro(); }
+      }
+      if (typeof d.max === 'number' && d.max >= 2) S.max = Math.min(TREE_CAP, d.max);
+      if (typeof d.relay === 'boolean') S.relayOn = d.relay;
+      if (typeof d.brief === 'number') S.brief = Math.min(BRIEF_MAX, Math.max(0, d.brief));
+      if (!S.notice && !S.noticeImg && d.notice) {
+        S.notice = d.notice || ''; S.noticeImg = d.noticeImg || '';
+        S.noticeHdId = d.nid || '';
+        S.noticeRev = Number(d.nrev) || 0; S.noticeTs = Number(d.nts) || 0; S.noticeBy = d.nby || '';
+        renderNotice();
+      }
+      updateHeader();
       return;
     }
     ingest(d, null);
@@ -4848,6 +4928,8 @@ function sendText() {
   }
 }
 $('#btnSend').onclick = sendText;
+$('#hdInfo').onclick = openNetPanel;
+$('#netClose').onclick = function () { $('#modalNet').classList.remove('on'); };
 
 /* ================= 附件：动作注册表 ================= */
 /* 托盘里的每一项都是一条注册：id / 文案 / 图标 / 何时可见 / 干什么。
@@ -7673,7 +7755,9 @@ function briefAskHost() {
   } else {
     hid = S.hostId || (APP + '-' + S.code);
   }
-  if (!hid || hid === S.myId) { briefAskedHost = false; return; }
+  if (!hid || hid === S.myId) { briefAskedHost = false; briefAsked = false; return; }
+  /* 老代码里 requestBrief() 只有定义、没有调用点，新人进房根本不发请求，
+     简报一直靠本机刷新回填顶着，跨设备等于没有。 */
   routeSend({ t: 'hist-req', to: hid, n: n });
   clearTimeout(briefTimer);
   briefTimer = setTimeout(briefRender, 1800);   // 对面也不回就别一直等

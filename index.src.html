@@ -232,6 +232,34 @@ header::before{
 #pin.imgonly .pin-thumb{width:112px;height:112px}
 #pin.empty .pin-body{color:var(--dim2);padding-bottom:9px}
 
+/* 收起态整条只有一行：图标 + 正文单行省略 +「图片」标签 + 展开按钮挤在一起。
+   用 display:contents 把 .pin-top / .pin-body 这两层壳拆掉，子元素直接排进 #pin，
+   否则标题一行、正文一行，永远省不掉第二行。 */
+#pin:not(.open):not(.empty){
+  display:flex;align-items:center;gap:8px;
+  padding:0 8px 0 12px;height:38px;box-sizing:border-box;
+}
+#pin:not(.open):not(.empty) .pin-top,
+#pin:not(.open):not(.empty) .pin-body{display:contents}
+#pin:not(.open):not(.empty) .pin-top b{display:none}
+#pin:not(.open):not(.empty) .pin-ic{order:1;flex:0 0 auto}
+#pin:not(.open):not(.empty) .pin-text{
+  order:2;flex:1 1 auto;min-width:0;max-height:none;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#pin:not(.open):not(.empty) .pin-tag{order:3;flex:0 0 auto}
+#pin:not(.open):not(.empty) #pinMore{order:4;margin-left:0;flex:0 0 auto}
+#pin:not(.open):not(.empty) #pinEdit{order:5;margin-left:0;flex:0 0 auto}
+#pin:not(.open):not(.empty) .pin-thumb{display:none}
+#pin:not(.open):not(.empty) .pin-tag:not([hidden]){display:inline-flex}
+#pin:not(.open):not(.empty).imgonly .pin-text{display:none}
+.pin-tag{
+  display:none;flex:0 0 auto;align-items:center;
+  font-size:11px;line-height:1;color:var(--dim);
+  padding:4px 7px;border-radius:7px;
+  border:1px solid var(--line2);background:rgba(255,255,255,.04);
+}
+
 #pin.fresh{animation:pinIn .5s cubic-bezier(.22,1,.36,1)}
 @keyframes pinIn{0%{transform:translateY(-6px);opacity:0}60%{opacity:1}100%{transform:none;opacity:1}}
 .nt-count{display:flex;justify-content:flex-end;font-size:11.5px;color:var(--dim2);margin:-4px 2px 4px}
@@ -956,6 +984,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     </div>
     <div class="pin-body" data-dyn id="pinBody">
       <div class="pin-text" data-dyn id="pinText"></div>
+      <span class="pin-tag" data-dyn id="pinTag" hidden>图片</span>
       <img class="pin-thumb" data-dyn id="pinThumb" alt="公告图片" hidden>
     </div>
   </div>
@@ -1307,7 +1336,7 @@ var FLASH_PENDING = 5 * 60 * 1000; // 闪照未打开自动销毁
 /* 撤回不设时效：自己发的消息随时可以收回；对端不在线时暂存，连上就补发 */
 var RECALL_KEEP = 24 * 3600 * 1000;  // 待补发撤回指令的保留时长（仅防内存无限增长）
 var RELAY_FANOUT = 3;              // 互助转发：每个中继节点最多挂几个下级
-var TREE_LAYERS = 3;               // 树最多几层（含房主这一层）：1 + 3 + 9
+var TREE_LAYERS = 4;               // 树最多几层（含房主这一层）：1 + 3 + 9 + 27 = 40 人
 var TREE_MAX_DEPTH = TREE_LAYERS - 1;
 var TREE_CAP = 1;
 for (var _tl = 1, _tn = 1; _tl < TREE_LAYERS; _tl++) { _tn *= RELAY_FANOUT; TREE_CAP += _tn; }
@@ -3477,6 +3506,7 @@ function renderNotice(fresh) {
   var pin = $('#pin');
   if (!pin) return;
   var textEl = $('#pinText'), thumb = $('#pinThumb'), more = $('#pinMore'), edit = $('#pinEdit');
+  var tag = $('#pinTag');
   var txt = String(S.notice || '').trim();
   var img = S.noticeImg || '';
   var canEdit = !!S.joined;
@@ -3490,20 +3520,20 @@ function renderNotice(fresh) {
     pin.classList.add('empty');
     pin.classList.remove('open', 'imgonly');
     more.hidden = true;
+    if (tag) tag.hidden = true;
     textEl.textContent = TR('点这里写群公告，新进来的人会先看到');
     return;
   }
   pin.hidden = false;
   pin.classList.remove('empty', 'open');
   pin.classList.toggle('imgonly', !txt && !!img);
+  if (tag) tag.hidden = !img;
   textEl.textContent = txt;
-  requestAnimationFrame(function () {
-    /* scrollHeight 是全高，跟当前收起/展开无关，用它判断有没有被截断 */
-    var lh = parseFloat(getComputedStyle(textEl).lineHeight) || 19.5;
-    var cut = textEl.scrollHeight > lh * 3 + 3;
-    more.hidden = !cut;
-    more.textContent = pin.classList.contains('open') ? TR('收起') : TR('展开');
-  });
+  /* 有内容就给展开按钮，不再靠"有没有被截断"来猜：收起态本来就只有一行，
+     长文本永远截断，短文本也留着这个口子去点大图。 */
+  more.hidden = false;
+  more.textContent = pin.classList.contains('open') ? TR('收起') : TR('展开');
+  setTimeout(applyViewport, 30);
   if (fresh) { pin.classList.remove('fresh'); void pin.offsetWidth; pin.classList.add('fresh'); }
 }
 
@@ -3513,6 +3543,7 @@ function togglePin() {
   var open = pin.classList.toggle('open');
   var more = $('#pinMore');
   if (!more.hidden) more.textContent = open ? TR('收起') : TR('展开');
+  setTimeout(applyViewport, 80);        /* 展开/收起改了高度，重算 --pinH */
 }
 
 /* 公告图：压到 560px、base64 控制在 ~66KB 内，够二维码和截图看 */

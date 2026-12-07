@@ -1615,7 +1615,10 @@ function trJoin(isCreator, done) {
       S.joined = true;
       S.handover = true;
       S.gen = 1; S.hostSince = 0; S.hostLostAt = 0;
-      S.epoch = S.epoch || Date.now();
+      /* 房间起点：刷新恢复必须沿用上一次进房的时间戳。
+         本地历史是按"epoch 之后"筛的，这里一取 Date.now()，刷新后旧记录全被过滤掉，
+         表现就是"一条历史都带不出来"。PeerJS 那条路径一直有 lastEp，换 Trystero 时漏了。 */
+      S.epoch = S.epoch || roomStartTs(isCreator ? 'host' : 'guest') || Date.now();
       S.members.set(S.myId, S.myName);
       NET.joinedAt = Date.now();
       if (!NET.hb) NET.hb = setInterval(trReconcile, 4500);
@@ -2166,6 +2169,14 @@ function loadLastRoom() {
   if (Date.now() - (o.ts || 0) > ROOM_TTL) return null;
   return o;
 }
+/* 房间起点：只要是同一个房号、且在 TTL 内，就沿用上次那个时间戳。
+   刷新回来不该丢历史；换号或隔了太久才重新算。 */
+function roomStartTs(role) {
+  var lr = loadLastRoom() || {};
+  if (!lr || String(lr.code) !== String(S.code || '')) return 0;
+  var ep = role === 'host' ? (lr.ep || lr.re) : (lr.re || lr.ep);
+  return ep || 0;
+}
 function saveLastRoom(code, role) {
   LS.put(ROOM_KEY, { code: code, role: role, ts: Date.now(), ep: S.epoch || 0, re: S.roomEpoch || 0, at: Date.now() });
 }
@@ -2363,7 +2374,7 @@ function startHost(attempt) {
   cancelHostTree();
   S.closed = false;
   S.roomEpoch = resuming ? Math.min(ROOM_EPOCH_MAX, attempt) : 0;
-  var lastEp = resuming ? ((loadLastRoom() || {}).ep || 0) : 0;
+  var lastEp = roomStartTs('host');
   S.max = DEF_CFG.max;
   S.brief = DEF_CFG.brief;
   S.relayOn = true;
@@ -2488,7 +2499,7 @@ function startGuest() {
     trJoin(false);
     return;
   }
-  var lastEp = resuming ? ((loadLastRoom() || {}).re || 0) : 0;
+  var lastEp = roomStartTs('guest');
   S.max = 0;
   S.relayOn = true;
   S.down = new Map(); S.up = null; S.kidPlan = []; S.got = new Map();

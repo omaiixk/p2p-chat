@@ -1279,7 +1279,7 @@ var APP = 'p2pcn';                 // 房间号命名空间
 /* 分块大小。Trystero 对 >16KiB 的 payload 会自动把目标提升成直连 1 跳，
    所以 64KB 能让图片和文件走直连，不再被塞进多跳转发；PeerJS 这条老路
    的 DataChannel 也吃得住 64KB（远低于 256KB 的消息上限）。 */
-var CHUNK = 64 * 1024;
+var CHUNK = 15 * 1024;
 var THUMB_SIDE = 520, THUMB_Q = 0.62;   /* 随消息先发的那张：20–60KB，秒到 */
 var MID_SIDE = 1024, MID_Q = 0.70;      /* 点开先要的"中清"：约 80–120KB，够看清 */
 var FULL_SIDE = 1600, FULL_Q = 0.82;    /* 真·原图，只有明确点"看原图"才拉 */
@@ -1442,39 +1442,42 @@ function trSend(d, to) {
     payload = d.data;
   }
 
-  function fire() {
+  if (!to) {                                        /* 广播不排队，Trystero 自己扇出 */
     NET.inflight++;
-    var p;
-    try {
-      if (meta) p = NET.act.data.send(payload, { target: pid, metadata: meta });
-      else if (pid) p = NET.act.data.send(payload, { target: pid });
-      else p = NET.act.data.send(payload);
-    } catch (e) { NET.inflight--; return; }
-    Promise.resolve(p).then(fin, fin);
-    function fin() { NET.inflight--; pump(); }
+    var bp;
+    try { bp = NET.act.data.send(payload); } catch (e) { NET.inflight--; return; }
+    Promise.resolve(bp).then(fin, fin);
+    return;
   }
 
-  if (!to) { fire(); return; }                      /* 广播不排队，Trystero 自己扇出 */
   var q = NET.outq.get(pid);
   if (!q) { q = []; NET.outq.set(pid, q); }
-  q.push({ d: d, meta: meta, payload: payload });
-  pump();
+  q.push({ payload: payload, meta: meta });
+  trPump();
+  function fin() { NET.inflight--; trPump(); }
+}
 
-  function pump() {
-    if (NET.inflight >= NET.maxInflight) return;
-    var qq = NET.outq.get(pid);
-    if (!qq || !qq.length) return;
-    var item = qq.shift();
-    NET.inflight++;
-    var p;
-    try {
-      p = item.meta
-        ? NET.act.data.send(item.payload, { target: pid, metadata: item.meta })
-        : NET.act.data.send(item.payload, { target: pid });
-    } catch (e) { NET.inflight--; return; }
-    Promise.resolve(p).then(function () { NET.inflight--; pump(); },
-                            function () { NET.inflight--; pump(); });
+/* 全局泵：以前 pump 是每次 trSend 内部的闭包，只管自己那个 pid 的队列。
+   在途帧一填满 maxInflight，别的 pid 的队列就再没人来推，永远卡死——
+   13 人房里表现就是第 8 个以后的人永远收不到图。现在统一轮转所有队列。 */
+function trPump() {
+  if (!NET.room || !NET.act.data) return;
+  var iter = NET.outq.entries(), step = iter.next(), spins = 0;
+  while (!step.done && NET.inflight < NET.maxInflight && spins++ < 512) {
+    var pid = step.value[0], q = step.value[1];
+    while (q && q.length && NET.inflight < NET.maxInflight) {
+      var it = q.shift(), p;
+      NET.inflight++;
+      try {
+        p = it.meta
+          ? NET.act.data.send(it.payload, { target: pid, metadata: it.meta })
+          : NET.act.data.send(it.payload, { target: pid });
+      } catch (e) { NET.inflight--; continue; }
+      Promise.resolve(p).then(onDone, onDone);
+    }
+    step = iter.next();
   }
+  function onDone() { NET.inflight--; trPump(); }
 }
 
 function trBroadcast(d) {
@@ -5072,6 +5075,11 @@ function runJob(job) {
     var targets = outLinks();
 
     return blob.arrayBuffer().then(function (buf) {
+      /* 队列太满就先停一下，别把整份文件都压进内存等发 */
+      function gate() {
+        if (NET.inflight < NET.maxInflight) return Promise.resolve();
+        return new Promise(function (res) { setTimeout(res, 20); }).then(gate);
+      }
       var chain = Promise.resolve();
       for (var seq = 0; seq < total; seq++) {
         (function (seq) {
@@ -5079,21 +5087,16 @@ function runJob(job) {
             if (S.abortFids.has(fid)) { aborted = true; return; }
             var start = seq * CHUNK;
             var chunk = buf.slice(start, Math.min(start + CHUNK, size));
-            var p = Promise.resolve();
+            /* 只管把块塞进发送队列，不等它在网络上发完。以前每块都要
+               await 全部目标发完才轮到下一块，13 人时一块排队就是几秒。 */
             targets.forEach(function (c) {
-              p = p.then(function () {
-                if (!c.open) return;
-                return waitLow(c.dataChannel).then(function () {
-                  tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk });
-                });
-              });
+              if (c.open) tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk });
             });
-            return p.then(function () {
-              if (seq % 24 === 0 || seq === total - 1) {
-                if (alb) setSlotProgress(slot, (seq + 1) / total);
-                else setProgress(el, (seq + 1) / total);
-              }
-            });
+            if (seq % 24 === 0 || seq === total - 1) {
+              if (alb) setSlotProgress(slot, (seq + 1) / total);
+              else setProgress(el, (seq + 1) / total);
+            }
+            return gate();
           });
         })(seq);
       }
@@ -7269,16 +7272,12 @@ function sendTier(ofid, blob, mid, to, tier, box) {
             });
           }
           var outs = outLinks();
-          var p = Promise.resolve();
-          outs.forEach(function (c) {
-            p = p.then(function () {
-              if (!c.open) return;
-              return waitLow(c.dataChannel).then(function () {
-                tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk, to: to || '' });
-              });
+          return Promise.all(outs.map(function (c) {
+            if (!c.open) return null;
+            return waitLow(c.dataChannel).then(function () {
+              tx(c, { t: 'file-chunk', fid: fid, seq: seq, data: chunk, to: to || '' });
             });
-          });
-          return p;
+          }));
         });
       })(seq);
     }

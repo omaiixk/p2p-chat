@@ -2375,7 +2375,9 @@ function hostLost(force) {
   }
   S.hostLostAt = Date.now();
   updateHeader();
-  if (!S.handover) { sysMsg(TXT_RETRY); return; }
+  /* 兼容旧房间：即使快照里还写着 handover:false，也按“只要群里还有人，
+     这个群就继续”处理。房主离开/掉线后必须有人接手，不能把房间关掉。 */
+  S.handover = true;
   S.joined = false;
   setWait(true, TR(TXT_REBUILD));
   sysMsg(TXT_REBUILD);
@@ -3387,7 +3389,7 @@ function onData(d, from) {
       if (!hostCtl(from)) return;
       S.members = new Map((d.members || []).map(function (m) { return [m.id, m.name]; }));
       if (d.max) S.max = d.max;
-      if (typeof d.handover === 'boolean') S.handover = d.handover;
+      if (typeof d.handover === 'boolean') S.handover = true;   /* 旧快照里的 false 不再生效 */
       if (typeof d.re === 'number' && d.re !== (S.roomEpoch || 0)) {
         S.roomEpoch = d.re; HO.epoch = d.re;
       }
@@ -3408,7 +3410,7 @@ function onData(d, from) {
                  intro: d.intro, max: d.max, relay: d.relay, handover: d.handover };
       if (typeof d.hs === 'number' && d.hs !== S.hostSince) { S.hostSince = d.hs; refreshHostMarks(true); }
       if (typeof d.intro === 'string') { S.intro = d.intro.slice(0, INTRO_MAX); renderIntro(); }
-      if (typeof d.handover === 'boolean') S.handover = d.handover;
+      if (typeof d.handover === 'boolean') S.handover = true;   /* 旧快照里的 false 不再生效 */
       if (d.max) S.max = d.max;
       if (typeof d.brief === 'number') S.brief = Math.min(30, Math.max(0, d.brief));
       /* 拿到快照才知道房主给不给简报、给几条；之前一直是"定义了没人叫" */
@@ -3429,7 +3431,7 @@ function onData(d, from) {
 
     case 'bye':
       if (!hostCtl(from)) return;
-      if (typeof d.handover === 'boolean') S.handover = d.handover;
+      if (typeof d.handover === 'boolean') S.handover = true;   /* 旧快照里的 false 不再生效 */
       hostLost();
       break;
 
@@ -7982,7 +7984,9 @@ $('#btnLeave').onclick = function () {
 };
 function leave() {
   var isHost = S.role === 'host';
-  var handoff = isHost && S.handover && S.conns.size > 0;
+  /* 房主只要离开就移交；S.conns.size 只决定要不要多等 600ms 把 bye 发完，
+     不再决定“房间是否解散”。只要还有一个成员，群就继续。 */
+  var handoff = isHost;
   S.closed = true;
   try {
     if (isHost) {

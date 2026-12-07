@@ -1660,6 +1660,15 @@ function trJoin(isCreator, done) {
       if (isCreator) setTimeout(function () { if (S.role === 'host' && S.joined) broadcastSnap(); }, 1200);
       else setTimeout(requestBrief, 1600);          /* 进门简报：没人问就没人给 */
       sysMsg(isCreator ? TR('房间已创建') : TR('你被邀请进群'));
+      /* P2P 没有服务器替你存消息：人不在线就是真的收不到，也没有补发。
+         这个预期不说清楚，用户会当成消息丢了。每个浏览器只提示一次。 */
+      if (!LS.get(APP + '.onlineTip', '')) {
+        setTimeout(function () {
+          if (!S.joined || S.closed) return;
+          sysMsg(TR('只有页面保持在线才能收到消息；人不在时别人发的内容不会补发'));
+          LS.set(APP + '.onlineTip', '1');
+        }, 1400);
+      }
       updateHeader();
       /* 名字交换交给 onPeerJoin 之后的第一次广播；这里不再发，
          因为 joinRoom 刚返回时数据面还没握手，发了也是丢。 */
@@ -5695,6 +5704,22 @@ function videoBubble(o) {
   regMsg(o.mid, el, o.from, o.ts, 'video', o.fid);
   var rec = S.msgs.get(o.mid);
   if (rec) { rec.cover = o.cover || ''; rec.dur = o.dur || 0; rec.size = o.size || 0; }
+  /* 气泡按封面本身的比例长，横的横、竖的竖，不再一律 16:9 把画面裁掉一半。
+     竖屏视频再按高度封顶反推宽度，免得一条占掉两屏。 */
+  var ph = el.querySelector('.vph'), im = el.querySelector('.vcover');
+  if (ph && im && im.tagName === 'IMG') {
+    var fitRatio = function () {
+      var nw = im.naturalWidth, nh = im.naturalHeight;
+      if (!nw || !nh) return;
+      var r = nw / nh;
+      var w = Math.min(272, window.innerWidth * 0.58), h = w / r;
+      var maxH = Math.min(window.innerHeight * 0.5, 420);
+      if (h > maxH) { h = maxH; w = h * r; }
+      ph.style.width = Math.round(w) + 'px';
+      ph.style.aspectRatio = String(r);
+    };
+    if (im.complete && im.naturalWidth) fitRatio(); else im.onload = fitRatio;
+  }
   var btn = el.querySelector('.vplay');
   if (btn) btn.onclick = function (e) { e.stopPropagation(); wantVideo(o.fid, o.mid, el); };
   scrollBottom();

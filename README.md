@@ -1,6 +1,6 @@
 # P2P 闪聊
 
-基于 PeerJS / WebRTC 的纯静态 P2P 聊天室，可直接部署到 GitHub Pages。
+基于 Trystero（WebRTC + 公共 MQTT 信令）的纯静态 P2P 聊天室，可直接部署到 GitHub Pages。默认走 Trystero，`?net=peerjs` 或握手超时 12 秒会自动退回原来的 PeerJS 路径。
 
 ## 特性
 
@@ -62,7 +62,8 @@
 
 ```
 index.html              单页应用
-vendor/peerjs.min.js    PeerJS 1.5.4（已内置，不依赖 CDN）
+vendor/peerjs.min.js    PeerJS 1.5.4（回退路径用，已内置，不依赖 CDN）
+vendor/trystero.min.js  Trystero 0.27（@trystero-p2p/mqtt 打包，562KB，只在走 Trystero 时按需加载）
 manifest.webmanifest    安卓可安装配置
 icon-192/512.png        普通图标
 icon-maskable-512.png   安卓自适应图标（安全区内留白）
@@ -164,7 +165,7 @@ git push -u origin main
 
 | 限制 | 说明 |
 |---|---|
-| 信令服务器 | 默认用 PeerJS 公有云 `0.peerjs.com`，国内可能不可达。设置里可换成自建 |
+| 信令服务器 | Trystero 经公共 MQTT broker 交换握手信息（EMQX / HiveMQ / Mosquitto / Shiftr，自动挑一条通的），不转发聊天数据；退回 PeerJS 时才用到 `0.peerjs.com` |
 | 无 TURN | 对称 NAT / 部分 4G 下打洞会失败。需要 TURN 时在「设置 → 网络」里填 `turn:host:port 用户 密码` |
 | 单文件 20MB | 跨 NAT 传输速度 200KB/s–2MB/s，再大会让用户以为卡死 |
 | 房主离开 | 默认房间结束；打开「自动移交」后由成员抢注接管，但接管有约 9 秒判死窗口 + 抢注重连时间，这段消息会丢 |

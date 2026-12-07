@@ -6,12 +6,12 @@
 
 ## 架构一句话
 
-单文件静态页，PeerJS 传数据，房主扇出 3 的树 + 成员互助转发，信令走公有云，GitHub Pages 托管，没有后端。
+单文件静态页，Trystero 传数据（WebRTC + 公共 MQTT 信令），人少时全互联、超过 6 个邻居后转多环 overlay，GitHub Pages 托管，没有后端。
 
 | 层 | 做法 |
 |---|---|
 | 源码 | `index.src.html` 唯一，`build.js` 三模式做字符串替换与钩子剥离 |
-| 传输 | PeerJS 1.5.4 / WebRTC DataChannel，帧自带 `from/g/sq/hop` 做去重与防环 |
+| 传输 | Trystero 0.27 / WebRTC DataChannel；帧仍带 `from/g/sq` 做去重，防环交给 overlay |
 | 拓扑 | 房主直连前 3 个成员，其余挂到成员下面，形成树；上行单条，下行多条 |
 | 身份 | 房主固定 `p2pcn-<6位房间号>`，访客为随机 uuid |
 | 本机存储 | IndexedDB 存消息墓碑（每房间 200 条、只存 kind 不存内容），localStorage 存配置，sessionStorage 存本标签页的昵称（手动填的也在这里，不再跨会话） |
@@ -71,7 +71,7 @@
 
 ### 4. "消息不经服务器"——只在消息层面成立
 
-信令必须经 PeerJS 公有云（或自建 PeerServer），拓扑是有中心的树，房主是单点。房主掉线整棵树要重连。"P2P"描述的是数据通道，不是整体架构。
+信令经公共 MQTT broker（只交换握手信息，不碰内容），数据面是 WebRTC。没有中心节点：创建者只是第一个把房号报出来的人，离开不会带走房间；只要还有一个人在线，群就在。
 
 ### 5. 交接窗口会丢消息
 

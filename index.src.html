@@ -1276,7 +1276,10 @@ function setLang(v) {
 
 /* ================= 常量 ================= */
 var APP = 'p2pcn';                 // 房间号命名空间
-var CHUNK = 12 * 1024;
+/* 分块大小。Trystero 对 >16KiB 的 payload 会自动把目标提升成直连 1 跳，
+   所以 64KB 能让图片和文件走直连，不再被塞进多跳转发；PeerJS 这条老路
+   的 DataChannel 也吃得住 64KB（远低于 256KB 的消息上限）。 */
+var CHUNK = 64 * 1024;
 var THUMB_SIDE = 520, THUMB_Q = 0.62;   /* 随消息先发的那张：20–60KB，秒到 */
 var MID_SIDE = 1024, MID_Q = 0.70;      /* 点开先要的"中清"：约 80–120KB，够看清 */
 var FULL_SIDE = 1600, FULL_Q = 0.82;    /* 真·原图，只有明确点"看原图"才拉 */
@@ -1359,7 +1362,264 @@ function loadCfg() {
 }
 function saveCfg(c) { LS.put(APP + '.cfg', c); }
 
-var SIG_ALT = { host: 'peerjs-server.onrender.com', port: 443, path: '/', key: 'peerjs', secure: true };
+/* ================= Trystero 传输层（可选） =================
+   开关：?net=trystero（本地与线上都认）。默认仍走 PeerJS，两套并存，随时退回。
+   Trystero 自己负责成员发现、加密信令、多跳路由和拓扑维护，所以这里只接两个点：
+   出口（routeSend / fanout）和入口（onData）。业务层——消息、文件分块、公告、
+   历史、闪照——一行不动。
+
+   身份也跟着换了：S.myId 不再是"房号/随机 peerId"，而是 Trystero 的 userId
+   （每用户一个，刷新、重开标签页都不变）。房号只用来当 roomId。这样前任和
+   现任房主共用一个 id、只能靠时间戳猜任期的问题从根上消失。 */
+var TR_APP_ID = 'p2p-chat-v1';
+var TR_MAX_DIRECT = 6;                 /* 13 人时 3 环 × 13 边 ≈ 39 条，每人 6 条 */
+var NET = {
+  mode: 'peerjs', room: null, self: null,
+  act: {},                             /* name -> MessageAction，发送/接收都从这里取 */
+  peerByUser: new Map(), userByPeer: new Map(),
+  outq: new Map(), inflight: 0, maxInflight: 48,
+  joinedAt: 0, coordinator: ''
+};
+
+function trEnabled() {
+  if (NET.fallback) return false;
+  if (/[?&]net=peerjs/.test(location.search)) return false;
+  return typeof RTCPeerConnection !== 'undefined';
+}
+
+function trLoad() {
+  if (window.Trystero) return Promise.resolve(window.Trystero);
+  if (trLoad._p) return trLoad._p;
+  trLoad._p = new Promise(function (res, rej) {
+    var s = document.createElement('script');
+    s.src = './vendor/trystero.min.js';
+    s.onload = function () { res(window.Trystero); };
+    s.onerror = function () { rej(new Error('trystero-unavailable')); };
+    document.head.appendChild(s);
+  });
+  return trLoad._p;
+}
+
+/* 房号只做 rendezvous，不当安全边界：6 位数字一共一百万种，能被扫。
+   有群密钥就带上，没有就退回房号本身——和现在同级，不会被陌生人误入。 */
+function trPassword() {
+  var m = /[?&#]k=([A-Za-z0-9_-]{8,64})/.exec(location.href);
+  return m ? m[1] : ('room-' + S.code);
+}
+
+/* 假 conn：让 tx / sendOn / connOfGuest / fanout 这些既有调用点照旧工作。
+   真正的路由交给 Trystero，这里只负责把帧送出去。 */
+function trConn(peerId) {
+  return {
+    peer: peerId, open: true, _tr: true, dataChannel: null,
+    send: function (d) { trSend(d, peerId); },
+    on: function () {}, close: function () {}
+  };
+}
+
+/* userId / peerId 混着传：统一换成 peerId */
+function trPeerOf(id) {
+  if (!id) return null;
+  if (NET.peerByUser.has(id)) return NET.peerByUser.get(id);
+  if (NET.userByPeer.has(id)) return id;
+  return String(id).length === 20 ? id : null;
+}
+
+/* 发送队列：Trystero 的 send 是 Promise，没有 bufferedAmount 可以读。
+   自己数在途请求，压到上限就先等——等价于原来的背压，只是计量单位从
+   字节数变成"未完成的帧数"。
+   分块要特殊处理：二进制块必须作为顶层 payload 发出去，塞进 JSON 对象里会
+   被序列化成数组，既慢又拿不到 >16KiB 的直连提升。元信息走 metadata。 */
+function trSend(d, to) {
+  if (!NET.room || !NET.act.data) return;
+  var pid = to ? trPeerOf(to) : null;
+  if (to && !pid) return;                           /* 目标不在线：丢掉，别排队排到内存爆 */
+
+  var payload = d, meta = null;
+  if (d && d.t === 'file-chunk' && d.data) {
+    meta = {};
+    for (var k in d) if (k !== 'data') meta[k] = d[k];
+    payload = d.data;
+  }
+
+  function fire() {
+    NET.inflight++;
+    var p;
+    try {
+      if (meta) p = NET.act.data.send(payload, { target: pid, metadata: meta });
+      else if (pid) p = NET.act.data.send(payload, { target: pid });
+      else p = NET.act.data.send(payload);
+    } catch (e) { NET.inflight--; return; }
+    Promise.resolve(p).then(fin, fin);
+    function fin() { NET.inflight--; pump(); }
+  }
+
+  if (!to) { fire(); return; }                      /* 广播不排队，Trystero 自己扇出 */
+  var q = NET.outq.get(pid);
+  if (!q) { q = []; NET.outq.set(pid, q); }
+  q.push({ d: d, meta: meta, payload: payload });
+  pump();
+
+  function pump() {
+    if (NET.inflight >= NET.maxInflight) return;
+    var qq = NET.outq.get(pid);
+    if (!qq || !qq.length) return;
+    var item = qq.shift();
+    NET.inflight++;
+    var p;
+    try {
+      p = item.meta
+        ? NET.act.data.send(item.payload, { target: pid, metadata: item.meta })
+        : NET.act.data.send(item.payload, { target: pid });
+    } catch (e) { NET.inflight--; return; }
+    Promise.resolve(p).then(function () { NET.inflight--; pump(); },
+                            function () { NET.inflight--; pump(); });
+  }
+}
+
+function trBroadcast(d) {
+  if (!NET.room || !NET.act.data) return;
+  NET.inflight++;
+  var p;
+  try { p = NET.act.data.send(d); } catch (e) { NET.inflight--; return; }
+  Promise.resolve(p).then(function () { NET.inflight--; }, function () { NET.inflight--; });
+}
+
+/* 成员对账：WebRTC 的对端掉线不一定触发 onPeerLeave（尤其是对方直接关页面，
+   没有 CONNECT_CLOSE 帧），在线人数会一直挂着不降。每隔几秒拿 getPeers()
+   对一次花名册，把已经不在房间里的人摘掉。 */
+function trReconcile() {
+  if (!NET.room || !S.joined || S.closed) return;
+  var peers, alive = new Map();
+  try { peers = NET.room.getPeers() || {}; } catch (e) { return; }
+  Object.keys(peers).forEach(function (pid) {
+    var u = peers[pid] && peers[pid].userId;
+    if (u) alive.set(u, pid);
+  });
+  var gone = [];
+  S.members.forEach(function (name, uid) {
+    if (uid === S.myId || alive.has(uid)) return;
+    /* 只有 userId 形态的条目（22 位）才可能是"人"，别把残留的 peerId 当成员删 */
+    if (String(uid).length >= 18) gone.push(uid);
+  });
+  for (var i = 0; i < gone.length; i++) dropConn(gone[i]);
+}
+
+/* 进入房间：建房和加房在 Trystero 里没有区别，都是 joinRoom。
+   "房主"降级成逻辑协调者：谁先进谁当，只影响公告裁决和历史应答，
+   不再决定谁能连上谁。 */
+function trJoin(isCreator, done) {
+  /* 信令在个别网络下会被挡（公共 MQTT 不保证可用）。12 秒还没握手完就退回
+     PeerJS：宁可少一层去中心化，也不能让人卡在门口进不来。 */
+  var fellBack = false;
+  function fallback() {
+    if (fellBack || NET.ready) return;
+    fellBack = true;
+    NET.fallback = true;
+    try { if (NET.room) { NET.room.leave(); NET.room = null; } } catch (e) {}
+    if (isCreator) startHost(0); else startGuest();
+  }
+  var guard = setTimeout(fallback, 12000);
+  trLoad().then(function (T) {
+    var cfg = {
+      appId: TR_APP_ID,
+      password: trPassword(),
+      use: [T.scale({ maxDirectPeers: TR_MAX_DIRECT })]
+    };
+    var room;
+    try { room = T.joinRoom(cfg, String(S.code)); }
+    catch (e) { roomFail(errText(e)); return; }
+    NET.room = room;
+    S.room = room;
+
+    var dataAct = room.makeAction('data');
+    NET.act.data = dataAct;
+    dataAct.onMessage(function (d, ctx) {
+      /* 分块：payload 是二进制块本身，帧头在 metadata 里，这里拼回原样 */
+      if (ctx && ctx.metadata && ctx.metadata.t) {
+        var m = ctx.metadata;
+        m.data = d;
+        d = m;
+      }
+      if (!d || typeof d !== 'object') return;
+      NET.userByPeer.set(ctx.peerId, ctx.userId);
+      NET.peerByUser.set(ctx.userId, ctx.peerId);
+      onData(d, ctx.peerId);
+    });
+
+    room.onPeerJoin(function (c) {
+      NET.userByPeer.set(c.peerId, c.userId);
+      NET.peerByUser.set(c.userId, c.peerId);
+      S.conns.set(c.peerId, trConn(c.peerId));
+      S.seen.set(c.peerId, Date.now());
+      if (!S.members.has(c.userId)) S.members.set(c.userId, S.members.get(c.userId) || '');
+      S.members.delete(c.peerId);
+      if (S.joined) updateHeader();
+      /* 每个新 peer 进来都重发一次名字：只在"第一次连上"发的话，
+         后进房的人会永远看到一片空白——早进来的人早就发过了。 */
+      if (S.joined) setTimeout(function () {
+        if (!NET.whoTo) NET.whoTo = new Set();
+        if (NET.whoTo.has(c.peerId)) return;
+        NET.whoTo.add(c.peerId);
+        trBroadcast({ t: 'who', from: S.myId, name: S.myName, hs: NET.joinedAt });
+        /* 公告是单槽覆盖，没有历史：新来的人只能靠"在场的人主动给一份"。
+           定向发给这个新 peer，不广播——广播会把同一份 base64 图重复发一圈。 */
+        if (S.notice || S.noticeImg) trSend({ t: 'notice', text: S.notice, img: S.noticeImg,
+          nid: S.noticeHdId, nrev: S.noticeRev, nts: S.noticeTs, nby: S.noticeBy }, c.peerId);
+      }, 120);
+    }, { replay: true });
+
+    room.onPeerLeave(function (c) {
+      var uid = c.userId || NET.userByPeer.get(c.peerId) || '';
+      NET.userByPeer.delete(c.peerId);
+      if (uid) NET.peerByUser.delete(uid);
+      S.conns.delete(c.peerId);
+      S.seen.delete(c.peerId);
+      if (S.joined) dropConn(uid || c.peerId);
+    });
+
+    room.onError(function (e) {
+      /* 信令全挂才需要告诉用户；单个 peer 握手失败不该弹错，重试即可 */
+      if (e && (e.code === 'relay-failed' || e.code === 'identity-failed')) {
+        roomFail(TR('连不上服务器，换个网络再试试。'));
+      }
+    });
+
+    Promise.resolve(room.ready).then(function () {
+      return room.getSelf();
+    }).then(function (self) {
+      clearTimeout(guard);
+      NET.ready = true;
+      NET.self = self;
+      S.myId = self.userId;                 /* 稳定身份：刷新/多标签页都是同一个人 */
+      S.role = isCreator ? 'host' : 'guest';
+      S.joined = true;
+      S.handover = true;
+      S.gen = 1; S.hostSince = 0; S.hostLostAt = 0;
+      S.epoch = S.epoch || Date.now();
+      S.members.set(S.myId, S.myName);
+      NET.joinedAt = Date.now();
+      if (!NET.hb) NET.hb = setInterval(trReconcile, 4500);
+      /* PeerServer 那套自建服务器参数在这种组网方式下没有意义，别让人误填 */
+      var gn = document.getElementById('grpNet');
+      if (gn) gn.style.display = 'none';
+      enterApp();
+      renderIntro();
+      sysMsg(isCreator ? TR('房间已创建') : TR('你被邀请进群'));
+      updateHeader();
+      /* 名字交换交给 onPeerJoin 之后的第一次广播；这里不再发，
+         因为 joinRoom 刚返回时数据面还没握手，发了也是丢。 */
+      if (done) done();
+    }).catch(function (e) {
+      clearTimeout(guard);
+      if (!NET.ready) fallback(); else roomFail(errText(e));
+    });
+  }).catch(function (e) {
+    clearTimeout(guard);
+    fallback();
+  });
+}
+
 var sigAlt = false;                 /* 官方信令连不上时，自动切一次备用节点 */
 function useAltSignal() {
   if (sigAlt) return false;
@@ -2063,6 +2323,21 @@ function roomPeerId(code, ep) {
 /* ----------------- 房主 ----------------- */
 function startHost(attempt) {
   attempt = attempt || 0;
+  if (trEnabled()) {
+    NET.mode = 'trystero';
+    cancelHostTree();
+    S.closed = false;
+    S.max = DEF_CFG.max;
+    S.brief = DEF_CFG.brief;
+    S.relayOn = true;
+    S.order = []; S.down = new Map(); S.up = null; S.got = new Map();
+    S.treeReady = new Set();
+    S.shadowId = ''; S.isShadow = false; S.desk = new Set();
+    S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
+    setGateBusy(true, resuming ? TR('正在恢复房间 ') + S.code + '…' : TR('正在创建房间…'));
+    trJoin(true);
+    return;
+  }
   cancelHostTree();
   S.closed = false;
   S.roomEpoch = resuming ? Math.min(ROOM_EPOCH_MAX, attempt) : 0;
@@ -2181,6 +2456,16 @@ function wireHostPeer(p) {
 /* ----------------- 访客 ----------------- */
 function startGuest() {
   S.closed = false;
+  if (trEnabled()) {
+    NET.mode = 'trystero';
+    S.max = DEF_CFG.max;
+    S.relayOn = true;
+    S.down = new Map(); S.up = null; S.kidPlan = []; S.got = new Map();
+    S.lastSq = new Map(); S.txq = new Map(); S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
+    setGateBusy(true, resuming ? TR('正在回到房间 ') + S.code + '…' : TR('正在加入…'));
+    trJoin(false);
+    return;
+  }
   var lastEp = resuming ? ((loadLastRoom() || {}).re || 0) : 0;
   S.max = 0;
   S.relayOn = true;
@@ -2359,6 +2644,9 @@ function stopHandover() {
 
 function hostLost(force) {
   if (S.closed || S.role === 'host' || S.hostLostAt) return;
+  /* Trystero：没有"房主那条连接"，房主离开只是少一个人。
+     聊天的连通性由队伍本身维持，不需要抢注，也不需要重建。 */
+  if (NET.mode === 'trystero') return;
   /* 树中间的成员：上级还活着，它连上新房主后我这条链自动恢复，先别自己重连 */
   var hostConn = S.conns.get('host');
   if (!force && S.up && S.up.open && S.up !== hostConn) {
@@ -3346,6 +3634,23 @@ function originOk(d, from) {
 
 function onData(d, from) {
   if (!d || typeof d !== 'object') return;
+  /* Trystero 模式：没有"房主那一条连接"，也就没有 hostCtl/originOk 这套第一跳校验。
+     帧的来源由 Trystero 的签名 link-state 保证，这里只做名字交换和本地落地。 */
+  if (NET.mode === 'trystero') {
+    S.seen.set(from, Date.now());
+    if (d.t === 'who') {
+      var wuid = d.from || NET.userByPeer.get(from) || from;
+      if (NET.userByPeer.has(from)) NET.peerByUser.set(wuid, from);
+      S.members.set(wuid, String(d.name || TR('成员')).slice(0, 12));
+      if (S.members.has(from) && from !== wuid) S.members.delete(from);
+      if (S.joined) updateHeader();
+      /* 名字广播可能撞上别人还没进房：听到第一个人的时候补发一次自己的 */
+      if (!S.whoSent) { S.whoSent = 1; trBroadcast({ t: 'who', from: S.myId, name: S.myName, hs: NET.joinedAt }); }
+      return;
+    }
+    ingest(d, null);
+    return;
+  }
   S.seen.set(from === 'host' ? 'host' : from, Date.now());
   /* 房主的帧会沿树往下转发，from 仍是房主 id：不论隔几跳都说明房主还活着 */
   if (S.role === 'guest' && d.from && d.from === APP + '-' + S.code) {
@@ -3526,6 +3831,8 @@ var DATA_T = {
 
 /* 把 onData 的 from 参数还原成连接对象 */
 function connOfGuest(from) {
+  /* Trystero：每个 peer 都有一个假 conn，from 就是 peerId */
+  if (NET.mode === 'trystero') return S.conns.get(from) || null;
   if (S.role === 'host') return S.conns.get(from) || null;
   if (from === 'host') return S.conns.get('host') || null;
   return S.up && S.up.peer === from ? S.up : (S.down.get(from) || null);
@@ -3541,6 +3848,12 @@ function sendOn(conn, d) {
    成员才临时走房主直连兜底。控制面（roster/snap/shadow）仍走 fanout。 */
 function outLinks() {
   var a = [];
+  /* Trystero：没有树，也没有上行。发文件块时就按"所有在线的人"各发一份，
+     大于 16KiB 的块由 Trystero 自动提升为直连，不再经过中间人。 */
+  if (NET.mode === 'trystero') {
+    S.conns.forEach(function (c) { if (c && c.open) a.push(c); });
+    return a;
+  }
   if (S.role === 'host') {
     S.down.forEach(function (c, id) {
       if (c && c.open && S.members.has(id) && a.indexOf(c) < 0) a.push(c);
@@ -3649,6 +3962,13 @@ function routeSend(d) {
   d.sq = ++S.sq;
   d.hop = 0;
   markGot(fkey(d));
+  /* Trystero：路由、转发、去重都交给它，这里只选"发谁" */
+  if (NET.mode === 'trystero') {
+    if (d.to && d.to !== S.myId) trSend(d, NET.peerByUser.get(d.to) || d.to);
+    else trBroadcast(d);
+    S.stat.out++;
+    return;
+  }
   var outs;
   if (d.to && d.to !== S.myId) {
     var nh = nextHop(d.to);
@@ -3662,6 +3982,23 @@ function routeSend(d) {
 
 /* 收到一条业务帧：去重 -> 抗乱序 -> 转发 -> 本地落地 */
 function ingest(d, fromConn) {
+  /* Trystero 已经做过一次转发和多跳投递，这里只做本地落地。
+     再做 forward 会把同一帧沿环再绕一圈，白白放大流量。 */
+  if (NET.mode === 'trystero') {
+    if (d.t === 'file-chunk') { S.stat.recv++; pushChunk(d); return; }
+    var kt = fkey(d);
+    if (seenAlready(kt)) { S.stat.drop++; return; }
+    markGot(kt);
+    if (d.sq) {
+      var skt = (d.from || '') + '#' + (d.g || 0);
+      var lastt = S.lastSq.get(skt) || 0;
+      if (d.sq <= lastt) { S.stat.drop++; return; }
+      S.lastSq.set(skt, d.sq);
+    }
+    S.stat.recv++;
+    deliver(d);
+    return;
+  }
   if (d.t === 'file-chunk') {                 /* 分块按 fid+seq 落位，天然幂等，不进去重表 */
     S.stat.recv++;
     forward(d, fromConn);
@@ -4072,6 +4409,24 @@ function fallbackUp(msg) {
 function updateRelayInfo() {
   var el = $('#relayInfo');
   if (!el) return;
+  /* Trystero：没有上行下行，也没有"谁替我转发"——只有"我直连几个人"和"全房几个人" */
+  if (NET.mode === 'trystero') {
+    var direct = 0, all = 1, hops = 0;
+    try {
+      var t = NET.room && NET.room.getTopology ? NET.room.getTopology() : null;
+      if (t) {
+        direct = (t.directPeerIds || []).length;
+        all = Math.max(1, (t.roomPeerIds || []).length + 1);
+        Object.keys(t.routes || {}).forEach(function (k) {
+          var h = t.routes[k] && t.routes[k].hops;
+          if (h && h > hops) hops = h;
+        });
+      }
+    } catch (e) {}
+    el.textContent = TR('直连 ') + direct + TR(' 人 · 全房 ') + all + TR(' 人') +
+      (hops > 1 ? TR(' · 最远 ') + hops + TR(' 跳') : '');
+    return;
+  }
   var upTxt;
   if (S.role === 'host') upTxt = TR('本机');
   else if (!S.up || S.up === S.conns.get('host')) upTxt = TR('直接连接');
@@ -4082,6 +4437,8 @@ function updateRelayInfo() {
 
 /* 控制面：房主 -> 所有直连；访客 -> 房主（拓扑/公告/心跳走这里，不参与中继） */
 function fanout(d) {
+  /* Trystero：一次广播就够，不用按连接一条条发 */
+  if (NET.mode === 'trystero') { trBroadcast(d); return; }
   S.conns.forEach(function (c) { if (c.open) sendOn(c, d); });
 }
 
@@ -4116,6 +4473,7 @@ function dropConn(id) {
       if (lvHost) routeSend({ t: 'sys', text: lvName + TR(' 离开了') });
     }, 4000));
   }
+  if (NET.mode === 'trystero') { syncChrome(); return; }
   if (S.role === 'host') {
     broadcastRoster();
     chooseShadow();                    /* 走的人可能正是影子 */
@@ -7305,17 +7663,28 @@ function briefAskHost() {
   briefAskedHost = true;
   var n = briefCap();
   if (!n) return;
-  var hid = S.hostId || (APP + '-' + S.code);
-  if (!hid || hid === S.myId) return;
+  var hid;
+  if (NET.mode === 'trystero') {
+    /* 没有"房主"这个唯一历史源了：谁在场就问谁，挑第一个非自己的成员。
+       任何成员本地都有最近若干条，够新人把上下文接上。 */
+    hid = '';
+    S.members.forEach(function (nm, uid) {
+      if (!hid && uid !== S.myId && String(uid).length >= 18) hid = uid;
+    });
+  } else {
+    hid = S.hostId || (APP + '-' + S.code);
+  }
+  if (!hid || hid === S.myId) { briefAskedHost = false; return; }
   routeSend({ t: 'hist-req', to: hid, n: n });
   clearTimeout(briefTimer);
-  briefTimer = setTimeout(briefRender, 1800);   // 房主也不回就别一直等
+  briefTimer = setTimeout(briefRender, 1800);   // 对面也不回就别一直等
 }
 
 function requestBrief() {
   if (!S.joined || S.role === 'host' || briefAsked) return;
   var n = briefCap();
   if (!n) return;
+  if (NET.mode === 'trystero') { briefAsked = true; return briefAskHost(); }
   var parent = (S.up && S.up.open && S.up.peer) || S.hostId || '';
   if (!parent || parent === S.myId) return;
   briefAsked = true;
@@ -8003,6 +8372,8 @@ function leave() {
   setTimeout(function () {
     S.msgs.forEach(function (m) { if (m.url) URL.revokeObjectURL(m.url); });
     S.msgs.clear();
+    if (NET.room) { try { NET.room.leave(); } catch (e) {} NET.room = null; }
+    if (NET.hb) { clearInterval(NET.hb); NET.hb = null; }
     safeDestroy(S.peer);
     clearInviteURL();
     clearLastRoom();

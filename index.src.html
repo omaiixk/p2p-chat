@@ -200,7 +200,9 @@ header::before{
   background:linear-gradient(180deg,rgba(52,211,176,.10),rgba(52,211,176,.025));
   overflow:hidden;
 }
-#pin[hidden]{display:none}
+/* 收起态的 #pin:not(.open):not(.empty) 带了 display:flex（1,2,0），
+   单靠 #pin[hidden]（1,1,0）压不住，会"设了 hidden 还显示"。这里补一条同权重的。 */
+#pin[hidden],#pin:not(.open):not(.empty)[hidden]{display:none}
 #pin.hid{opacity:0;transform:translateY(-8px);pointer-events:none}
 #pin.empty{border-style:dashed;border-color:var(--line2);background:none;cursor:pointer}
 .pin-top{display:flex;align-items:center;gap:6px;padding:8px 10px 2px 12px;min-height:22px}
@@ -851,6 +853,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 <!-- ================= 图标库 ================= -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.2v13.6M5.2 12h13.6"/></symbol>
+  <symbol id="i-lobby" viewBox="0 0 24 24"><circle cx="9" cy="9.2" r="3.1"/><path d="M3.4 19.2c.5-3 2.9-4.8 5.6-4.8s5.1 1.8 5.6 4.8"/><path d="M15.6 6.7a3.1 3.1 0 0 1 0 5.9"/><path d="M16.8 14.7c2.1.5 3.7 2 4.1 4.5"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.6" width="6" height="11.4" rx="3"/><path d="M5.2 11.2a6.8 6.8 0 0 0 13.6 0M12 18v3.4M8.6 21.4h6.8"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19.6V5M5.6 11.4 12 5l6.4 6.4"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 9h8.2M17.6 9h2.4M4 15h2.4M11.8 15h8.2"/><circle cx="14.9" cy="9" r="2"/><circle cx="9.1" cy="15" r="2"/></symbol>
@@ -906,7 +909,12 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 
     <!-- 一张卡一个任务，不再共用输入框 -->
     <div class="modes" id="modes">
-      <button class="mode main" id="btnModeCreate">
+      <button class="mode main" id="btnModeLobby">
+        <span class="mi"><svg class="ic"><use href="#i-lobby"/></svg></span>
+        <span class="mt"><b>公共大厅</b><i>不用房号 · 点一下直接进 · 所有人都在这里</i></span>
+        <span class="ma">›</span>
+      </button>
+      <button class="mode" id="btnModeCreate">
         <span class="mi"><svg class="ic"><use href="#i-plus"/></svg></span>
         <span class="mt"><b>创建房间</b><i>写一句群介绍 · 系统自动维护连接</i></span>
         <span class="ma">›</span>
@@ -1223,6 +1231,24 @@ function TR(s) {
   var v = L.en[s];
   return v === undefined ? s : v;
 }
+/* 公共大厅相关文案单独并进来：上面那行字典太长，直接在里头改容易错位。
+   已经存在的键不覆盖，保持原译。 */
+(function () {
+  var add = {
+    "公共大厅": "Lobby",
+    "不用房号 · 点一下直接进 · 所有人都在这里": "No room code · one tap in · everyone is here",
+    "打开这个网址的人都在这里 · 点对点连接": "Everyone who opens this link is here · peer-to-peer",
+    "这是公共大厅，打开这个网址的人都在这里，别发隐私内容；要私下聊就回首页自己开一间": "This is the public lobby — everyone who opens this site is here. No private content; open your own room for private talk.",
+    "你进了公共大厅": "You are in the public lobby",
+    "只有页面保持在线才能收到消息；人不在时别人发的内容不会补发": "You only get messages while this page stays online; anything sent while you are away is not re-delivered",
+    "大厅已经超过设计上限，人多时消息会变慢；要聊正事，建议回首页自己开一间": "The lobby is past its designed limit — more people means slower messages. For real talk, open your own room from the start screen.",
+    "这是公共大厅，点一下复制网址": "Public lobby — tap to copy the link",
+    "公共大厅的网址已复制，发给谁谁就能进来": "Lobby link copied — anyone who opens it can join",
+    "复制失败，网址是：": "Copy failed — the link is: ",
+    "上次在公共大厅": "Last time you were in the lobby"
+  };
+  for (var k in add) if (L.en[k] === undefined) L.en[k] = add[k];
+})();
 /* 系统提示是「名字 + 动作」拼出来的（"阿三 加入了"），整句查表必然查不到。
    这两条尾巴单独认，名字原样留在前面。 */
 var MSG_TAIL = [' 加入了', ' 离开了'];
@@ -1342,6 +1368,12 @@ var TREE_CAP = 1;
 for (var _tl = 1, _tn = 1; _tl < TREE_LAYERS; _tl++) { _tn *= RELAY_FANOUT; TREE_CAP += _tn; }
 var CORE_DEPTH = 1;                // 核心层只取主节点的直接子节点（+ 影子）
 var DEDUP_MAX = 6000;              // 帧去重表上限（条）
+
+/* 公共大厅：一个固定的房号，所有人默认落到这里。
+   随机房号是 100000–999999，000000 永远不会被随机到，当哨兵很安全。
+   大厅没有房主（Trystero 本来就没有中心），公告/简介这类"房间配置"靠谁有谁给。 */
+var LOBBY_CODE = '000000';
+function isLobby(code) { return String(code || '') === LOBBY_CODE; }
 
 /* ================= 工具 ================= */
 function $(s) { return document.querySelector(s); }
@@ -1659,7 +1691,8 @@ function trJoin(isCreator, done) {
       /* 建房的人后于别人到位时，也要把配置推一轮给已经在场的人 */
       if (isCreator) setTimeout(function () { if (S.role === 'host' && S.joined) broadcastSnap(); }, 1200);
       else setTimeout(requestBrief, 1600);          /* 进门简报：没人问就没人给 */
-      sysMsg(isCreator ? TR('房间已创建') : TR('你被邀请进群'));
+      sysMsg(isCreator ? TR('房间已创建')
+        : (isLobby(S.code) ? TR('你进了公共大厅') : TR('你被邀请进群')));
       /* P2P 没有服务器替你存消息：人不在线就是真的收不到，也没有补发。
          这个预期不说清楚，用户会当成消息丢了。每个浏览器只提示一次。 */
       if (!LS.get(APP + '.onlineTip', '')) {
@@ -1668,6 +1701,15 @@ function trJoin(isCreator, done) {
           sysMsg(TR('只有页面保持在线才能收到消息；人不在时别人发的内容不会补发'));
           LS.set(APP + '.onlineTip', '1');
         }, 1400);
+      }
+      /* 大厅是个公开广场：谁打开这个网址都在这里，包括你不认识的人。
+         这句必须给，否则有人会以为"默认房间"是只有自己人的地方。 */
+      if (isLobby(S.code) && !LS.get(APP + '.lobbyTip', '')) {
+        setTimeout(function () {
+          if (!S.joined || S.closed) return;
+          sysMsg(TR('这是公共大厅，打开这个网址的人都在这里，别发隐私内容；要私下聊就回首页自己开一间'));
+          LS.set(APP + '.lobbyTip', '1');
+        }, 2600);
       }
       updateHeader();
       /* 名字交换交给 onPeerJoin 之后的第一次广播；这里不再发，
@@ -1970,7 +2012,7 @@ function setGateTip(t, info) {
   el.classList.toggle('info', !!t && info === true);
 }
 function setGateBusy(on, text) {
-  ['btnCreate', 'btnJoin', 'btnReroll', 'btnModeCreate', 'btnModeJoin'].forEach(function (id) {
+  ['btnCreate', 'btnJoin', 'btnReroll', 'btnModeCreate', 'btnModeJoin', 'btnModeLobby'].forEach(function (id) {
     var b = $('#' + id); if (b) b.disabled = on;
   });
   setGateTip(on ? (text || TR('处理中…')) : '');
@@ -2188,6 +2230,11 @@ function applyInvite(code) {
   paintCode();
   $('#gate h1').textContent = TR('你被邀请进群');
   $('#gate .sub').textContent = TR('房间 ') + code + TR(' · 点对点连接');
+  /* 大厅的邀请不是"某个群"，别让人以为被拉进了哪个私密房间 */
+  if (isLobby(code)) {
+    $('#gate h1').textContent = TR('公共大厅');
+    $('#gate .sub').textContent = TR('打开这个网址的人都在这里 · 点对点连接');
+  }
   var gi = $('#gateIntro'), gd = introFromURL();
   gi.hidden = !gd;
   gi.textContent = gd;
@@ -2231,7 +2278,9 @@ function agoText(ms) {
 }
 function showLastRoom(last) {
   if (!last) return;
-  $('#gateLastTxt').innerHTML = TR('上次在房间 ') + '<span>' + String(last.code).replace(/\D/g, '') + '</span>';
+  $('#gateLastTxt').innerHTML = isLobby(last.code)
+    ? TR('上次在公共大厅')
+    : TR('上次在房间 ') + '<span>' + String(last.code).replace(/\D/g, '') + '</span>';
   $('#gateLastWhen').textContent = agoText(Date.now() - (last.at || last.ts || 0));
   var rj = $('#btnRejoin'); rj.textContent = TR('重新加入');
   var no = $('#btnLastNo'); no.title = TR('不再提示'); no.setAttribute('aria-label', TR('不再提示'));
@@ -2283,6 +2332,20 @@ function doJoin(code, name, keep) {
   setGateTip('');
   startGuest();
 }
+
+/* 公共大厅：没有房号、没有房主，点一下就进。
+   昵称沿用首页输入框里的（空着就随机），和普通进房完全同一套状态机，
+   只是 code 固定成 LOBBY_CODE，这样刷新、邀请链接、复制房号都能照旧工作。 */
+function enterLobby() {
+  clearInviteURL();
+  var raw = ($('#nick').value || '').trim().slice(0, 12);
+  S.code = LOBBY_CODE;
+  S.intro = '';
+  S.myName = raw || autoNick('');
+  if (raw && raw !== sessNick()) saveNick(raw);
+  doJoin(LOBBY_CODE, S.myName, false);
+}
+$('#btnModeLobby').onclick = enterLobby;
 
 
 $('#btnCreate').onclick = function () {
@@ -2899,7 +2962,7 @@ function claimHost() {
     document.body.classList.add('lock');
     window.scrollTo(0, 0);
     $('#gate').style.display = 'none'; $('#app').classList.add('on');
-    $('#hdCode').textContent = TR('房间 ') + S.code;
+    $('#hdCode').textContent = isLobby(S.code) ? TR('公共大厅') : TR('房间 ') + S.code;
 
     $('#hdCode').dataset.code = S.code;
     renderNotice(); syncChrome();
@@ -3269,7 +3332,7 @@ function enterApp() {
   window.scrollTo(0, 0);
   $('#gate').style.display = 'none';
   $('#app').classList.add('on');
-  $('#hdCode').textContent = TR('房间 ') + S.code;
+  $('#hdCode').textContent = isLobby(S.code) ? TR('公共大厅') : TR('房间 ') + S.code;
 
   $('#hdCode').dataset.code = S.code;
   renderNotice();
@@ -3323,7 +3386,18 @@ function openNetPanel() {
 function updateHeader() {
   var n = S.members.size || 1;
   var cap = S.max ? '/' + S.max : '';
+  var lb = isLobby(S.code);
   $('#hdInfo').textContent = n + cap + TR(' 人在线 · 昵称 ') + S.myName;
+  if (lb) $('#hdCode').title = TR('这是公共大厅，点一下复制网址');
+  /* 大厅不设硬门槛：人都进来了再赶出去最讨厌。超出设计上限只提醒一次，
+     说清代价（转发跳数变多、变慢），给一条"自己开一间"的退路。 */
+  if (lb && S.joined && !S.lobbyFullTold && S.max && n > S.max) {
+    S.lobbyFullTold = true;
+    setTimeout(function () {
+      if (!S.joined || S.closed) return;
+      sysMsg(TR('大厅已经超过设计上限，人多时消息会变慢；要聊正事，建议回首页自己开一间'));
+    }, 400);
+  }
   refreshHostMarks();          /* 房主换了 / 人走了，历史气泡上的皇冠也要跟着变 */
 }
 
@@ -3514,6 +3588,9 @@ function applyNotice(d) {
 function renderNotice(fresh) {
   var pin = $('#pin');
   if (!pin) return;
+  /* 大厅没有主人：公告谁都能改 = 谁都能被顶掉，索性不给这个入口。
+     想在大厅放固定说明，应该写成页面上的文案，而不是靠一个可被覆盖的槽位。 */
+  if (isLobby(S.code)) { pin.hidden = true; return; }
   var textEl = $('#pinText'), thumb = $('#pinThumb'), more = $('#pinMore'), edit = $('#pinEdit');
   var tag = $('#pinTag');
   var txt = String(S.notice || '').trim();
@@ -8384,7 +8461,7 @@ function qrURL() {
 var QROpen = false;
 function openQR() {
   if (!S.code) return;
-  $('#qrCode').textContent = S.code;
+  $('#qrCode').textContent = isLobby(S.code) ? TR('公共大厅') : S.code;
   var ok = drawQR(qrURL());
   $('#qrHint').textContent = ok ? TR('让要进群的人用相机扫一下，直接进这个房间')
                                 : TR('链接太长，码画不下，用下面的按钮复制');
@@ -8464,6 +8541,13 @@ function copyText(t) {
 }
 $('#hdCode').onclick = function () {
   if (!S.code) return;
+  /* 大厅没有"房号"这个概念，复制 000000 发出去只会让人困惑——直接给网址 */
+  if (isLobby(S.code)) {
+    copyText(location.origin + location.pathname).then(function (ok) {
+      toast(ok ? TR('公共大厅的网址已复制，发给谁谁就能进来') : TR('复制失败，网址是：') + location.origin + location.pathname);
+    });
+    return;
+  }
   copyText(S.code).then(function (ok) {
     toast(ok ? TR('房间号已复制：') + S.code : TR('复制失败，房间号：') + S.code);
   });

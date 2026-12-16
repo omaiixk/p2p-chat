@@ -1231,3 +1231,24 @@ Array.prototype.forEach.call(document.querySelectorAll('.modal'), function (m) {
 **踩的坑（值得记）：`uid` 变量遮蔽。** `dmAppend(uid, msg)` 的参数叫 `uid`，而模块里有个全局 `uid()` 生成器。我在 `dmAppend` 里写 `'m' + uid()` 时忘了改名，实际调的是字符串参数；同一处还漏改了三行 `dmSave(uid)` / `DM.cur === uid`，strict 模式下直接 ReferenceError。表现是「消息发出去了、thread 里有，但气泡一个都不渲染」，而且异常被 `.catch` 吞成「对方可能不在线」，误导性极强。两处都改成 `peer`，`dmSendText` 里的局部 `var uid = DM.cur` 同理改 `peer`，catch 里补 `console.warn`。
 
 验证：`_lab/dmfeat.py` 走完整链路——文字撤回双端墓碑（自己「你撤回了一条消息」/对方带昵称）、文件卡片两端一致、闪照按住显示松手焚毁且内存清零、撤回文件后两端都少一张卡；`_lab/dmdl.py` 验下载文件名与撤回闪照；`_lab/menureg.py` 验群聊菜单抽出 `placeMenu` 后没坏、私聊 CDP 真实触摸长按能出菜单；`_lab/call2.py` 通话主链路与 `_lab/final.py` 整体冒烟照常。
+
+---
+
+## 私聊送达确认 + 在线状态（2026-12-16）
+
+**问题。** 私聊只有「我发出去了」，没有「对方收到了」。`routeSend` 是 fire-and-forget：`trSend(...)` 的返回值没人看，`Promise.resolve(p).then(...)` 里的失败也被吞掉。多跳转发时中间那条腿断了，本端毫无感知。原来的 `if (!p)` 判断的是加密失败，跟送达无关。
+
+**方案（刻意做轻）。**
+
+- **送达回执 `dm-ack`**：只在解密成功（文本）或分块拼齐（媒体）之后回执，解不开就闭嘴——不能骗发送端说收到了。**回执不重发**，3 秒没到就把气泡时间标成「未送达」。项目原则是只在线送达、不补发，ack 的作用是让你别误以为发出去了，不是把它做成一套重传协议。
+- **探活 `dm-ping` / `dm-pong`**：面板开着时每 2 秒一发，对方立刻回。比 `getPeers()` 准得多也快得多——对方直接关标签页，信令层往往要十几秒才反映，探活 7 秒就判死。
+- **四态副标题**：`on` 已连接 / `wait` 正在重连 / `stale` 连接已断 / `gone` 对方不在线。每 2 秒重画，关面板停表，不在后台空转。
+
+**踩的坑。**
+
+1. **`.t` 的 `opacity: .55` 会传染**。未送达标记放在时间 `<span class="t">` 里，一开始直接给 `.nf` 上色，结果被父级透明度一起压淡到几乎看不见（截图里核对才发现）。改成失败时 `t.className = 't bad'`，`.t.bad{opacity:1}` 顶掉父级，`out` 气泡绿底上用白字 + 虚线下划线，浅深两种底都清楚。
+2. **`DM.alive` 必须按会话重置**。`dmOpen` 里把 `alivePeer/alive` 重新起算，否则换个人聊天会拿上一次的旧时间直接判死。
+3. **ack 可能先于 `dmTrack` 到达**。`dmFinishIncoming` 在最后一块到手时就回执，而发送端是 `dm-file-end` 之后才挂超时。所以 `dmTrack` 开头要查一次 `hit.m.acked`，有就根本不挂定时器；`dmOnAck` 里也要能把已经标红的标记撤掉（迟到的回执）。
+4. **截图伪影别看错**。headless Chromium 偶发把固定定位合成层截成白底，看着像主题坏了。核对 `getComputedStyle` 才靠谱（实测 `bodyBg`/`pane.bg` 一直是 `rgb(0,0,0)`）。
+
+验证：`_lab/dmack.py` —— 在线时副标题「已连接」且不标红、对方收得到；关掉 B 之后 9.5 秒副标题转「连接已断」、新消息 3 秒后挂「未送达」；`_lab/dmfeat.py`、`_lab/menureg.py`、`_lab/final.py` 全部回归通过；英文界面（`p2pcn.lang=en`）文案齐。

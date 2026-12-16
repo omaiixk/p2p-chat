@@ -1009,6 +1009,13 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .dm-m.in{align-self:flex-start;background:rgba(255,255,255,.06);color:var(--txt);border-bottom-left-radius:5px}
 .dm-m.out{align-self:flex-end;background:linear-gradient(150deg,#2fae8e,#1d7f68);color:#eafff8;border-bottom-right-radius:5px}
 .dm-m .t{display:block;margin-top:3px;font-size:10px;opacity:.55}
+/* 送达确认：3 秒没等到对方的 ack，在时间后面挂一个小标记。
+   不做重发——只让你知道这条没落地，免得以为发出去了。
+   父级 .t 有 .55 的透明度，不覆盖的话标记会被一起压淡到看不见。 */
+.dm-m .t.bad{opacity:1}
+.dm-m .t.bad .nf{font-style:normal;margin-left:6px;font-weight:600}
+.dm-m.in .t.bad .nf{color:#ff6b6b}
+.dm-m.out .t.bad .nf{color:#fff;text-decoration:underline dotted;text-underline-offset:2px}
 .dm-empty{align-self:center;margin-top:22vh;color:var(--dim2);font-size:12.5px;text-align:center;line-height:1.7}
 /* 私聊里的媒体：气泡直接装内容，不套三层容器 */
 .dm-m.media{padding:4px;overflow:hidden;white-space:normal}
@@ -1617,6 +1624,12 @@ function TR(s) {
     "商量点不想让全群看到的事": "Talk about something the whole room should not see",
     "发来私聊": "sent you a private message",
     "对方已经离开这个房间": "They have left this room",
+    "已连接 · 端到端加密": "Connected · end-to-end encrypted",
+    "正在重新连接…": "Reconnecting…",
+    "连接已断，正在重连…": "Connection lost, reconnecting…",
+    "对方不在线，这条发不出去": "They are offline — this will not get through",
+    "未送达": "Not delivered",
+    "对方没有回执，可能已经离线": "No receipt came back — they may be offline",
     "这里没有别人看得到": "Nobody else can read this"
     ,"可选 · 只影响本机": "Optional · this device only"
     ,"TURN 服务器（多个用空格分开）": "TURN server (space-separate several)"
@@ -3636,6 +3649,9 @@ function deliver(d) {
     case 'dm-chunk': dmOnChunk(d); break;
     case 'dm-file-end': dmEndIncoming(d); break;
     case 'dm-recall': dmOnRecall(d); break;
+    case 'dm-ack': dmOnAck(d); break;
+    case 'dm-ping': dmOnPing(d); break;
+    case 'dm-pong': dmOnPong(d); break;
     case 'sys':
       if (d.skip && d.skip === S.myId) break;
       sysMsg(d.text);
@@ -3845,6 +3861,9 @@ var DM = {
   inc: new Map(),         /* fid → 接收中的分块缓冲 */
   abort: new Set(),       /* 已被撤回的 fid：后面到的块直接丢掉，不要白解密 */
   flash: new Map(),       /* fid → 原始 blob：闪照要用 canvas 画，得留着 Blob 本身 */
+  pend: new Map(),        /* mid → 送达超时定时器：收到对方 ack 就撤掉 */
+  alive: 0,               /* 最近一次收到当前对象 pong 的时间（探活基准） */
+  alivePeer: '',          /* alive 是跟谁算的：换人就得重置，别拿旧时间判死 */
   rawSeen: 0,             /* 见到的 dm 帧总数（含不是发给我的）：用来验证传输层是不是真单投 */
   cur: ''
 };
@@ -4109,8 +4128,15 @@ function dmPaint(list) {
     }
 
     var t = document.createElement('span');
-    t.className = 't';
+    t.className = m.fail ? 't bad' : 't';
     t.textContent = hhmm(m.ts);
+    if (m.dir === 'out' && m.fail) {
+      var nf = document.createElement('i');
+      nf.className = 'nf';
+      nf.textContent = TR('未送达');
+      nf.title = TR('对方没有回执，可能已经离线');
+      t.appendChild(nf);
+    }
     d.appendChild(t);
     dmListEl.appendChild(d);
   });
@@ -4153,6 +4179,115 @@ function dmSaveAs(url, name) {
     a.click();
     setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 0);
   } catch (e) { toast(TR('保存失败')); }
+}
+
+/* ================= 送达确认 =================
+   Trystero 的 send 是 fire-and-forget：帧交出去了，不等于对方收到了——尤其经过
+   多跳转发时，中间那条腿断了本端毫无感知。这里补一层极轻的 ack：只带 mid，
+   不加密（mid 是随机串，被看到也无害），3 秒没等到就把气泡标成「未送达」。
+
+   刻意不重发：这个项目的原则就是只在线送达、不补发。ack 的作用是让你别误以为
+   发出去了，不是变成一套重传协议。 */
+var DM_ACK_WAIT = 3000;
+
+function dmSendAck(peer, mid) {
+  if (!peer || !mid) return;
+  routeSend({ t: 'dm-ack', to: peer, mid: mid });
+}
+
+function dmTrack(peer, mid) {
+  if (!peer || !mid) return;
+  var old = DM.pend.get(mid);
+  if (old) clearTimeout(old);
+  var first = dmFind(peer, mid);
+  if (first && first.m.acked) return;      /* 对方比定时器还快，不用等 */
+  var t = setTimeout(function () {
+    DM.pend.delete(mid);
+    var hit = dmFind(peer, mid);
+    if (!hit || hit.m.acked || hit.m.recalled) return;
+    hit.m.fail = 1;
+    if (DM.cur === peer) dmPaint(hit.list);
+  }, DM_ACK_WAIT);
+  DM.pend.set(mid, t);
+}
+
+function dmOnAck(d) {
+  if (!d || d.to !== S.myId || !d.from || !d.mid) return;
+  var t = DM.pend.get(d.mid);
+  if (t) { clearTimeout(t); DM.pend.delete(d.mid); }
+  var hit = dmFind(d.from, d.mid);
+  if (!hit) return;
+  hit.m.acked = 1;
+  /* 之前已经标成「未送达」的，迟到的 ack 得能把标记撤掉 */
+  if (hit.m.fail) {
+    hit.m.fail = 0;
+    if (DM.cur === d.from) dmPaint(hit.list);
+  }
+}
+
+/* ================= 对方在不在线 =================
+   光看信令层不够：对方直接关标签页时，getPeers() 往往还要十几秒才反映。
+   所以面板开着的时候顺手做一次探活——每 2 秒一个 60 来字节的 ping，对方
+   立刻回 pong，本端记下时间。7 秒没 pong 就当断了，比等信令快得多也准得多。
+
+   三个状态，各说一句人话：
+     on    通道在，能发
+     wait  还在花名册里，但通道没建起来（正在重连 / 刚进来还没握完手）
+     stale 信令说还在，但探活没回音（多半是关页面/断网了）
+     gone  已经不在这个房间了 */
+var DM_ALIVE_MAX = 7000;
+
+function dmProbe(peer) {
+  if (!peer) return;
+  routeSend({ t: 'dm-ping', to: peer, ts: Date.now() });
+}
+
+function dmOnPing(d) {
+  if (!d || d.to !== S.myId || !d.from) return;
+  /* 回 pong 顺便把对方的时间戳带回去：两边都能算出一来一回 */
+  routeSend({ t: 'dm-pong', to: d.from, ts: d.ts });
+  if (d.from === DM.cur) DM.alive = Date.now();
+}
+
+function dmOnPong(d) {
+  if (!d || d.to !== S.myId || !d.from) return;
+  if (d.from === DM.cur && DM.alivePeer === d.from) DM.alive = Date.now();
+}
+
+function dmPeerState(peer) {
+  if (!peer) return 'gone';
+  if (!S.members.has(peer)) return 'gone';
+  if (!NET.peerByUser.has(peer)) return 'wait';
+  var peers = {};
+  try { peers = (NET.room && NET.room.getPeers) ? (NET.room.getPeers() || {}) : {}; } catch (e) { peers = {}; }
+  var pid = NET.peerByUser.get(peer);
+  if (!(pid && peers[pid])) return 'wait';
+  if (DM.alivePeer === peer && Date.now() - DM.alive > DM_ALIVE_MAX) return 'stale';
+  return 'on';
+}
+
+function dmSubPaint() {
+  var peer = DM.cur;
+  if (!peer) return;
+  var st = dmPeerState(peer);
+  var txt = st === 'on' ? TR('已连接 · 端到端加密')
+    : st === 'wait' ? TR('正在重新连接…')
+    : st === 'stale' ? TR('连接已断，正在重连…')
+    : TR('对方不在线，这条发不出去');
+  if (dmSubEl.textContent !== txt) dmSubEl.textContent = txt;
+}
+
+/* 面板开着的时候每 2 秒探一次。关面板就停，别在后台空转。 */
+var dmStatTimer = null;
+function dmStatStop() { if (dmStatTimer) { clearInterval(dmStatTimer); dmStatTimer = null; } }
+function dmStatStart() {
+  dmStatStop();
+  dmStatTimer = setInterval(function () {
+    if (!DM.cur || dmPaneEl.hidden) { dmStatStop(); return; }
+    dmProbe(DM.cur);
+    dmSubPaint();
+  }, 2000);
+  dmProbe(DM.cur);                 /* 开面板立刻来一发，别等两秒 */
 }
 
 /* ================= 私聊撤回 =================
@@ -4408,9 +4543,6 @@ function dmOpen(uid) {
   DM.unread.delete(uid);
   dmBadge(false);
   dmWhoEl.textContent = dmName(uid);
-  dmSubEl.textContent = S.members.has(uid)
-    ? TR('端到端加密 · 只在你俩都在线时送达')
-    : TR('对方已经离开这个房间');
   var rec = DM.pair.get(uid);
   dmFpEl.textContent = rec && rec.fp ? 'fp ' + rec.fp : '';
   dmFpEl.hidden = !(rec && rec.fp);
@@ -4418,6 +4550,11 @@ function dmOpen(uid) {
   dmPaneEl.hidden = false;
   dmPaneEl.classList.add('on');
   dmInputEl.value = '';
+  /* 探活基准从"打开这一刻"重新起算，免得拿上一次会话的旧时间判死 */
+  DM.alivePeer = uid;
+  DM.alive = Date.now();
+  dmSubPaint();                    /* 先画一次，之后每 2 秒跟着连接状态走 */
+  dmStatStart();
   dmAnnounce(uid);                 /* 顺手把自己的公钥递过去，省一次往返 */
   dmEnsureKey(uid);
   setTimeout(function () { try { dmInputEl.focus(); } catch (e) {} }, 60);
@@ -4429,6 +4566,7 @@ function dmClose() {
   dmPaneEl.hidden = true;
   dmTraySet(false);
   dmBadge(false);
+  dmStatStop();
 }
 
 function dmSendText() {
@@ -4450,6 +4588,7 @@ function dmSendText() {
       if (!p) { toast(TR('对方可能不在线，消息没能送达')); return; }
       routeSend({ t: 'dm', to: peer, iv: p.iv, ct: p.ct });
       dmAppend(peer, { id: mid, dir: 'out', ts: Date.now(), text: text });
+      dmTrack(peer, mid);
     });
   }).catch(function (e) {
     console.warn('[dm] 发送失败', e && e.message);
@@ -4562,6 +4701,9 @@ function dmSendMedia(kind, file, opts) {
         if (DM.abort.has(fid)) return;
         routeSend({ t: 'dm-file-end', to: peer, fid: fid });
         dmSinkProg(peer, fid, 1);
+        /* 整份发完才开始等回执：中途的进度条只代表"我在往外送"，
+           对方拼齐了没，得等他 ack 才知道 */
+        dmTrack(peer, fid);
       });
     });
   }).catch(function (e) {
@@ -4622,6 +4764,8 @@ function dmFinishIncoming(fid) {
   }
   if (DM.cur === it.uid) dmPaint(list);
   else dmBadge(true);
+  /* 拼齐了才回执：这里才是"这份媒体真的到手"的时刻 */
+  dmSendAck(it.uid, fid);
 }
 
 /* 收到公钥 / 索要公钥 / 收到私聊 */
@@ -4640,6 +4784,9 @@ function dmOnDm(d, tries) {
   dmDecrypt(d.from, d.iv, d.ct).then(function (pt) {
     if (pt) {
       dmAppend(d.from, { id: pt.mid || '', dir: 'in', ts: pt.ts || Date.now(), text: String(pt.text || '') });
+      /* 解出来才算真的到了，这时候才回执。解不出来说明密钥不对或帧被截断，
+         那种情况不该骗发送端说"收到了"。 */
+      if (pt.mid) dmSendAck(d.from, pt.mid);
       return;
     }
     /* 没密钥（对方刚进来，公钥还在路上）：要一份，等一次再来 */

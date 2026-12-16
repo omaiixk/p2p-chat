@@ -2127,24 +2127,34 @@ function buzz(p) {
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
 
 /* ================= 视口（键盘 / 地址栏） ================= */
-/* 思路：页面本身做成不可滚动的画布（html,body 固定），键盘只改 --vh。
-   不去碰 offsetTop、也不做位移补偿 —— iOS 的"自动滚动让输入框可见"因为没有可滚区域
-   直接失效，输入框就稳定贴在键盘上沿，不会跳到屏幕外。 */
+/* 这条链路上唯一的原则：壳永远钉在 (0,0)，只有高度在变。
+   之前会拿 --vvt 把整个 #app 往下推，用来"补偿"iOS 键盘弹起时浏览器自己滚的那一段。
+   代价很具体：整页位移把 header 也带走（顶栏乱动）；推多了浏览器又往回滚，
+   一推一拉就是键盘弹出时的抖动。现在把"浏览器的滚动"当场归零，而不是补偿它。 */
 var lastH = 0, lastTop = 0, lastHH = 0, lastPinH = 0, lastIntroH = 0, vvRaf = 0;
 
 function applyViewport() {
   var vv = window.visualViewport;
+  var locked = document.body.classList.contains('lock');
+  var maxH = window.innerHeight || 0;
+  /* 真实可见高度 = vv.height - offsetTop：键盘顶起时 offsetTop > 0，那段区域
+     已经被滚出屏幕了，壳还那么高就会被顶出去一截。
+     键盘动画是连续几百毫秒的，这条必须逐帧跟着，不能设 6px 容差——
+     容差会让壳每 6px 才缩一次，视觉上就是一顿一顿地跳。
+     纯滚动引起的 offsetTop 浮动不混进来：下面会把窗口滚动归零。 */
   var h = Math.round((vv && vv.height) || window.innerHeight || 0);
-  var maxH = window.innerHeight || h;
-  if (h > maxH) h = maxH;        // 地址栏收起时也不超过布局视口
+  if (locked && vv && vv.offsetTop) h -= Math.round(vv.offsetTop);
+  if (maxH && h > maxH) h = maxH;
   if (h < 240) return;           // 键盘动画的中间态，丢掉，避免高度瞬间塌陷
-  var ih = window.innerHeight || 0;
-  /* 键盘开合是几十上百像素的跳变；滑动的时候 visualViewport 会有一两个像素的抖动，
-     每次都改 --vh 就是整页重排，看着像"卡卡的抖"。留 6px 容差。 */
-  if (h !== lastH && (!lastH || Math.abs(h - lastH) >= 6)) {
+  if (h !== lastH) {
     lastH = h;
     rootEl.style.setProperty('--vh', h + 'px');
   }
+  /* 锁死壳不允许页面滚动。键盘/回弹把窗口滚出去的那一点，这里当帧归零。
+     这不是"和浏览器抢滚动"：旧代码在 scroll 事件里按，双方一推一拉；
+     这里跟 applyViewport 同一个 rAF 里改高度 + 归零，浏览器下一帧按新几何计算，
+     不会再滚回来。 */
+  if (locked && (window.pageYOffset || document.documentElement.scrollTop)) resetScroll();
   /* 键盘弹起时 iOS 会自己把页面滚一段（offsetTop > 0），让输入框露出来。
      以前我们在 scroll 里立刻 scrollTo(0,0) 把它按回去，浏览器又滚回来，
      一推一拉就是用户看到的"页面被强行压下来、一直抖"。
@@ -2164,14 +2174,9 @@ function applyViewport() {
     var hh = Math.round(hd.getBoundingClientRect().height);
     if (hh > 0 && hh !== lastHH) { lastHH = hh; rootEl.style.setProperty('--hh', hh + 'px'); }
   }
-  /* 关键：只有真的有输入框在输入时，iOS 才可能是把可视视口"抬起来"露出输入框；
-     页面自己滚过一截也会让 offsetTop 变大，那种情况必须归零，否则整屏会被推下去一截。 */
-  var top = typingNow() ? Math.round((vv && vv.offsetTop) || 0) : 0;
-  if (top < 0) top = 0;
-  if (top !== lastTop) {
-    lastTop = top;
-    rootEl.style.setProperty('--vvt', top + 'px');
-  }
+  /* 恒为 0：位移已废弃。变量留着是因为 --vvt 还被 .modal 的 top 引用着，
+     改一个变量比到处翻浮层样式安全。 */
+  if (lastTop !== 0) { lastTop = 0; rootEl.style.setProperty('--vvt', '0px'); }
 }
 /* 内容比可视区高时切成"从顶部排"：居中/贴底都会把上半截裁到屏幕外，
    而且容器自己滚不回负坐标，那截就永远露不出来。所有浮层走同一套判定。 */
@@ -2233,7 +2238,8 @@ function afterKeyboard() {
     /* 收起键盘后重新量一次，别让 --vh 停在键盘态 */
     if (!typingNow()) lastH = 0;
     syncVH();
-    if (S.joined) scrollBottom(true);
+    /* 键盘开合后跟随底部，但只在你本来就贴着底部的时候 */
+    if (S.joined) scrollBottom('near');
   }, IS_IOS ? 320 : 200);
 }
 document.addEventListener('focusin', function (e) {
@@ -3593,11 +3599,12 @@ function dropConn(id) {
 var list = $('#list'), comp = $('#composer'), scTimer = 0;
 var lastOwner = null, lastTs = 0;
 
+/* force=true 只在"键盘开合前已贴近底部"时允许（调用方传 'near'）；
+   否则键盘一弹、可见高度变小，就会把人从正在看的历史消息处硬拽到最底。 */
 function scrollBottom(force) {
-  if (!force) {
-    var near = list.scrollHeight - list.scrollTop - list.clientHeight < 220;
-    if (!near) return;
-  }
+  var near = list.scrollHeight - list.scrollTop - list.clientHeight < 220;
+  if (force === 'near') { force = near; }
+  if (!force && !near) return;
   requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
 }
 
@@ -6325,6 +6332,28 @@ list.addEventListener('touchmove', function (e) {
 
 list.addEventListener('touchend', function () { clearTimeout(pressTimer); pressTimer = null; });
 list.addEventListener('touchcancel', function () { clearTimeout(pressTimer); pressTimer = null; });
+/* iOS Safari 对 overscroll-behavior:contain 的支持不完整：
+   列表滚到顶/底后再往外拽，会带动整个页面位移（视觉上像"输入框在乱动"）。
+   用一个 touchmove 判方向：已经在边界且还往那个方向推，就吃掉这次滚动。
+   只在锁壳里启用，且只在列表真的可滚时才拦。 */
+(function () {
+  var startY = 0, startX = 0, guard = false;
+  list.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) { guard = false; return; }
+    startY = e.touches[0].clientY; startX = e.touches[0].clientX;
+    guard = list.scrollHeight > list.clientHeight + 2;
+  }, { passive: true });
+  list.addEventListener('touchmove', function (e) {
+    if (!guard || e.touches.length !== 1) return;
+    var dy = e.touches[0].clientY - startY, dx = e.touches[0].clientX - startX;
+    if (Math.abs(dx) > Math.abs(dy)) return;          // 横滑交给气泡手势
+    var atTop = list.scrollTop <= 0;
+    var atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+    /* dy>0 手指向下 = 想往上翻 = 顶到顶就别再让浏览器带着页面跑 */
+    if ((atTop && dy > 0) || (atBottom && dy < 0)) e.preventDefault();
+  }, { passive: false });
+})();
+
 list.addEventListener('scroll', function () {
   closeMsgMenu();
   /* 输入栏的 backdrop-filter 要拿它背后的内容实时算模糊，滚动时等于每帧一次高斯模糊。

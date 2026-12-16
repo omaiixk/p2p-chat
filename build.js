@@ -22,12 +22,11 @@ if (DEV_TOOLS) {
   try {
     window.__p2p = S;            /* 内部状态：房间、连接、拓扑、消息 */
     window.__probe = function () { return { ready: true, href: location.href }; };
-    window.__t = { dial: dialDirect, direct: directTo, push: pushVideoTo, sweep: sweepDirect,
+    window.__t = { push: pushVideoTo,
       enq: enqueue, src: srcOf, serve: serveSrc, want: wantVoice, srcs: S.srcs, inc: S.incoming,
       active: S.activeSrc, score: scoreOffer, served: noteServed,
       swap: function (fid) { var it = S.incoming.get(fid); if (it) askOther(fid, it); return !!it; },
-      swapCnt: S.swapCnt, swapCool: S.swapCool, black: S.srcBlack, offers: S.offers,
-      ho: HO, lost: hostLost, roomPeerId: roomPeerId };
+      swapCnt: S.swapCnt, swapCool: S.swapCool, black: S.srcBlack, offers: S.offers };
   } catch (e) {}
 }`;
 

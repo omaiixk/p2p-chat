@@ -1090,6 +1090,7 @@ body.guarded header,body.guarded .dm-hd{padding-top:calc(67px + var(--sat))}   /
   font-size:30px;font-weight:600;color:#fff;background:hsl(170 42% 32%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
 #callWho{font-size:19px;font-weight:600;letter-spacing:.4px}
 #callState{font-size:13px;color:var(--dim)}
+#callErr{max-width:min(320px,82vw);font-size:11.5px;line-height:1.5;color:#ff9b8e;text-align:center;word-break:break-word}
 #callTime{font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
 #callLocal{position:absolute;right:14px;top:calc(var(--sat) + 18px);width:104px;height:150px;object-fit:cover;
   border-radius:14px;background:#111;z-index:3;box-shadow:0 6px 24px rgba(0,0,0,.5);border:1px solid var(--line)}
@@ -1429,15 +1430,16 @@ body.guarded header,body.guarded .dm-hd{padding-top:calc(67px + var(--sat))}   /
 
 <!-- ================= 一对一通话 ================= -->
 <div id="callPane">
-  <video id="callRemote" playsinline autoplay></video>
+  <video id="callRemote" playsinline webkit-playsinline autoplay></video>
   <div id="callWait">
     <div id="callAvatar">·</div>
     <b data-dyn id="callWho">对方</b>
     <span data-dyn id="callState">正在呼叫…</span>
+    <span id="callErr" hidden></span>
     <span data-dyn id="callTime" hidden>0:00</span>
   </div>
   <div id="callTop" hidden><b data-dyn id="callTopWho"></b><span data-dyn id="callTopTime">0:00</span></div>
-  <video id="callLocal" playsinline autoplay muted hidden></video>
+  <video id="callLocal" playsinline webkit-playsinline autoplay muted hidden></video>
   <div id="callCtrl">
     <button type="button" id="callMute" hidden><span class="cb"><svg class="ic"><use href="#i-mic"/></svg></span><span data-dyn>静音</span></button>
     <button type="button" class="end" id="callHang"><span class="cb"><svg class="ic"><use href="#i-plus"/></svg></span><span data-dyn id="callHangTxt">取消</span></button>
@@ -5146,7 +5148,7 @@ var CALL = {
   timer: null, tick: null
 };
 var callPaneEl = $('#callPane'), callRemoteEl = $('#callRemote'), callLocalEl = $('#callLocal'),
-    callWaitEl = $('#callWait'), callStateEl = $('#callState'), callTimeEl = $('#callTime'),
+    callWaitEl = $('#callWait'), callStateEl = $('#callState'), callErrEl = $('#callErr'), callTimeEl = $('#callTime'),
     callWhoEl = $('#callWho'), callAvatarEl = $('#callAvatar'),
     callMuteBtn = $('#callMute'), callFlipBtn = $('#callFlip'),
     callAcceptBtn = $('#callAccept'), callHangTxt = $('#callHangTxt');
@@ -5160,7 +5162,11 @@ function callName(uid) {
 function callUI() {
   var on = CALL.st !== 'idle';
   callPaneEl.classList.toggle('on', on);
-  if (!on) return;
+  if (!on) {
+    callErrEl.hidden = true;
+    callErrEl.textContent = '';
+    return;
+  }
   var nm = callName(CALL.uid);
   callWhoEl.textContent = nm;
   callAvatarEl.textContent = nm.slice(0, 1);
@@ -5220,6 +5226,19 @@ function callMediaHint(e) {
   return '打不开摄像头/麦克风：' + (n || (e && e.message) || '未知原因');
 }
 
+/* iOS 的媒体错误经常被 Safari 包装成一句含糊的 "error"。这里把错误名、原始信息
+   和可操作提示同时留在通话页上，并打到控制台，避免用户只看到一闪而过的 toast。 */
+function callFail(where, e) {
+  var name = (e && e.name) || 'Error';
+  var msg = (e && e.message) || '';
+  var hint = callMediaHint(e);
+  console.error('[call] ' + where, name, msg, e);
+  callStateEl.textContent = hint;
+  callErrEl.textContent = name + (msg ? ' · ' + msg : '');
+  callErrEl.hidden = false;
+  toast(hint + '（' + name + '）', 8000);
+}
+
 /* 呼叫/接听各自拿一次设备。iOS 要求 getUserMedia 在用户手势里发起，
    所以接听按钮直接调；主叫在点通话按钮时就先开好本地预览，再发邀请。 */
 function callMedia() {
@@ -5228,9 +5247,14 @@ function callMedia() {
     err.name = 'UnsupportedContext';
     return Promise.reject(err);
   }
+  /* iOS Safari 对复合约束更挑：分辨率一写死，某些机型会直接 AbortError/OverconstrainedError。
+     手机上只锁前后摄像头，其余交给系统默认；桌面端保留分辨率偏好。 */
+  var videoConstraint = IS_IOS
+    ? { facingMode: { ideal: CALL.facing } }
+    : { facingMode: { ideal: CALL.facing }, width: { ideal: 640 }, height: { ideal: 360 } };
   return navigator.mediaDevices.getUserMedia({
-    video: { facingMode: CALL.facing, width: { ideal: 640 }, height: { ideal: 360 } },
-    audio: { echoCancellation: true, noiseSuppression: true }
+    video: videoConstraint,
+    audio: IS_IOS ? true : { echoCancellation: true, noiseSuppression: true }
   });
 }
 
@@ -5276,8 +5300,7 @@ function callStart() {
       if (CALL.st === 'calling') { toast(TR('对方没有接听')); callEnd('', true); }
     }, 45000);
   }).catch(function (e) {
-    console.warn('[call] 主叫取设备失败', e && e.name, e && e.message);
-    toast(callMediaHint(e), 6000);
+    callFail('主叫取设备失败', e);
     callEnd('', false);
   });
 }
@@ -5300,14 +5323,14 @@ function callAccept() {
       }
     }, 12000);
   }).catch(function (e) {
-    console.warn('[call] 被叫取设备失败', e && e.name, e && e.message);
-    toast(callMediaHint(e), 6000);
+    callFail('被叫取设备失败', e);
     callEnd('', true);
   });
 }
 
 function callEnd(note, notify) {
-  var uid = CALL.uid, had = CALL.st, dur = CALL.since ? Math.floor((Date.now() - CALL.since) / 1000) : 0;
+  var uid = CALL.uid, had = CALL.st, role = CALL.role,
+      dur = CALL.since ? Math.floor((Date.now() - CALL.since) / 1000) : 0;
   if (notify && uid) callSig(uid, { a: 'hangup' });
   clearTimeout(CALL.timer); clearInterval(CALL.tick);
   CALL.timer = null; CALL.tick = null;
@@ -5324,7 +5347,7 @@ function callEnd(note, notify) {
   callPaneEl.classList.remove('on');
   /* 通话记录留在私聊线程里，只在本机，不存视频 */
   if (had === 'active' && dur > 0 && uid) {
-    dmAppend(uid, { dir: CALL.role === 'caller' ? 'out' : 'in', ts: Date.now(),
+    dmAppend(uid, { dir: role === 'caller' ? 'out' : 'in', ts: Date.now(),
       text: TR('视频通话') + ' · ' + Math.floor(dur / 60) + ':' + ('0' + (dur % 60)).slice(-2) });
   }
   if (note) toast(note);
@@ -5396,10 +5419,25 @@ function callBindRoom() {
     callRemoteEl.srcObject = stream;
     CALL.gotRemote = true;
     var pr = callRemoteEl.play();
-    if (pr && pr.catch) pr.catch(function () {});
+    if (pr && pr.catch) pr.catch(function (e) {
+      console.warn('[call] 对方画面自动播放被拦', e && e.name, e && e.message);
+      callErrEl.textContent = TR('已收到对方画面，点一下画面继续播放');
+      callErrEl.hidden = false;
+    });
     callUI();
   });
 }
+
+/* iOS 偶尔会拦住带声音的自动播放；用户主动点一下画面即可恢复。 */
+callRemoteEl.addEventListener('click', function () {
+  if (!CALL.gotRemote || !callRemoteEl.srcObject) return;
+  var pr = callRemoteEl.play();
+  if (pr && pr.then) pr.then(function () { callErrEl.hidden = true; });
+  if (pr && pr.catch) pr.catch(function (e) {
+    callErrEl.textContent = (e && e.name ? e.name + ' · ' : '') + (e && e.message || TR('无法播放对方画面'));
+    callErrEl.hidden = false;
+  });
+});
 
 $('#dmCall').onclick = function () { callBindRoom(); callStart(); };
 $('#callAccept').onclick = function () { callBindRoom(); callAccept(); };

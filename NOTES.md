@@ -851,20 +851,26 @@ TURN 不是"帮打洞"，是"打不通就替你转发"。所以它一定得有�
 
 ## 2026-12-16 状态栏又黑了：manifest 里还留着一份 theme_color
 
-现象：iOS 上状态栏退回纯黑，和 12-03 修好时的样子不一样。
+现象：iOS 上状态栏退回一块纯黑，12-03 那种"滚动时透出内容"的玻璃没了。
 
-12-03 的结论是"删掉 `<meta name="theme-color">`，让 Safari 去合成页面像素"。这次漏的是**另一份**：`manifest.webmanifest` 里 `"theme_color": "#08090c"`。meta 删了，manifest 没删，iOS 26 开始按 manifest 上色，直接拿到页面最深的底色，黑得和当初一模一样。
+12-03 删的是 `<meta name="theme-color">`。这次漏的是**第二份**：`manifest.webmanifest` 里的 `"theme_color": "#08090c"`——还是页面最深的那个底色。
 
-两处改动：
+### 为什么不能"折中调个颜色"
 
-1. `manifest.webmanifest` 的 `theme_color` 改成 `#0f2825`（首页顶部真实渲染色）。`background_color` 保持 `#08090c`，那是启动屏用的，不上状态栏。
-2. 补一条兜底取样带 `#tintTop`：`position:fixed; top:-7px; height:12px; z-index:1000; pointer-events:none`，露出 5px，颜色 `#0f2825`（`body.lock` 下换 `#0a2120`，即聊天页顶部实测色）。它就是 12-03 验证过的那套 Demo 参数——只要边缘有个合格取样层，Safari 无论走哪条路都不会拿到 `--bg`。
+先试过把 `theme_color` 改成页面顶部色 `#0f2825`，再补一条 12px 的 `#tintTop` 取样带兜底（就是 12-03 那套 Demo 参数）。结果是**颜色对了、玻璃没了**：只要边缘存在一个合格的着色层，Safari 就不再合成页面像素，而是直接涂一块实色。取样带和 `theme_color` 是同一类东西，都只能得到静态色。
 
-为什么又要实心取样带：12-03 撤掉它是因为"要透明渐变而不是实心色"。但这次退黑的前提是 Safari 得真的去合成页面像素，而**聊天壳 `body.lock` 不可滚**时它会退回去读背景色，纯靠合成这条路在聊天页本来就不稳。取样带的颜色取的就是页面顶部那层渐变的起点色，静止时和"透出页面"看不出差别；代价是滚动时状态栏不跟着内容变。
+用户要的是"滚动时状态栏后面透出消息"，所以两条路都撤掉：
 
-验证（`_lab/tint.py`）：
-- 顶部 4px 探针命中 `tintTop`（`elementFromPoint` 会跳过 `pointer-events:none`，测的时候临时打开）
-- 首页 `rgb(15,40,37)`、聊天页 `rgb(10,33,32)`，和 `_lab/top_px.py` 采到的页面顶部色一致
-- `scrollWidth === clientWidth === 390`，没有横向溢出
-- 顶栏「连接状态」照样能点，取样带没挡住（`pointer-events:none`）
-- 改前/改后整页顶部像素逐行比对完全一致，视觉零变化
+- `#tintTop` 整个删除（CSS + DOM）
+- `manifest.webmanifest` 的 `theme_color` 整个删除，只留 `background_color`（那个是启动屏底色，不上状态栏）
+- 边缘继续不放任何全宽 fixed/sticky 背景层
+
+现在玻璃来自 `header::before` 的 `backdrop-filter: blur(18px) saturate(1.25)`：header 是 absolute、盖住 `--sat` 那条，mask 让上半部保留模糊、下半渐隐，所以消息滚到顶栏后面就是被虚化地透出来。首页没有 header，透出的是 body 顶部那层绿光和滚上去的内容。
+
+### 判定标准（以后先跑这个）
+
+`_lab/glass_audit.py`：枚举所有 `position:fixed|sticky`、宽度 ≥ 0.9×视口、高度 > 10、可见、背景不透明或半透明的元素。**这个列表必须为空**，否则 Safari 会去涂色而不是合成。首页、聊天页各跑一次，同时核 `scrollWidth === clientWidth`。
+
+两个改不了的前提，出问题先排除它们：
+1. Safari「设置 → App → Safari → 标签页 → 允许网站着色」被关掉，任何网页（含公开 Demo）都没法染色/合成，这不是 CSS 能覆盖的。
+2. 从主屏图标打开（standalone）时，`apple-mobile-web-app-status-bar-style: black-translucent` 会让状态栏直接透明，页面内容铺到最上面——这条路径比 Safari 标签页更稳。

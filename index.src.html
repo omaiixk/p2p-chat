@@ -97,6 +97,9 @@ body{
 }
 /* 进房之后整页锁死：这时唯一的滚动是消息列表，页面本身一点都不动 */
 body.lock{position:relative;height:100%;min-height:100%;overflow:hidden}
+/* 锁壳时连 html 也不许滚：双保险，进一步压低 iOS 橡皮筋的触发面。
+   首页（无 .lock）保持 auto，那张页面需要正常滚动。 */
+html:has(body.lock){overflow:hidden;height:100%}
 /* iOS 地址栏收起不做"给页面 1px 滚动"那套：页面一旦可滚，
    Safari 的原生滚动就会和固定壳互相拉扯（表现为内容被裁一半、下面一大片空）。
    保持整页不可滚，界面自己贴住可视视口。 */
@@ -6382,26 +6385,59 @@ list.addEventListener('touchmove', function (e) {
 
 list.addEventListener('touchend', function () { clearTimeout(pressTimer); pressTimer = null; });
 list.addEventListener('touchcancel', function () { clearTimeout(pressTimer); pressTimer = null; });
-/* iOS Safari 对 overscroll-behavior:contain 的支持不完整：
-   列表滚到顶/底后再往外拽，会带动整个页面位移（视觉上像"输入框在乱动"）。
-   用一个 touchmove 判方向：已经在边界且还往那个方向推，就吃掉这次滚动。
-   只在锁壳里启用，且只在列表真的可滚时才拦。 */
+/* ============ 锁壳滚动守卫：页面本身绝不能被橡皮筋拖走 ============
+   症状：列表没内容或内容太少、不足以滚动时，上下滑整页会被拖动又被拽回，持续抖动。
+   机制：列表不可滚 → 手指滑动没有任何内部容器消费 → Safari 去拖整个 document
+        （即使 scrollHeight == clientHeight，iOS 也允许橡皮筋过滚）
+        → applyViewport 发现 pageYOffset 非 0 就 resetScroll() 拽回
+        → Safari 的橡皮筋还没结束，继续拖 → 再拽回。一滚一拽就是抖动。
+   解法是从源头禁止这次滚动，而不是滚了之后拽回来。
+   旧版只在"列表可滚且已到边界"时拦，恰恰把"列表根本不可滚"这个最容易出事的场景放行了。
+
+   规则只有两条：
+   1. 手指落点找不到真正可滚的祖先 → 垂直滑动一律吃掉（页面没有滚动资格）；
+   2. 找到了，但它已经在边界且还往那个方向推 → 也吃掉（别把滚动链传给页面）。
+   横滑一律放行（气泡手势要用）；设置面板等浮层的内部滚动由第 2 条自动正确处理。 */
 (function () {
-  var startY = 0, startX = 0, guard = false;
-  list.addEventListener('touchstart', function (e) {
-    if (e.touches.length !== 1) { guard = false; return; }
-    startY = e.touches[0].clientY; startX = e.touches[0].clientX;
-    guard = list.scrollHeight > list.clientHeight + 2;
+  var sx = 0, sy = 0, axis = '';         /* axis: '' 未定 / 'v' 垂直 / 'h' 横向 */
+
+  function scrollableAncestor(node) {
+    while (node && node !== document.body && node !== document.documentElement) {
+      if (node.nodeType === 1 && node.scrollHeight > node.clientHeight + 2) {
+        var oy;
+        try { oy = getComputedStyle(node).overflowY; } catch (e) { oy = ''; }
+        if (oy === 'auto' || oy === 'scroll') return node;
+      }
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  document.addEventListener('touchstart', function (e) {
+    axis = '';
+    if (e.touches.length !== 1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
   }, { passive: true });
-  list.addEventListener('touchmove', function (e) {
-    if (!guard || e.touches.length !== 1) return;
-    var dy = e.touches[0].clientY - startY, dx = e.touches[0].clientX - startX;
-    if (Math.abs(dx) > Math.abs(dy)) return;          // 横滑交给气泡手势
-    var atTop = list.scrollTop <= 0;
-    var atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
-    /* dy>0 手指向下 = 想往上翻 = 顶到顶就别再让浏览器带着页面跑 */
+
+  document.addEventListener('touchmove', function (e) {
+    if (!document.body.classList.contains('lock')) return;   /* 首页正常滚动，不管 */
+    if (e.touches.length !== 1) return;
+    if (e.cancelable === false) return;
+    var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+    if (!axis) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;      /* 先攒一点位移再判方向 */
+      axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+    }
+    if (axis !== 'v') return;
+    var sc = scrollableAncestor(e.target);
+    if (!sc) { e.preventDefault(); return; }
+    var atTop = sc.scrollTop <= 0;
+    var atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
     if ((atTop && dy > 0) || (atBottom && dy < 0)) e.preventDefault();
   }, { passive: false });
+
+  document.addEventListener('touchend', function () { axis = ''; }, { passive: true });
+  document.addEventListener('touchcancel', function () { axis = ''; }, { passive: true });
 })();
 
 list.addEventListener('scroll', function () {

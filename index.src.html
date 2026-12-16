@@ -1091,6 +1091,35 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt)}
 .dm-call .ic{width:18px;height:18px;stroke-width:1.9}
 .dm-call:active{background:var(--surface3)}
+/* 切换角标：只在"还有别人在跟我聊"的时候出现 */
+.dm-swap{position:relative}
+.dm-swap .dm-cnt{position:absolute;top:-3px;right:-3px;min-width:15px;height:15px;padding:0 4px;
+  border-radius:999px;background:#2dbf98;color:#04231b;font-size:9.5px;font-weight:700;
+  font-style:normal;line-height:15px;text-align:center;box-shadow:0 0 0 2px var(--bg,#0a0c0f)}
+/* 会话列表：底部抽屉，盖在私聊面板之上 */
+#dmSwitch{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;justify-content:flex-end}
+#dmSwitch[hidden]{display:none}
+.dm-sw-mask{position:absolute;inset:0;background:rgba(0,0,0,.5)}
+.dm-sw-box{position:relative;max-height:62vh;display:flex;flex-direction:column;
+  background:var(--surface,#12161b);border-radius:16px 16px 0 0;
+  border-top:1px solid var(--line);padding-bottom:max(env(safe-area-inset-bottom),8px);
+  animation:dmSwUp .18s ease-out}
+@keyframes dmSwUp{from{transform:translateY(14px);opacity:.6}to{transform:none;opacity:1}}
+.dm-sw-box::before{content:"";display:block;width:36px;height:4px;margin:8px auto 0;
+  border-radius:999px;background:rgba(255,255,255,.16)}
+.dm-sw-hd{padding:10px 16px 4px;font-size:11.5px;color:var(--dim2);letter-spacing:.3px}
+#dmSwList{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 8px 10px}
+.dm-sw-i{display:flex;align-items:center;gap:9px;width:100%;padding:10px;border:0;border-radius:11px;
+  background:none;color:var(--txt);font-size:13.5px;text-align:left;cursor:pointer;font-family:inherit}
+.dm-sw-i:active{background:rgba(255,255,255,.06)}
+.dm-sw-i.on{background:rgba(45,212,164,.1)}
+.dm-sw-i .st{width:6px;height:6px;border-radius:50%;flex:0 0 auto;background:#5b6673}
+.dm-sw-i .st.on{background:#2dbf98}
+.dm-sw-i .nm{flex:0 0 auto;font-weight:600;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dm-sw-i .pv{flex:1;min-width:0;color:var(--dim2);font-size:11.5px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.dm-sw-i .n{flex:0 0 auto;font-style:normal;padding:1px 6px;border-radius:999px;
+  background:rgba(45,212,164,.22);color:#b9ffe9;font-size:10.5px}
 #dmPlus{width:34px;height:34px;flex:0 0 auto;display:grid;place-items:center;border-radius:11px;
   border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);cursor:pointer}
 #dmPlus .ic{width:17px;height:17px;stroke-width:2.2;transition:transform .18s ease}
@@ -1354,6 +1383,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
       <b data-dyn id="dmWho">私聊</b>
       <span data-dyn id="dmSub">端到端加密 · 只在你俩都在线时送达</span>
     </div>
+    <button type="button" class="dm-call dm-swap" id="dmSwap" aria-label="切换私聊" hidden>
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <i class="dm-cnt" id="dmSwapN" hidden></i>
+    </button>
     <button type="button" class="dm-call" id="dmCall" aria-label="视频通话"><svg class="ic"><use href="#i-video"/></svg></button>
     <span class="dm-fp" id="dmFp" hidden></span>
   </div>
@@ -1371,6 +1404,15 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <button type="button" data-dmf="file"><svg class="ic"><use href="#i-file"/></svg><span>文件</span></button>
   </div>
   <input type="file" id="dmFile" accept="image/*,video/*" hidden>
+</div>
+
+<!-- 私聊会话切换：同时被好几个人私聊时，从这里直接跳，不用退回群聊 -->
+<div id="dmSwitch" hidden>
+  <div class="dm-sw-mask" id="dmSwMask"></div>
+  <div class="dm-sw-box">
+    <div class="dm-sw-hd"><span>私聊会话</span></div>
+    <div data-dyn id="dmSwList"></div>
+  </div>
 </div>
 
 <!-- ================= 一对一通话 ================= -->
@@ -1624,6 +1666,10 @@ function TR(s) {
     "商量点不想让全群看到的事": "Talk about something the whole room should not see",
     "发来私聊": "sent you a private message",
     "对方已经离开这个房间": "They have left this room",
+    "等 {n} 人私聊你": "— {n} people are messaging you",
+    "私聊会话": "Private chats",
+    "还没有私聊过": "No private chats yet",
+    "切换私聊": "Switch chat",
     "已连接 · 端到端加密": "Connected · end-to-end encrypted",
     "正在重新连接…": "Reconnecting…",
     "连接已断，正在重连…": "Connection lost, reconnecting…",
@@ -3864,11 +3910,14 @@ var DM = {
   pend: new Map(),        /* mid → 送达超时定时器：收到对方 ack 就撤掉 */
   alive: 0,               /* 最近一次收到当前对象 pong 的时间（探活基准） */
   alivePeer: '',          /* alive 是跟谁算的：换人就得重置，别拿旧时间判死 */
+  draft: new Map(),       /* 每个会话各存一份没发完的草稿，切来切去不丢字 */
   rawSeen: 0,             /* 见到的 dm 帧总数（含不是发给我的）：用来验证传输层是不是真单投 */
   cur: ''
 };
 var dmBarEl = $('#dmBar'), dmPaneEl = $('#dmPane'), dmListEl = $('#dmList'),
-    dmInputEl = $('#dmInput'), dmWhoEl = $('#dmWho'), dmSubEl = $('#dmSub'), dmFpEl = $('#dmFp');
+    dmInputEl = $('#dmInput'), dmWhoEl = $('#dmWho'), dmSubEl = $('#dmSub'), dmFpEl = $('#dmFp'),
+    dmSwapEl = $('#dmSwap'), dmSwapNEl = $('#dmSwapN'),
+    dmSwitchEl = $('#dmSwitch'), dmSwListEl = $('#dmSwList'), dmSwMaskEl = $('#dmSwMask');
 
 function dmB64(buf) {
   var b = new Uint8Array(buf), s = '';
@@ -4041,6 +4090,7 @@ function dmAppend(peer, msg) {
     dmBadge(true);
     if (document.hidden !== true) buzz(12);
   }
+  dmSwapPaint();
 }
 
 function dmPaint(list) {
@@ -4509,9 +4559,93 @@ function dmTraySet(on) {
   };
 })();
 
+/* ================= 会话列表 =================
+   同时被好几个人私聊时，面板一次只能显示一个。这个列表把人列出来，点了直接跳，
+   不用退回群聊再点浮条。列表本身不加密也无所谓——名字本来就是公开的。 */
+function dmPeers() {
+  var seen = {}, arr = [];
+  DM.thread.forEach(function (l, uid) { if (l && l.length) { seen[uid] = 1; arr.push(uid); } });
+  DM.unread.forEach(function (c, uid) { if (!seen[uid]) { seen[uid] = 1; arr.push(uid); } });
+  arr.sort(function (a, b) {
+    var la = DM.thread.get(a), lb = DM.thread.get(b);
+    var ta = la && la.length ? la[la.length - 1].ts : 0;
+    var tb = lb && lb.length ? lb[lb.length - 1].ts : 0;
+    return tb - ta;
+  });
+  return arr;
+}
+
+/* 标题栏那个角标：数字是"除当前这个人之外还有几个在跟我聊" */
+function dmSwapPaint() {
+  var peers = dmPeers(), others = 0;
+  for (var i = 0; i < peers.length; i++) if (peers[i] !== DM.cur) others++;
+  dmSwapEl.hidden = !others;
+  if (!others) return;
+  dmSwapNEl.hidden = false;
+  dmSwapNEl.textContent = others > 9 ? '9+' : String(others);
+}
+
+function dmPreview(m) {
+  if (!m) return '';
+  if (m.recalled) return TR('撤回了一条消息').trim();
+  if (m.once) return TR('闪照');
+  if (m.kind === 'file') return TR('文件') + (m.name ? ' · ' + m.name : '');
+  if (m.kind === 'image') return TR('图片');
+  if (m.kind === 'video') return TR('视频');
+  if (m.kind === 'voice') return TR('语音');
+  return String(m.text || '');
+}
+
+function dmSwitchPaint() {
+  var peers = dmPeers();
+  dmSwListEl.innerHTML = '';
+  if (!peers.length) {
+    var e = document.createElement('div');
+    e.className = 'dm-empty';
+    e.style.marginTop = '16px';
+    e.textContent = TR('还没有私聊过');
+    dmSwListEl.appendChild(e);
+    return;
+  }
+  peers.forEach(function (uid) {
+    var last = (DM.thread.get(uid) || []).slice(-1)[0];
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'dm-sw-i' + (uid === DM.cur ? ' on' : '');
+    var st = document.createElement('i');
+    st.className = 'st' + (dmPeerState(uid) === 'on' ? ' on' : '');
+    var nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = dmName(uid);
+    var pv = document.createElement('span');
+    pv.className = 'pv';
+    pv.textContent = dmPreview(last);
+    b.appendChild(st); b.appendChild(nm); b.appendChild(pv);
+    var n = DM.unread.get(uid) || 0;
+    if (n) {
+      var i = document.createElement('i');
+      i.className = 'n';
+      i.textContent = n > 9 ? '9+' : String(n);
+      b.appendChild(i);
+    }
+    b.onclick = function () {
+      dmSwitchClose();
+      if (uid !== DM.cur) dmOpen(uid);
+    };
+    dmSwListEl.appendChild(b);
+  });
+}
+
+function dmSwitchOpen() {
+  if (dmSwapEl.hidden && !DM.cur) return;
+  dmSwitchPaint();
+  dmSwitchEl.hidden = false;
+}
+function dmSwitchClose() { dmSwitchEl.hidden = true; }
+
 function dmBadge(flash) {
-  var total = 0, who = '';
-  DM.unread.forEach(function (n, uid) { total += n; if (!who) who = uid; });
+  var total = 0, who = '', people = 0;
+  DM.unread.forEach(function (n, uid) { total += n; people++; if (!who) who = uid; });
   if (!total) { dmBarEl.hidden = true; return; }
   dmBarEl.hidden = false;
   dmBarEl.innerHTML = '';
@@ -4528,7 +4662,11 @@ function dmBadge(flash) {
   ic.appendChild(p);
   dmBarEl.appendChild(ic);
   var s = document.createElement('span');
-  s.textContent = dmName(DM.cur || who) + ' ' + TR('发来私聊');
+  /* 只显示一个人的名字、数字却是所有人合起来算的，会读成"这个人连发三条"。
+     多人时把人数点明，数字才不会被误解。 */
+  s.textContent = people > 1
+    ? dmName(who) + ' ' + TR('等 {n} 人私聊你').replace('{n}', people)
+    : dmName(who) + ' ' + TR('发来私聊');
   dmBarEl.appendChild(s);
   var i = document.createElement('i');
   i.textContent = total > 9 ? '9+' : String(total);
@@ -4539,6 +4677,8 @@ function dmBadge(flash) {
 
 function dmOpen(uid) {
   if (!uid || uid === S.myId) return;
+  /* 换人之前先把当前这格的字存起来，切回来还在 */
+  if (DM.cur && DM.cur !== uid) DM.draft.set(DM.cur, dmInputEl.value);
   DM.cur = uid;
   DM.unread.delete(uid);
   dmBadge(false);
@@ -4549,21 +4689,24 @@ function dmOpen(uid) {
   dmPaint(dmThreadOf(uid));
   dmPaneEl.hidden = false;
   dmPaneEl.classList.add('on');
-  dmInputEl.value = '';
+  dmInputEl.value = DM.draft.get(uid) || '';
   /* 探活基准从"打开这一刻"重新起算，免得拿上一次会话的旧时间判死 */
   DM.alivePeer = uid;
   DM.alive = Date.now();
   dmSubPaint();                    /* 先画一次，之后每 2 秒跟着连接状态走 */
   dmStatStart();
+  dmSwapPaint();                   /* 角标：除这个人之外还有几个在找我 */
   dmAnnounce(uid);                 /* 顺手把自己的公钥递过去，省一次往返 */
   dmEnsureKey(uid);
   setTimeout(function () { try { dmInputEl.focus(); } catch (e) {} }, 60);
 }
 
 function dmClose() {
+  if (DM.cur) DM.draft.set(DM.cur, dmInputEl.value);
   DM.cur = '';
   dmPaneEl.classList.remove('on');
   dmPaneEl.hidden = true;
+  dmSwitchClose();
   dmTraySet(false);
   dmBadge(false);
   dmStatStop();
@@ -4588,6 +4731,7 @@ function dmSendText() {
       if (!p) { toast(TR('对方可能不在线，消息没能送达')); return; }
       routeSend({ t: 'dm', to: peer, iv: p.iv, ct: p.ct });
       dmAppend(peer, { id: mid, dir: 'out', ts: Date.now(), text: text });
+      DM.draft.delete(peer);          /* 已经发出去了，草稿别留着，不然切回来会诈尸 */
       dmTrack(peer, mid);
     });
   }).catch(function (e) {
@@ -5099,6 +5243,8 @@ document.addEventListener('visibilitychange', function () {
 window.addEventListener('beforeunload', function () { if (CALL.st !== 'idle') callEnd('', true); });
 
 dmBarEl.onclick = function () { dmOpen(dmBarEl.dataset.uid || DM.cur); };
+$('#dmSwap').onclick = dmSwitchOpen;
+$('#dmSwMask').onclick = dmSwitchClose;
 $('#dmBack').onclick = dmClose;
 $('#dmSend').onclick = dmSendText;
 dmInputEl.addEventListener('keydown', function (e) {
@@ -5109,17 +5255,21 @@ dmInputEl.addEventListener('input', function () {
   dmInputEl.style.height = Math.min(110, dmInputEl.scrollHeight) + 'px';
 });
 window.addEventListener('keydown', function (e) {
-  if (e.key === 'Escape' && DM.cur) dmClose();
+  if (e.key !== 'Escape') return;
+  if (!dmSwitchEl.hidden) { dmSwitchClose(); return; }   /* 先关列表，再关面板 */
+  if (DM.cur) dmClose();
 });
 
 /* 换房间时把私聊状态整个清掉：它属于"这个房间里的这个人" */
 function dmReset() {
   DM.pair.clear(); DM.thread.clear(); DM.unread.clear(); DM.wait.clear(); DM.cur = '';
-  DM.inc.clear();
+  DM.inc.clear(); DM.draft.clear();
   DM.blobs.forEach(function (v) { if (v && v.url) URL.revokeObjectURL(v.url); });
   DM.blobs.clear();
   if (dmPaneEl) { dmPaneEl.classList.remove('on'); dmPaneEl.hidden = true; }
   if (dmBarEl) dmBarEl.hidden = true;
+  if (dmSwitchEl) dmSwitchEl.hidden = true;
+  dmStatStop();
   dmTraySet(false);
   if (dmRec) { try { dmRec.stop(); } catch (e) {} }
 }

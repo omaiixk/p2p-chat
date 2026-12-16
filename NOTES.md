@@ -1353,3 +1353,30 @@ if (d.sq <= S.lastSq.get(from + '#' + g)) { S.stat.drop++; return; }
 **验证**：`/tmp/dmpv.py`——B 私聊 A 发两张图，A 点第一张：`1 / 2`、只有"下一张"；点下一张变 `2 / 2`、只剩"上一张"；点 `.cl` 预览关、私聊面板还在；再点开按 Esc 只关图、面板仍在；第二次 Esc 才关面板。`_lab/dmfeat.py`、`_lab/final.py` 回归通过。
 
 **没动的**：视频。群聊的视频就是内联 `<video controls>`（点浏览器自带的全屏按钮），本来就没有查看器，私聊保持一致。私聊语音同理。
+
+## 输入行与附件托盘抽出共用组件（2026-12-16）
+
+**问题**：群聊 `#composer` 和私聊 `.dm-in` 是两套独立实现——私聊那套是照抄群聊改的，抄的时候群聊刚经历完视口/键盘大修，为了不碰那些脆的地方就单独写了一份。结果分叉出四处：
+
+| | 群聊 | 私聊（改前） |
+|---|---|---|
+| 自动高度上限 | 148 | 110 |
+| 发送键亮暗 | `syncSend()` 控 `.off`/`.hold` | 根本没有 `.off`，空输入也亮着 |
+| 托盘项 | `ATTACH_ACTS` 表驱动 | 五段写死的 HTML |
+| 托盘点击 | `#trayGrid` 委托 → `doAttach` | 闭包里 `data-dmf` switch |
+
+**做法**：新开 `src/ui/composer.js`，导出 `mountComposer(spec)`。**只统一行为，不动外壳 DOM**——群聊的 `.cin` 里还有回复条和粘贴条，硬统一结构会把好不容易稳下来的抖动相关 CSS 一起推翻。统一的是：自动高度、发送键亮暗、托盘开合（含"开托盘收起键盘"）、托盘项从表渲染并按 id 分发。
+
+**接线**：
+
+- 群聊：`CX_G = mountComposer({...})`，`autosize()` / `syncSend()` / `openTray()` 保留为三个转发口，散落在别处的调用点一行没改。`ATTACH_ACTS` 上移到 mount 之前（原来在 5700 行，晚于 5500 行的使用点），`label` 里的 `TR()` 去掉——渲染时才翻译。
+- 私聊：`CX_D = mountComposer({...})`，`DM_ACTS` 五项（图片/闪照/视频/语音/文件），`#dmTray` 的 HTML 清空成 `<div id="dmTray" data-dyn></div>`。`onAct` 里 `voice` 交给 `dmRecToggle(btn)`（需要那个 button 改 `.rec` 和文案），其余切 `#dmFile` 的 `accept` 再 `click()`。`dmTraySet()` 保留为转发口。
+- 两边上限统一成 148。私聊面板全屏，没有理由比群聊短。
+- 私聊发送键补上 `.off`：`dmSendText` 清空后、`dmOpen` 恢复草稿后都调一次 `CX_D.syncSend()`。
+- `setLang()` 末尾加 `composerRelabel()`：托盘是 JS 渲染的，`applyI18n` 的静态扫描够不着。顺手修了一个既有 bug——以前切英文，群聊托盘的文案还是中文。补词条 `"录像":"Record"`（原来和「视频」都映射到 Video）。
+
+**踩坑**：模块被拼在 `@app`（8619 行），而 `CX_G = mountComposer()` 在 5516 行就执行了。`function` 声明会提升所以 `mountComposer` 可用，但模块顶层 `var COMPOSERS = []` 的**赋值**还没跑到，`COMPOSERS.push` 直接 `TypeError`。解法：顶层只留 `var COMPOSERS;`，首次 mount 时才 `if (!COMPOSERS) COMPOSERS = [];`。以后往 `@app` 里加模块，只要宿主更早处有立即执行的调用，就得注意这个顺序。
+
+**验证**：`/tmp/cx.py`——群聊托盘 5 项（相册/拍摄/闪照/视频/录像）、私聊 5 项（图片/闪照/视频/语音/文件）、两边发送键从 `off` 到亮起、加号开合、切英文两边都跟着变、切回中文。`/tmp/cx3.py`——点「相册」托盘收起且 `#fileImg` 被点、多行输入卡在 148px。`/tmp/cx2.py` 单独验群聊托盘 i18n。回归：`_lab/dmfeat.py`（撤回/文件/闪照）、`_lab/dm3.py`（图片/语音/视频送达 + 第三人看不到）、`_lab/dmdl.py`、`_lab/dmmulti2.py`、`_lab/final.py`、`_lab/smoke.py`、`/tmp/dmpv.py` 全过。
+
+**测试脚本要跟着改**：`#dmTray` 的子按钮属性从 `data-dmf` 变成 `data-act`，`_lab/dm3.py` / `dmdl.py` / `dmfeat.py` 里的选择器已同步。

@@ -100,6 +100,13 @@ node build.js --probe  # → _probe/index.html 线上 E2E，带 noindex
 | `index.dev.html` | 有（localhost / `?devtools=1`） | 跳过 | 本地开发、自动化 |
 | `_probe/index.html` | 同上 | 跳过 | 线上跑 E2E，测完删 |
 
+`src/` 下是已经拆出来的模块，构建时按文件头 `@module` / `@deps` 声明的依赖顺序拼到源码的 `@app` 占位处，拼完仍处在同一个 `<script>` 作用域里，业务调用点一行都不用改：
+
+```
+src/ui/sheet.js      底部抽屉外壳：设置 / 连接状态 / 群公告共用
+src/ui/composer.js   输入行 + 附件托盘：群聊和私聊共用（自动高度、发送键亮暗、托盘开合与渲染）
+```
+
 发布构建会**断言**产物里不含 `__p2p` / `__guard` / `DEV_TOOLS`，漏一处就退出非零，`push.sh` 也会先跑这一步再推。`index.dev.html` 和 `_probe/` 都在 `.gitignore` 里，不会进仓库。
 
 线上跑自动化：把 `_probe/` 整个目录传上去，用 `https://…/p2p-chat/_probe/?devtools=1` 打开——钩子只在带这个参数时挂上，路人看到的仍是普通页面。**测完立刻删**，带钩子的构建留在公网就等于公开。

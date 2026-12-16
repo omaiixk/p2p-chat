@@ -4190,6 +4190,27 @@ function dmName(uid) {
   return S.members.get(uid) || (DM.known.get(uid) || {}).n || histNames.get(uid) || TR('对方');
 }
 
+/* 私聊的图直接进群聊那套预览器：把当前会话里"已经到齐"的图排成一条轨道，
+   左右翻、双击放大、点空白关，全都复用，不另写一套控件 */
+function dmPicList(peer, mid) {
+  var arr = DM.thread.get(peer) || [], list = [], idx = 0;
+  for (var i = 0; i < arr.length; i++) {
+    var x = arr[i];
+    if (!x || x.kind !== 'image' || x.once || x.recalled) continue;
+    var b = x.fid ? DM.blobs.get(x.fid) : null;
+    if (!b || !b.url || x.prog !== 1) continue;
+    if (x.id === mid) idx = list.length;
+    /* 私聊只有单档图，没有"看原图"这条命：hd/full 一律 false，预览器就不会去要高清块 */
+    list.push({ url: b.url, fid: '', mid: '', hd: false, full: false, tier: 0 });
+  }
+  return { list: list, idx: idx };
+}
+function dmOpenPic(peer, mid) {
+  var p = dmPicList(peer, mid);
+  if (!p.list.length) return;
+  openPreview(p.list[p.idx].url, { list: p.list, idx: p.idx });
+}
+
 function dmAppend(peer, msg) {
   var list = dmThreadOf(peer);
   /* 每条都要有 id：撤回、闪照销毁都得靠它定位。媒体直接用 fid 当 id，
@@ -4274,7 +4295,7 @@ function dmPaint(list) {
       if (m.kind === 'image') {
         var img = document.createElement('img');
         img.src = bl.url; img.decoding = 'async'; img.loading = 'lazy';
-        img.onclick = function () { try { window.open(bl.url, '_blank'); } catch (e) {} };
+        img.onclick = function () { dmOpenPic(peer, m.id); };
         d.appendChild(img);
       } else if (m.kind === 'video') {
         var vd = document.createElement('video');
@@ -5385,6 +5406,8 @@ dmInputEl.addEventListener('input', function () {
 });
 window.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape') return;
+  /* 私聊里点开的图还盖在上面：Esc 先关图，别把整个会话一起关掉 */
+  if ($('#preview').classList.contains('on')) { pvClose(); return; }
   if (!dmSwitchEl.hidden) { dmSwitchClose(); return; }   /* 先关列表，再关面板 */
   if (DM.cur) dmClose();
 });

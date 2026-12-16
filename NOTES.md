@@ -1335,3 +1335,21 @@ if (d.sq <= S.lastSq.get(from + '#' + g)) { S.stat.drop++; return; }
 **踩坑**：Playwright 的 `context` 是属性不是方法，`A.context()` 会 `TypeError: 'BrowserContext' object is not callable`。要在同一个 localStorage 里验持久化，得把 `b.new_context()` 存成变量、用 `ctx.new_page()` 开新页面——`A.reload()` 后重进房间在 headless 下会卡住 `__p2p.joined`（既有问题，与本次改动无关）。
 
 **边界**：索引只证明"聊过"，不证明对方在线；浮条点了如果对方已走，面板照旧显示「对方不在线，这条发不出去」。索引按房号隔离，换房号自然是另一套。
+
+## 私聊图片复用群聊预览器（2026-12-16）
+
+**问题**：群聊图片点开是 `openPreview()`——满屏黑底、左右滑轨道、双击缩放、Esc/点空白关、上了高清档还能"看原图"。私聊里却是 `window.open(bl.url,'_blank')`：新开一个标签页看原图，没有关闭按钮、没有左右切换，移动端等于跳出应用再自己找回来。同一套控件白写了一遍没用上。
+
+**改动**（`index.src.html`）：
+
+- 新增 `dmPicList(peer, mid)`：扫当前会话的线程，挑出 `kind==='image' && !once && !recalled && prog===1 && DM.blobs 有 url` 的消息，排成 `openPreview` 认的 `{url, fid, mid, hd, full, tier}` 数组，返回 `{list, idx}`（`idx` 是被点那一张的位置）。闪照永远进不去——它是一次性的，不能让用户左右翻。
+- 新增 `dmOpenPic(peer, mid)`：拿列表调 `openPreview(url, {list, idx})`。
+- 气泡里的 `img.onclick` 从 `window.open` 换成 `dmOpenPic(peer, m.id)`。
+- `fid/mid` 故意传空、`hd/full` 传 false：私聊只有单档图（压到 1600），没有"看原图"这条命，`pvGo()` 里 `it.hd || rec.hasHd` 都不成立，就不会去 `requestHd()` 找群聊那套高清管道。空 `mid` 也保证 `S.msgs.get(pvMid)` 拿不到东西，不会把群聊的消息记录串进来。
+- 私聊面板开着时按 Esc，原来会被 `window` 上那个 handler 直接关掉整个会话。现在前置一层：`#preview` 开着就先 `pvClose()`。
+
+**层级**：`#dmPane` 是 z-index 60，`#preview` 是 70，预览天然盖在私聊面板之上，不用调。
+
+**验证**：`/tmp/dmpv.py`——B 私聊 A 发两张图，A 点第一张：`1 / 2`、只有"下一张"；点下一张变 `2 / 2`、只剩"上一张"；点 `.cl` 预览关、私聊面板还在；再点开按 Esc 只关图、面板仍在；第二次 Esc 才关面板。`_lab/dmfeat.py`、`_lab/final.py` 回归通过。
+
+**没动的**：视频。群聊的视频就是内联 `<video controls>`（点浏览器自带的全屏按钮），本来就没有查看器，私聊保持一致。私聊语音同理。

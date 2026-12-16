@@ -823,6 +823,13 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   border-left:2px solid rgba(45,212,164,.45);margin-left:0}
 #introBar[hidden]{display:none!important}
 #introBar span{display:block;max-height:3.2em;overflow:hidden;word-break:break-word}
+/* 大厅的告示牌：不是"简介"，所以图标常驻、底色稍微实一点，让人一眼知道这不是某个群的自述 */
+#introBar .lobby-ic{display:none}
+#introBar.lobby{display:flex;align-items:flex-start;gap:7px;padding-top:8px;
+  background:linear-gradient(180deg,rgba(45,212,164,.09),rgba(45,212,164,.03));
+  border-left-color:rgba(45,212,164,.75)}
+#introBar.lobby .lobby-ic{display:block;flex:0 0 auto;width:13px;height:13px;margin-top:2.5px;
+  color:rgba(45,212,164,.9);stroke-width:2}
 .ginfo{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--dim);text-align:left;
   background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:12px;padding:10px 12px;word-break:break-word}
 .ginfo[hidden]{display:none!important}
@@ -981,7 +988,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <button class="hbtn" id="btnLeave" aria-label="离开房间"><svg class="ic"><use href="#i-x"/></svg></button>
   </header>
 
-  <div id="introBar" hidden><span data-dyn id="introText"></span></div>
+  <div id="introBar" hidden><svg class="ic lobby-ic" aria-hidden="true"><use href="#i-lobby"/></svg><span data-dyn id="introText"></span></div>
 
   <div id="pin" hidden>
     <div class="pin-top">
@@ -1238,7 +1245,7 @@ function TR(s) {
     "公共大厅": "Lobby",
     "不用房号 · 点一下直接进 · 所有人都在这里": "No room code · one tap in · everyone is here",
     "打开这个网址的人都在这里 · 点对点连接": "Everyone who opens this link is here · peer-to-peer",
-    "这是公共大厅，打开这个网址的人都在这里，别发隐私内容；要私下聊就回首页自己开一间": "This is the public lobby — everyone who opens this site is here. No private content; open your own room for private talk.",
+    "这里是公共大厅：打开这个网址的人都在这里，别发隐私内容；要私下聊，回首页自己开一间": "This is the public lobby — everyone who opens this site is here. Do not post private content; open your own room for private talk.",
     "你进了公共大厅": "You are in the public lobby",
     "只有页面保持在线才能收到消息；人不在时别人发的内容不会补发": "You only get messages while this page stays online; anything sent while you are away is not re-delivered",
     "大厅已经超过设计上限，人多时消息会变慢；要聊正事，建议回首页自己开一间": "The lobby is past its designed limit — more people means slower messages. For real talk, open your own room from the start screen.",
@@ -1702,15 +1709,8 @@ function trJoin(isCreator, done) {
           LS.set(APP + '.onlineTip', '1');
         }, 1400);
       }
-      /* 大厅是个公开广场：谁打开这个网址都在这里，包括你不认识的人。
-         这句必须给，否则有人会以为"默认房间"是只有自己人的地方。 */
-      if (isLobby(S.code) && !LS.get(APP + '.lobbyTip', '')) {
-        setTimeout(function () {
-          if (!S.joined || S.closed) return;
-          sysMsg(TR('这是公共大厅，打开这个网址的人都在这里，别发隐私内容；要私下聊就回首页自己开一间'));
-          LS.set(APP + '.lobbyTip', '1');
-        }, 2600);
-      }
+      /* 大厅的"这是什么地方"不再用一次性系统消息：顶部常驻告示牌一直挂着，
+         弹一次反而重复。这里只保留"只有在线才收得到"那条即时提示。 */
       updateHeader();
       /* 名字交换交给 onPeerJoin 之后的第一次广播；这里不再发，
          因为 joinRoom 刚返回时数据面还没握手，发了也是丢。 */
@@ -3515,6 +3515,15 @@ function renderIntro() {
   var t = (S.intro || '').trim();
   var bar = $('#introBar');
   if (!bar) return;
+  /* 大厅没有可编辑的简介（没有房主，谁都能改就等于谁都能被顶掉），
+     但广场需要一块常驻告示：新人第二次进来时，那句一次性提示已经不会再弹了。 */
+  if (isLobby(S.code)) {
+    bar.classList.add('lobby');
+    bar.hidden = false;
+    $('#introText').textContent = TR('这里是公共大厅：打开这个网址的人都在这里，别发隐私内容；要私下聊，回首页自己开一间');
+    return;
+  }
+  bar.classList.remove('lobby');
   bar.hidden = !t;
   $('#introText').textContent = t;
 }

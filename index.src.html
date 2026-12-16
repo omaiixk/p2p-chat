@@ -401,15 +401,14 @@ header::before{
   max-width:100%;font-size:var(--bub-font);line-height:var(--bub-line-height);
   box-shadow:var(--bub-shadow);
 }
-.msg.other .body,.dm-m.in{background:var(--bub-bg-in);border:1px solid var(--bub-line);border-radius:var(--bub-r-in);color:var(--txt)}
+.msg.other .body{background:var(--bub-bg-in);border:1px solid var(--bub-line);border-radius:var(--bub-r-in);color:var(--txt)}
 /* 原来是自己消息用青色渐变 + 描边，在黑底上像一块发光的贴纸。
    ins 的对话里自己的消息就是一块纯色（那边是蓝），这里换成本色系的纯青绿，不渐变不描边。 */
-.msg.me .body,.dm-m.out{background:var(--bub-bg-out);border:0;border-radius:var(--bub-r-out);color:#eafff8}
+.msg.me .body{background:var(--bub-bg-out);border:0;border-radius:var(--bub-r-out);color:#eafff8}
 /* 媒体壳：两边都只留 4px 内边距，内容自己撑满。
    透明底 / 去描边只对群聊的 .pad0——私聊媒体（含文件卡）本来就在气泡底色里，
    去掉会给文件卡留一张浮在背景上的裸卡片。 */
-.msg .body.pad0,.dm-m.media{padding:4px}
-.msg .body.pad0,.dm-m.pad0{background:transparent;border:0;box-shadow:none}
+.msg .body.pad0{padding:4px;background:transparent;border:0;box-shadow:none}
 
 /* 连发消息合并 */
 .msg.grp{margin-top:3px}
@@ -483,7 +482,7 @@ header::before{
 .flashcard:active{transform:scale(.965);background:linear-gradient(155deg,#3a4450,#252d37)}
 .flashcard.done{background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.05);color:var(--dim2);font-size:12px}
 .flashcard.done .ic{opacity:.42}
-.msg .body.fb,.dm-m.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
+.msg .body.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
 
 /* ============ 输入区（微信形态：左语音 · 中圆角框 · 右发送/+ 互斥） ============ */
 #composer,.dm-in{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;
@@ -1036,28 +1035,17 @@ body.guarded header,body.guarded .dm-hd{padding-top:calc(67px + var(--sat))}   /
 .dm-title span{font-size:10.5px;color:var(--dim2)}
 .dm-fp{font-size:10px;color:var(--dim2);letter-spacing:.5px;padding:2px 6px;border-radius:999px;
   border:1px solid var(--line);white-space:nowrap}
-#dmList{padding:12px 12px 4px;display:flex;flex-direction:column;gap:8px}
-/* 私聊气泡：底色 / 圆角 / 内边距 / 字号 / 行高 / 阴影全部来自上面的气泡令牌
-   （.msg .body,.dm-m 那一条组合选择器），这里只剩私聊独有的排版：
-   宽度上限和对齐方向。原来那套 14px 圆角、8px 11px、13.5px 已删除。 */
-.dm-m{max-width:78%;align-self:flex-start}
-.dm-m.out{align-self:flex-end}
-.dm-m .t{display:block;margin-top:3px;font-size:10px;opacity:.55}
-/* 送达确认：3 秒没等到对方的 ack，在时间后面挂一个小标记。
-   不做重发——只让你知道这条没落地，免得以为发出去了。
-   父级 .t 有 .55 的透明度，不覆盖的话标记会被一起压淡到看不见。 */
-.dm-m .t.bad{opacity:1}
-.dm-m .t.bad .nf{font-style:normal;margin-left:6px;font-weight:600}
-.dm-m.in .t.bad .nf{color:#ff6b6b}
-.dm-m.out .t.bad .nf{color:#fff;text-decoration:underline dotted;text-underline-offset:2px}
+/* 群聊与私聊使用完全相同的消息行结构：.msg > .av + .stack > .meta + .body。
+   列表内边距也保持一致，不再用 flex gap 另造一套消息间距。 */
+#dmList{padding:14px calc(12px + var(--sar)) 14px calc(12px + var(--sal));display:flex;flex-direction:column}
 .dm-empty{align-self:center;margin-top:22vh;color:var(--dim2);font-size:12.5px;text-align:center;line-height:1.7}
-/* 私聊里的媒体：气泡直接装内容，不套三层容器。
-   尺寸规则不再单独写——媒体节点由 ui/bubble 造，类名就是群聊那套 .pic / .vid，
-   上限只有 .pic / .vid 一份；宽度靠上面 .dm-m 的 78% 兜住。 */
-.dm-m.media{overflow:hidden;white-space:normal}
-/* 语音播放器直接复用群聊 .voice 的尺寸与内边距，不再为私聊另写一套。 */
+/* 私聊媒体只保留内容布局规则，气泡壳、时间、头像、边距全部复用群聊。 */
+.dm-m .body.media{overflow:hidden;white-space:normal}
 .dm-m .cap{display:block;padding:5px 7px 2px;font-size:11.5px;opacity:.85;word-break:break-all}
-.dm-m.media .t{text-align:right;padding:2px 6px 2px 0}
+/* 未送达标记放在与群聊时间相同的 meta 行，不塞进气泡底部。 */
+.dm-m .time.bad .nf{font-style:normal;margin-left:6px;font-weight:600}
+.dm-m.me .time.bad .nf{color:#fff;text-decoration:underline dotted;text-underline-offset:2px}
+.dm-m.other .time.bad .nf{color:#ff6b6b}
 .dm-m .prog{display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12px;opacity:.8}
 .dm-m .prog i{font-style:normal;height:3px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden;width:64px}
 .dm-m .prog i b{display:block;height:100%;width:0;background:currentColor;transition:width .2s}
@@ -1073,8 +1061,7 @@ body.guarded header,body.guarded .dm-hd{padding-top:calc(67px + var(--sat))}   /
 /* 撤回墓碑：不占气泡，一行灰字 */
 .dm-recall{align-self:center;max-width:80%;color:var(--dim2);font-size:11.5px;
   text-align:center;padding:2px 0}
-/* 私聊长按菜单复用群聊的 #menu，按钮按场景显隐，这里只管按下时的轻微反馈 */
-.dm-m.press{transform:scale(.985)}
+/* 私聊长按复用群聊菜单和 .msg.press .body 的按压反馈。 */
 /* ================= 一对一通话 =================
    全屏浮层，盖在私聊之上。对方画面铺满，自己小窗固定右上（不做拖拽，避免和手势守卫打架）。 */
 #callPane{position:fixed;inset:0;z-index:80;display:none;flex-direction:column;background:#000;
@@ -3937,27 +3924,40 @@ function avatarFor(from, ts) {
   return av;
 }
 
+/* 群聊和私聊唯一的气泡构造函数：头像、昵称、发送时间、方向、间距、圆角、内边距
+   全部由这里产生。任何一边要改外观，只改这一套结构即可。 */
+function chatMessageRow(name, mine, ts, parent, avatar, host) {
+  var el = document.createElement('div');
+  el.className = 'msg ' + (mine ? 'me' : 'other');
+  var stack = document.createElement('div');
+  stack.className = 'stack';
+  stack.innerHTML = '<div class="meta"><span class="who"></span><span class="time">' + hhmm(ts) + '</span></div><div class="body chat-bubble"></div>';
+  stack.querySelector('.who').textContent = name;
+  if (host) {
+    var tag = document.createElement('b');
+    tag.className = 'htag';
+    tag.textContent = TR('房主');
+    stack.querySelector('.who').appendChild(tag);
+  }
+  el.appendChild(avatar);
+  el.appendChild(stack);
+  parent.appendChild(el);
+  return el;
+}
+
 function bubble(from, ts, mid) {
   var mine = isMine(from, ts);
   var grouped = (from === lastOwner) && (ts - lastTs < 60000);
   lastOwner = from; lastTs = ts;
 
-  var el = document.createElement('div');
-  el.className = 'msg ' + (mine ? 'me' : 'other') + (grouped ? ' grp' : '') + ' new';
-  el.dataset.mid = mid;
-  el.dataset.seq = String(++S.seqNo);
-
   var who = mine ? TR('我') : (S.members.get(from) || histNames.get(from) || TR('对方'));
   /* 现任房主看前任的消息：不能把前任昵称显示成"我"，存哪用哪，没有就标前任 */
   if (mine && S.hostSince && ts < S.hostSince) who = histNames.get(from) || TR('对方');
-  var hostTag = (SHOW_HOST_BADGE && isHostFrom(from, ts)) ? TR('<b class="htag">房主</b>') : '';
-  var stack = document.createElement('div');
-  stack.className = 'stack';
-  stack.innerHTML = '<div class="meta"><span class="who">' + esc(who) + hostTag + '</span><span class="time">' + hhmm(ts) + '</span></div><div class="body chat-bubble"></div>';
-
-  el.appendChild(avatarFor(from, ts));
-  el.appendChild(stack);
-  list.appendChild(el);
+  var el = chatMessageRow(who, mine, ts, list, avatarFor(from, ts), SHOW_HOST_BADGE && isHostFrom(from, ts));
+  if (grouped) el.classList.add('grp');
+  el.classList.add('new');
+  el.dataset.mid = mid;
+  el.dataset.seq = String(++S.seqNo);
   scrollBottom();
   return el;
 }
@@ -4247,23 +4247,36 @@ function dmPaint(list) {
     dmListEl.appendChild(e);
     return;
   }
+  var prevDm = null;
   list.forEach(function (m) {
-    /* 撤回：气泡整个拿掉，只留一行灰字。私聊本来就不落盘，对面刷新之后连这行也没有。 */
+    /* 撤回：气泡整个拿掉，只留一行灰字，并打断连发合并。 */
     if (m.recalled) {
       var rp = document.createElement('div');
       rp.className = 'dm-recall';
       rp.textContent = (m.dir === 'out' ? TR('你') : dmName(peer)) + TR('撤回了一条消息');
       dmListEl.appendChild(rp);
+      prevDm = null;
       return;
     }
 
+    var mine = m.dir === 'out';
     var isMedia = m.kind === 'image' || m.kind === 'video' || m.kind === 'voice' || m.kind === 'file';
-    var d = document.createElement('div');
-    d.className = 'dm-m chat-bubble ' + (m.dir === 'out' ? 'out' : 'in') + (isMedia ? ' media' : '');
+    var grouped = !!(prevDm && prevDm.dir === m.dir && m.ts - prevDm.ts < 60000);
+    var name = mine ? TR('我') : dmName(peer);
+    var av = document.createElement('div');
+    av.className = 'av';
+    av.style.setProperty('--h', mine ? 168 : 196);
+    av.textContent = (name || '?').slice(0, 1);
+    /* 与群聊共用同一个构造函数，不再维护私聊专属气泡结构。 */
+    var d = chatMessageRow(name, mine, m.ts, dmListEl, av, false);
+    d.classList.add('dm-m');
+    if (grouped) d.classList.add('grp');
+    var body = d.querySelector('.body');
     /* 闪照和群聊一样不套气泡壳：卡片自己就是全部内容 */
-    if (m.once) d.className += ' fb';
+    if (m.once) body.classList.add('fb');
     if (m.fid) d.dataset.fid = m.fid;
     if (m.id) d.dataset.mid = m.id;
+    prevDm = m;
 
     var bl = m.fid ? DM.blobs.get(m.fid) : null;
     var ready = bl && m.prog === 1;
@@ -4283,48 +4296,47 @@ function dmPaint(list) {
         fb.title = TR('点击查看，仅能看一次');
         fb.onclick = function () { dmFlashOpen(m.id); };
       }
-      d.appendChild(fb);
+      body.appendChild(fb);
     } else if (m.kind === 'file') {
       if (ready) {
-        /* 文件卡的 DOM 在 ui/bubble 里，群聊将来要用也走同一个构造函数 */
-        d.appendChild(bubbleFile({
+        /* 文件卡与群聊共用 bubble 组件构造函数。 */
+        body.appendChild(bubbleFile({
           name: m.name, size: m.size,
           onSave: function () { dmSaveAs(bl.url, m.name || 'file'); }
         }));
       } else {
-        d.appendChild(dmProgNode(m, bl));
+        body.appendChild(dmProgNode(m, bl));
       }
     } else if (isMedia && ready) {
-      /* 图片/视频和群聊一样不套气泡底色，内容直接落在会话背景上 */
-      if (m.kind !== 'voice') d.classList.add('pad0');
+      /* 图片/视频与群聊一致：媒体壳不留文字气泡底色，语音保留气泡壳。 */
+      if (m.kind !== 'voice') body.classList.add('pad0');
       if (m.kind === 'image') {
-        /* 点击行为留在私聊这一侧：双指放大 / 保存原图那套是私聊自己的 */
-        d.appendChild(bubbleImg(bl.url, function () { dmOpenPic(peer, m.id); }));
+        body.appendChild(bubbleImg(bl.url, function () { dmOpenPic(peer, m.id); }));
       } else if (m.kind === 'video') {
-        d.appendChild(bubbleVideo(bl.url));
+        body.appendChild(bubbleVideo(bl.url));
       } else {
-        /* 语音和群聊共用同一个播放器（波形 + 时长），不再用浏览器原生 audio 控件 */
-        d.appendChild(bubbleVoice(bl.url, m.dur || 0));
+        body.appendChild(bubbleVoice(bl.url, m.dur || 0));
       }
     } else if (isMedia) {
       /* 没传完，或者本机已经没有这份 blob（私聊媒体不落盘，刷新就没了） */
-      d.appendChild(dmProgNode(m, bl));
+      body.appendChild(dmProgNode(m, bl));
     } else {
-      d.textContent = m.text;
+      var tx = document.createElement('div');
+      tx.className = 'tx';
+      tx.textContent = m.text;
+      body.appendChild(tx);
     }
 
-    var t = document.createElement('span');
-    t.className = m.fail ? 't bad' : 't';
-    t.textContent = hhmm(m.ts);
-    if (m.dir === 'out' && m.fail) {
+    /* 发送时间与群聊一样位于气泡上方；只有未送达状态额外附加在时间后面。 */
+    var time = d.querySelector('.time');
+    if (mine && m.fail) {
+      time.classList.add('bad');
       var nf = document.createElement('i');
       nf.className = 'nf';
       nf.textContent = TR('未送达');
       nf.title = TR('对方没有回执，可能已经离线');
-      t.appendChild(nf);
+      time.appendChild(nf);
     }
-    d.appendChild(t);
-    dmListEl.appendChild(d);
   });
   dmListEl.scrollTop = dmListEl.scrollHeight;
 }
@@ -4567,8 +4579,9 @@ function dmOpenMenu(mid) {
     clear();
     tm = setTimeout(function () {
       if (moved) return;
-      el.classList.add('press');
-      setTimeout(function () { el.classList.remove('press'); }, 170);
+      var pressedBody = el.querySelector('.body');
+      if (pressedBody) pressedBody.classList.add('press');
+      setTimeout(function () { if (pressedBody) pressedBody.classList.remove('press'); }, 170);
       dmOpenMenu(el.dataset.mid);
     }, 520);
   }, { passive: true });

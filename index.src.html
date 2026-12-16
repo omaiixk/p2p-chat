@@ -2215,6 +2215,7 @@ function trJoin(isCreator, done) {
 /* ================= 状态 ================= */
 var S = {
   peer: null, role: null, code: '', myId: '', myName: '',
+  tabId: '',                   /* 页面级随机 id：区分同一个人的多个标签页，换房也不变 */
   epoch: 0,              // 本次房间实例的起点；同号重建会换新值，用来隔开上一轮的记录
   conns: new Map(),      // peerId -> 假 conn（Trystero 下每个 peer 一个，带 .open/.peer/.send）
   members: new Map(),    // peerId -> name
@@ -2263,7 +2264,10 @@ var S = {
   treeEpoch: 0,              // 树版本号，每次成员变化 +1
   order: [],                 // 房主视角：成员加入顺序（树按此顺序稳定分配）
   sq: 0,                     // 自己产生帧的序号
-  lastSq: new Map(),         // 发送方 -> 已接收的最大帧序号（抗乱序）
+  lastSq: new Map(),         // 已废弃：原来的单调序号检查会丢帧，保留字段只为兼容旧快照
+  ms: new Map(),             // 发送方 -> {cont, seen, cd}：群消息连续段与空洞
+  msgSeq: 0,                 // 我发出的群消息序号，从 1 开始
+  sent: new Map(),           // ms -> 帧副本：收到 gap 请求时照着补
   got: new Map(),            // 帧指纹 -> 时间（去重）
   txq: new Map(),            // peerId -> 待发帧队列（下行背压）
   stat: { out: 0, fwd: 0, recv: 0, drop: 0 },
@@ -2821,7 +2825,9 @@ function startPrivateFromLobby() {
   }
   if (!code) return;
   var text = TR('我开了一间私聊房 {c}，想单独聊就点下面的按钮进来').replace('{c}', code);
-  routeSend({ t: 'msg', mid: uid(), ts: Date.now(), text: text, inv: code });
+  var invF = { t: 'msg', mid: uid(), ms: ++S.msgSeq, tb: S.tabId, from: S.myId, ts: Date.now(), text: text, inv: code };
+  routeSend(invF);
+  sentKeep(invF);
   toast(TR('正在开私聊房…'));
   setTimeout(function () { enterRoomByReload(code); }, 450);
 }
@@ -2936,11 +2942,15 @@ function errText(e) {
 
 function startRoom(isCreator) {
   NET.mode = 'trystero';
+  if (!S.tabId) S.tabId = uid();      /* 页面级，换房不清：同一个标签页始终是同一个 tb */
   S.closed = false;
   S.max = DEF_CFG.max;
   S.relayOn = true;
   S.got = new Map();
   S.lastSq = new Map();
+  S.ms = new Map();
+  S.sent = new Map();
+  S.msgSeq = 0;
   S.txq = new Map();
   S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
   setGateBusy(true, resuming ? TR(isCreator ? '正在恢复房间 ' : '正在回到房间 ') + S.code + '…' : TR(isCreator ? '正在创建房间…' : '正在加入…'));
@@ -3651,18 +3661,89 @@ function routeSend(d) {
 }
 
 /* 收到一条业务帧：Trystero 已经做过一次转发和多跳投递，这里只做去重、抗乱序、本地落地。 */
+/* ================= 群消息补发（按消息序号找洞） =================
+   DataChannel 本身是可靠有序的，丢只会丢在"连接看着还在、其实已经断了"的窗口里：
+   send 不抛错，帧进了黑洞。广播没有回执，所以发送方根本不知道谁没收到。
+
+   这里不搞逐条 ack（那是 n² 帧），改成接收端自己数序号：每条群消息带一个发送者
+   自己的递增 ms，收到时如果发现前面有洞，就定向找那个人要一次。正常情况下
+   这条路径一帧都不发，只在真丢的时候补。 */
+/* 找对端要一次缺的那几条。补发帧自己也可能丢，所以带重试：
+   4 秒后回头看洞还在不在，还在就再要一次，最多三轮就放弃
+   （三轮还不齐，多半是对方已经走了或者根本不是丢包问题）。 */
+function msAsk(key, from, tries) {
+  var st = S.ms.get(key);
+  if (!st || !st.seen.size) return;
+  var mn = Infinity;
+  st.seen.forEach(function (n) { if (n < mn) mn = n; });
+  var want = [];
+  for (var n = st.cont + 1; n < mn && want.length < 12; n++) want.push(n);
+  if (!want.length) return;
+  routeSend({ t: 'gap', to: from, want: want });
+  if (tries > 0) {
+    setTimeout(function () { msAsk(key, from, tries - 1); }, 4000);
+  }
+}
+
+function msTrack(d) {
+  if (!d || !d.ms || !d.from || d.from === S.myId) return;
+  /* 键里必须带 tb（发送端的页面标识）：myId 是稳定的，同一个人开两个标签页时
+     两边的 ms 各自从 1 数，只用 from 做键会让后一个标签页的消息全被当成重复帧。 */
+  var key = d.from + '|' + (d.tb || '');
+  var st = S.ms.get(key);
+  if (!st) {
+    /* 头一次见到这个人（或他这次新开的页面）：连续段直接对齐到这一条，
+       不追进房前的历史——历史有 hist-req 那套，不该由补发来背 */
+    st = { cont: d.ms - 1, seen: new Set(), cd: 0 };
+    S.ms.set(key, st);
+  }
+  if (d.ms <= st.cont) {
+    /* 序号倒退一大截，只可能是同一个 tb 下计数器被重置过（理论上不该发生，
+       这里当兜底）。小范围倒退就是重复帧，直接丢。 */
+    if (st.cont - d.ms > 10) { st = { cont: d.ms - 1, seen: new Set(), cd: 0 }; S.ms.set(key, st); }
+    else return;
+  }
+  st.seen.add(d.ms);
+  while (st.seen.has(st.cont + 1)) { st.seen.delete(st.cont + 1); st.cont++; }
+  if (!st.seen.size) return;
+  /* 洞大到不像"丢了几条"，更像对端刚重连或序号重置过：别追，直接放弃追平 */
+  if (st.seen.size > 24) { st.seen.clear(); return; }
+  var now = Date.now();
+  if (now - st.cd < 4000) return;              /* 同一个人 4 秒内只求一次，防抖 */
+  st.cd = now;
+  msAsk(key, d.from, 2);
+}
+
+/* 发送端留一份近期群消息，收到 gap 请求时照着补 */
+function sentKeep(d) {
+  if (!d || !d.ms) return;
+  S.sent.set(d.ms, d);
+  if (S.sent.size > 120) {
+    var it = S.sent.keys();
+    for (var i = 0; i < 20; i++) { var v = it.next(); if (v.done) break; S.sent.delete(v.value); }
+  }
+}
+
+function onGap(d) {
+  if (!d || d.to !== S.myId || !d.want || !d.want.length) return;
+  d.want.slice(0, 20).forEach(function (n) {
+    var f = S.sent.get(n);
+    /* 原样补发，sq 不改：接收端 fkey 里带 sq，同一帧重发会被去重表挡住，不会渲染两遍 */
+    if (f) trSend(f, d.from);
+  });
+}
+
 function ingest(d, fromConn) {
   if (d.t === 'file-chunk') { S.stat.recv++; pushChunk(d); return; }
   var kt = fkey(d);
   if (seenAlready(kt)) { S.stat.drop++; return; }
   markGot(kt);
-  if (d.sq) {
-    var skt = (d.from || '') + '#' + (d.g || 0);
-    var lastt = S.lastSq.get(skt) || 0;
-    if (d.sq <= lastt) { S.stat.drop++; return; }
-    S.lastSq.set(skt, d.sq);
-  }
+  /* 这里原来还有一段 "d.sq <= lastSq 就丢掉" 的单调检查，本意是抗乱序，
+     实际是丢消息的元凶：同一发送者的帧一旦走不同路径（直连 / 邻居转发）到达，
+     后到的那条序号更小，就被判成旧帧扔掉。去重有 S.got 兜着，这段是多余且有害的。
+     真正的漏洞改由 msTrack 的按消息序号补发来兜。 */
   S.stat.recv++;
+  if (d.t === 'msg') msTrack(d);
   deliver(d);
 }
 
@@ -3682,6 +3763,7 @@ function deliver(d) {
     case 'hist-req': onHistReq(d); break;
     case 'hist-batch': onHistBatch(d); break;
     case 'hist-none': onHistNone(d); break;
+    case 'gap': onGap(d); break;          /* 对方发现漏了我几条群消息，照着补 */
     case 'file-abort': abortIncoming(d.fid, d.reason); break;
     case 'file-cancel': abortIncoming(d.fid, 'cancel'); break;
     /* 旧版对端可能还在广播「这张烧了」：忽略即可，每人一份各看各的 */
@@ -5543,10 +5625,11 @@ function sendText() {
   if (!S.joined) return toast(TXT_REBUILD);
   if (v) {
     input.value = ''; autosize(); syncSend();
-    var d = { t: 'msg', mid: uid(), from: S.myId, ts: Date.now(), text: v.slice(0, 4000) };
+    var d = { t: 'msg', mid: uid(), ms: ++S.msgSeq, tb: S.tabId, from: S.myId, ts: Date.now(), text: v.slice(0, 4000) };
     if (replyTo) d.rp = { id: replyTo.id, from: replyTo.from, name: replyTo.name, text: replyTo.text };
     clearReply();
     routeSend(d);
+    sentKeep(d);
     renderText(d);
     buzz(12);
   }

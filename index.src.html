@@ -1009,18 +1009,33 @@ body.guarded header,body.guarded .dm-hd{padding-top:calc(67px + var(--sat))}   /
   color:#04140f;font-family:inherit;font-size:12.5px;font-weight:650;cursor:pointer}
 .invgo:active{opacity:.85}
 
-/* ---------- 私聊：一条常驻提示条 + 一个全屏面板 ---------- */
-#dmBar{display:none;align-items:center;gap:7px;margin:0 10px 6px;padding:7px 10px;
-  border:1px solid rgba(45,212,164,.32);border-radius:12px;background:rgba(45,212,164,.09);
-  color:#8ff0d6;font-size:12.5px;cursor:pointer}
+/* ---------- 私聊：右下角胶囊入口 + 一个全屏面板 ----------
+   不做横贯底部的提示条：那看起来像系统通知，也挤占输入区。
+   胶囊靠右贴合拇指操作区，未读时高亮，平时安静但仍然可见。 */
+#dmBar{display:none;align-self:flex-end;align-items:center;gap:8px;
+  max-width:calc(100% - 24px);margin:0 calc(12px + var(--sar)) 7px 0;
+  padding:6px 11px 6px 8px;border-radius:999px;
+  border:1px solid rgba(63,220,184,.36);
+  background:rgba(17,31,29,.94);color:#b6f3e1;font-size:12.5px;
+  box-shadow:0 8px 24px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.05);
+  backdrop-filter:blur(16px) saturate(1.35);-webkit-backdrop-filter:blur(16px) saturate(1.35);
+  cursor:pointer;z-index:5;transition:border-color .18s,background .18s,transform .12s}
 #dmBar:not([hidden]){display:flex}
-#dmBar .ic{width:14px;height:14px;flex:0 0 auto;stroke-width:2}
-#dmBar b{font-weight:650}
-#dmBar i{font-style:normal;margin-left:auto;padding:1px 6px;border-radius:999px;
-  background:rgba(45,212,164,.22);color:#b9ffe9;font-size:11px}
-/* 没有未读时的安静形态：只当"回到私聊"的入口，不该抢注意力 */
-#dmBar.quiet{border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.035);color:var(--dim2)}
-#dmBar.quiet i{background:rgba(255,255,255,.1);color:var(--dim2)}
+#dmBar:active{transform:scale(.97)}
+#dmBar .dm-ic{position:relative;width:24px;height:24px;flex:0 0 auto;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;background:rgba(63,220,184,.16)}
+#dmBar .dm-ic .ic{width:14px;height:14px;stroke-width:2}
+#dmBar .dm-txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#dmBar .dm-arrow{flex:0 0 auto;font-size:18px;line-height:1;opacity:.62;transform:translateY(-1px)}
+#dmBar i{position:absolute;top:-5px;right:-6px;min-width:17px;height:17px;padding:0 4px;
+  display:grid;place-items:center;border-radius:999px;background:#ff5d5d;color:#fff;
+  font-style:normal;font-size:10px;font-weight:700;line-height:1;
+  box-shadow:0 0 0 2px rgba(17,31,29,.96)}
+#dmBar i[hidden]{display:none}
+/* 没有未读时只作为“回到私聊”的入口，保留轮廓和对比度，不再淡到看不见 */
+#dmBar.quiet{border-color:rgba(255,255,255,.16);background:rgba(21,25,32,.92);color:var(--dim)}
+#dmBar.quiet .dm-ic{background:rgba(255,255,255,.07);color:var(--dim)}
+#dmBar.quiet i{background:rgba(255,255,255,.16);color:#d5dde8;box-shadow:0 0 0 2px rgba(21,25,32,.96)}
 
 #dmPane{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;
   background:var(--chat-bg);padding-top:var(--sat)}
@@ -4806,6 +4821,8 @@ function dmBadge(flash) {
   dmBarEl.hidden = false;
   dmBarEl.classList.toggle('quiet', !total);
   dmBarEl.innerHTML = '';
+  var icWrap = document.createElement('span');
+  icWrap.className = 'dm-ic';
   var ic = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   ic.setAttribute('class', 'ic');
   ic.setAttribute('viewBox', '0 0 24 24');
@@ -4817,25 +4834,34 @@ function dmBadge(flash) {
   var p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   p.setAttribute('d', 'M21 12a8 8 0 0 1-8 8H7l-3 2v-5.5A8 8 0 0 1 12 4h1a8 8 0 0 1 8 8z');
   ic.appendChild(p);
-  dmBarEl.appendChild(ic);
-  var s = document.createElement('span');
+  icWrap.appendChild(ic);
   var i = document.createElement('i');
+  icWrap.appendChild(i);
+  dmBarEl.appendChild(icWrap);
+  var s = document.createElement('span');
+  s.className = 'dm-txt';
   if (total) {
     /* 只显示一个人的名字、数字却是所有人合起来算的，会读成"这个人连发三条"。
        多人时把人数点明，数字才不会被误解。 */
     s.textContent = people > 1
-      ? dmName(who) + ' ' + TR('等 {n} 人私聊你').replace('{n}', people)
+      ? dmName(who) + ' 等 ' + people + ' 人'
       : dmName(who) + ' ' + TR('发来私聊');
     i.textContent = total > 9 ? '9+' : String(total);
+    i.hidden = false;
     dmBarEl.dataset.uid = DM.cur || who;
   } else {
-    s.textContent = TR('继续和') + ' ' + dmName(peers[0]) + TR(' 的私聊');
+    s.textContent = peers.length > 1
+      ? TR('私聊') + ' · ' + peers.length + ' 人'
+      : TR('私聊') + ' · ' + dmName(peers[0]);
     i.textContent = peers.length > 1 ? String(peers.length) : '';
     i.hidden = peers.length <= 1;
     dmBarEl.dataset.uid = DM.cur || peers[0];
   }
+  var arrow = document.createElement('span');
+  arrow.className = 'dm-arrow';
+  arrow.textContent = '›';
   dmBarEl.appendChild(s);
-  dmBarEl.appendChild(i);
+  dmBarEl.appendChild(arrow);
   if (flash && DM.cur) dmPaint(dmThreadOf(DM.cur));
 }
 

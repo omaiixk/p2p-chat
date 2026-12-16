@@ -1316,3 +1316,22 @@ if (d.sq <= S.lastSq.get(from + '#' + g)) { S.stat.drop++; return; }
 验证：`_lab/gap2.py`（hook `RTCDataChannel.onmessage` / `addEventListener` 模拟接收端丢包）——25~30% 丢包下 C 最终 12/12 全收到，`drop` 有值（补发被去重）、`holes` 归零；正常网络 20 条两端 20/20 无重复。私聊三项、多人切换、整体冒烟回归通过。
 
 **仍未解决 / 已知边界**：新进房不追进房前历史；洞 > 24 条放弃；对端已离开就补不了；30% 以上丢包时连 `who` 帧都被打散，连接本身建不起来（真机网络不会这样，是模拟器的锅）。
+
+## 退回群聊后怎么回私聊：浮条不再消失 + 会话索引落盘（2026-12-16）
+
+**问题**：私聊面板一关，`dmBadge(false)` 在未读为空时直接把 `#dmBar` 藏掉。用户从私聊退回群聊、把消息读完，浮条就没了，只能重新右键对方在群里的某条消息才能进去——等于"出去就回不来"。
+
+**改动**（`index.src.html`）：
+
+1. **会话索引 `DM.known`**：`Map(uid → {n: 名字, t: 最后交互时间})`。`dmSave()` 每次落盘时顺带记一条，`dmKnownSave()` 写 `p2pcn.dmp.<房号>`（按 `t` 倒序，最多 30 条，`histEnabled()` 关掉时不写）。`startRoom()` 里 `dmKnownLoad()` 读回来，`dmReset()` 里一起清。
+2. **`dmName()` 兜底**多了 `DM.known` 这一档，对方不在线、成员表里没他，名字也还认得。
+3. **`dmPeers()`** 合并三路来源：有消息的、有未读的、索引里的。排序优先取线程最后一条的时间，没有就用 `known.t`。
+4. **`dmBadge()` 重写**：`total === 0` 但存在历史会话时不再隐藏，改成"安静形态" `#dmBar.quiet`，文案「继续和 XX 的私聊」，右侧数字是会话数（>1 才显示），`dataset.uid` 指向最近那个人；有未读时保持原逻辑不变。
+5. **进房补画一次**：`S.joined = true` 之后 300ms 调一次 `dmBadge(false)`。否则只有等有人发消息才会重绘，刷新进来浮条是空的。
+6. CSS `#dmBar.quiet` 压到更低的对比度（半透明描边 + `--dim2` 文字），不跟未读态抢注意力；英文词条补「继续和 / 的私聊」。
+
+**验证**：`/tmp/back.py` 四步——① 未读态浮条「XX 发来私聊1」`quiet:false`；② 点返回后变「继续和 XX 的私聊」`quiet:true`；③ 点浮条回到会话，气泡还在；④ 关页面重开（同 context 复用 localStorage），`known` 仍在、浮条立刻可见。回归 `_lab/dmfeat.py`、`_lab/dmmulti2.py`、`_lab/final.py` 全过。
+
+**踩坑**：Playwright 的 `context` 是属性不是方法，`A.context()` 会 `TypeError: 'BrowserContext' object is not callable`。要在同一个 localStorage 里验持久化，得把 `b.new_context()` 存成变量、用 `ctx.new_page()` 开新页面——`A.reload()` 后重进房间在 headless 下会卡住 `__p2p.joined`（既有问题，与本次改动无关）。
+
+**边界**：索引只证明"聊过"，不证明对方在线；浮条点了如果对方已走，面板照旧显示「对方不在线，这条发不出去」。索引按房号隔离，换房号自然是另一套。

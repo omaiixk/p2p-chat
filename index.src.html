@@ -988,6 +988,9 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 #dmBar b{font-weight:650}
 #dmBar i{font-style:normal;margin-left:auto;padding:1px 6px;border-radius:999px;
   background:rgba(45,212,164,.22);color:#b9ffe9;font-size:11px}
+/* 没有未读时的安静形态：只当"回到私聊"的入口，不该抢注意力 */
+#dmBar.quiet{border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.035);color:var(--dim2)}
+#dmBar.quiet i{background:rgba(255,255,255,.1);color:var(--dim2)}
 
 #dmPane{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;
   background:var(--bg,#0a0c0f);padding-top:env(safe-area-inset-top)}
@@ -1667,6 +1670,8 @@ function TR(s) {
     "发来私聊": "sent you a private message",
     "对方已经离开这个房间": "They have left this room",
     "等 {n} 人私聊你": "— {n} people are messaging you",
+    "继续和": "Continue with",
+    " 的私聊": " — private",
     "私聊会话": "Private chats",
     "还没有私聊过": "No private chats yet",
     "切换私聊": "Switch chat",
@@ -2181,6 +2186,8 @@ function trJoin(isCreator, done) {
       if (!NET.hb) NET.hb = setInterval(trReconcile, 4500);
       enterApp();
       renderIntro();
+      /* 索引里躺着上次聊过的人：进房先把浮条画出来，不然得等有人发消息才出现 */
+      setTimeout(function () { try { dmBadge(false); } catch (e) {} }, 300);
       /* 建房的人后于别人到位时，也要把配置推一轮给已经在场的人 */
       if (isCreator) setTimeout(function () { if (S.role === 'host' && S.joined) broadcastSnap(); }, 1200);
       else setTimeout(requestBrief, 1600);          /* 进门简报：没人问就没人给 */
@@ -2951,6 +2958,7 @@ function startRoom(isCreator) {
   S.ms = new Map();
   S.sent = new Map();
   S.msgSeq = 0;
+  dmKnownLoad();                 /* 把"跟谁聊过"的索引读回来，浮条要靠它 */
   S.txq = new Map();
   S.stat = { out: 0, fwd: 0, recv: 0, drop: 0 };
   setGateBusy(true, resuming ? TR(isCreator ? '正在恢复房间 ' : '正在回到房间 ') + S.code + '…' : TR(isCreator ? '正在创建房间…' : '正在加入…'));
@@ -3993,6 +4001,7 @@ var DM = {
   alive: 0,               /* 最近一次收到当前对象 pong 的时间（探活基准） */
   alivePeer: '',          /* alive 是跟谁算的：换人就得重置，别拿旧时间判死 */
   draft: new Map(),       /* 每个会话各存一份没发完的草稿，切来切去不丢字 */
+  known: new Map(),       /* 跟谁聊过（uid -> {n,t}），落盘：刷新/退出面板后还能回去 */
   rawSeen: 0,             /* 见到的 dm 帧总数（含不是发给我的）：用来验证传输层是不是真单投 */
   cur: ''
 };
@@ -4117,6 +4126,27 @@ function dmDecrypt(uid, iv, ct) {
     .catch(function () { return null; });
 }
 
+/* 会话索引：光靠内存里的 DM.thread 不够，退面板之后浮条就每处可点了；
+   落一份 uid+名字+时间的清单，刷新回来也知道"我跟谁聊过" */
+function dmKnownKey() { return APP + '.dmp.' + (S.code || ''); }
+function dmKnownLoad() {
+  DM.known.clear();
+  if (!histEnabled()) return;
+  try {
+    var arr = JSON.parse(LS.get(dmKnownKey(), '[]') || '[]');
+    if (Array.isArray(arr)) arr.forEach(function (o) {
+      if (o && o.u) DM.known.set(o.u, { n: String(o.n || ''), t: Number(o.t) || 0 });
+    });
+  } catch (e) {}
+}
+function dmKnownSave() {
+  if (!histEnabled()) return;
+  var out = [];
+  DM.known.forEach(function (v, u) { out.push({ u: u, n: v.n || '', t: v.t || 0 }); });
+  out.sort(function (a, b) { return b.t - a.t; });
+  try { LS.set(dmKnownKey(), JSON.stringify(out.slice(0, 30))); } catch (e) {}
+}
+
 /* ---------- 存储：一个对端一个仓，和群历史完全分开 ---------- */
 function dmStoreKey(uid) { return APP + '.dm.' + (S.code || '') + '.' + uid; }
 function dmLoad(uid) {
@@ -4128,6 +4158,9 @@ function dmLoad(uid) {
 }
 function dmSave(uid) {
   if (!histEnabled()) return;
+  /* 顺手更新会话索引：有了它，退回群聊、甚至刷新之后都还能找到这个人 */
+  DM.known.set(uid, { n: dmName(uid), t: Date.now() });
+  dmKnownSave();
   var list = DM.thread.get(uid) || [];
   var cut = list.slice(-200).map(function (m) {
     var o = { d: m.dir === 'in' ? 0 : 1, t: m.ts, x: m.text, i: m.id || '' };
@@ -4154,7 +4187,7 @@ function dmThreadOf(uid) {
 }
 
 function dmName(uid) {
-  return S.members.get(uid) || histNames.get(uid) || TR('对方');
+  return S.members.get(uid) || (DM.known.get(uid) || {}).n || histNames.get(uid) || TR('对方');
 }
 
 function dmAppend(peer, msg) {
@@ -4648,10 +4681,13 @@ function dmPeers() {
   var seen = {}, arr = [];
   DM.thread.forEach(function (l, uid) { if (l && l.length) { seen[uid] = 1; arr.push(uid); } });
   DM.unread.forEach(function (c, uid) { if (!seen[uid]) { seen[uid] = 1; arr.push(uid); } });
+  /* 索引里的也算：退回群聊、甚至刷新之后，这些人还得能找回来 */
+  DM.known.forEach(function (v, uid) { if (!seen[uid]) { seen[uid] = 1; arr.push(uid); } });
   arr.sort(function (a, b) {
     var la = DM.thread.get(a), lb = DM.thread.get(b);
-    var ta = la && la.length ? la[la.length - 1].ts : 0;
-    var tb = lb && lb.length ? lb[lb.length - 1].ts : 0;
+    var ka = DM.known.get(a), kb = DM.known.get(b);
+    var ta = la && la.length ? la[la.length - 1].ts : (ka ? ka.t : 0);
+    var tb = lb && lb.length ? lb[lb.length - 1].ts : (kb ? kb.t : 0);
     return tb - ta;
   });
   return arr;
@@ -4728,8 +4764,12 @@ function dmSwitchClose() { dmSwitchEl.hidden = true; }
 function dmBadge(flash) {
   var total = 0, who = '', people = 0;
   DM.unread.forEach(function (n, uid) { total += n; people++; if (!who) who = uid; });
-  if (!total) { dmBarEl.hidden = true; return; }
+  var peers = total ? null : dmPeers();
+  /* 没有未读但有聊过的人：浮条不消失，变成一条安静的回入口。
+     否则退回群聊之后就没有任何地方能回到私聊，只能重新右键对方的消息。 */
+  if (!total && (!peers || !peers.length)) { dmBarEl.hidden = true; return; }
   dmBarEl.hidden = false;
+  dmBarEl.classList.toggle('quiet', !total);
   dmBarEl.innerHTML = '';
   var ic = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   ic.setAttribute('class', 'ic');
@@ -4744,16 +4784,23 @@ function dmBadge(flash) {
   ic.appendChild(p);
   dmBarEl.appendChild(ic);
   var s = document.createElement('span');
-  /* 只显示一个人的名字、数字却是所有人合起来算的，会读成"这个人连发三条"。
-     多人时把人数点明，数字才不会被误解。 */
-  s.textContent = people > 1
-    ? dmName(who) + ' ' + TR('等 {n} 人私聊你').replace('{n}', people)
-    : dmName(who) + ' ' + TR('发来私聊');
-  dmBarEl.appendChild(s);
   var i = document.createElement('i');
-  i.textContent = total > 9 ? '9+' : String(total);
+  if (total) {
+    /* 只显示一个人的名字、数字却是所有人合起来算的，会读成"这个人连发三条"。
+       多人时把人数点明，数字才不会被误解。 */
+    s.textContent = people > 1
+      ? dmName(who) + ' ' + TR('等 {n} 人私聊你').replace('{n}', people)
+      : dmName(who) + ' ' + TR('发来私聊');
+    i.textContent = total > 9 ? '9+' : String(total);
+    dmBarEl.dataset.uid = DM.cur || who;
+  } else {
+    s.textContent = TR('继续和') + ' ' + dmName(peers[0]) + TR(' 的私聊');
+    i.textContent = peers.length > 1 ? String(peers.length) : '';
+    i.hidden = peers.length <= 1;
+    dmBarEl.dataset.uid = DM.cur || peers[0];
+  }
+  dmBarEl.appendChild(s);
   dmBarEl.appendChild(i);
-  dmBarEl.dataset.uid = DM.cur || who;
   if (flash && DM.cur) dmPaint(dmThreadOf(DM.cur));
 }
 
@@ -5345,6 +5392,7 @@ window.addEventListener('keydown', function (e) {
 /* 换房间时把私聊状态整个清掉：它属于"这个房间里的这个人" */
 function dmReset() {
   DM.pair.clear(); DM.thread.clear(); DM.unread.clear(); DM.wait.clear(); DM.cur = '';
+  DM.known.clear();
   DM.inc.clear(); DM.draft.clear();
   DM.blobs.forEach(function (v) { if (v && v.url) URL.revokeObjectURL(v.url); });
   DM.blobs.clear();

@@ -790,6 +790,30 @@ Safari 底部工具栏一带露出的就是根元素底色，看起来是一条�
 - `about.html` 的“为什么有人进不了房间”同步改成“房间号被占用 / 群里没有任何人在线 / NAT”，并明确“只要群里还有一个人在线，房主离开或掉线后会自动移交”。
 - 边界：所有成员都离线时房间才自然结束；纯 P2P 没有服务器保存消息，最后一个人不在线时没人能接手。
 
+## 2026-12-16 私聊媒体（M4）
+
+一对一没有"省上行"的问题，所以没套群聊那套三档 + 询价选源，直接一条定向分块通道：
+
+- 帧：`dm-file`（元信息）/ `dm-chunk`（密文块）/ `dm-file-end`。全部带 `to`，只有对手收得到；第三人实测收到的 `dm` 帧数是 0。
+- 加密：每块单独 AES-GCM，IV 用 base64 放帧头，密文放 `data`。为什么不用整份加密再切：分块要和现有 15KB `CHUNK` 对齐，逐块加密还能让"边收边拼"。
+- 图片压单档（1600 / 0.82，超 5MB 退 1280、1024）；视频 50MB 上限；语音走 MediaRecorder，和群聊同一套 MIME 优先级（mp4/aac 优先）。
+- 进度只更新那一个气泡（`dmSinkProg`），不整屏重绘：视频三千多块，全量重绘会把页面拖死。
+- 媒体只在内存（`DM.blobs`，上限 20 份 + revoke），落盘只存"这里有过一张图"的元信息，所以刷新后显示"媒体已失效（不落盘）"。
+
+### 两个坑（都踩过）
+
+1. **Trystero 这层会把对象序列化，ArrayBuffer 会变成 `{}`**。第一版把密文放在 `{ct: ArrayBuffer}` 里发，对方 `crypto.subtle.decrypt` 全部失败；而 `dm-file-end` 一到就"收尾"，于是拼出了一个 18 字节的 blob（内容是 `undefinedundefined`），图片自然解不出来。正确做法是照 `file-chunk` 的路子：二进制当 payload 单独发，帧头塞 `metadata`（`trSend` 里加了 `dm-chunk` 分支）。诊断方法也记一下：`fetch(blobUrl).arrayBuffer()` 看头字节，PNG/WebP 前 8 字节对不上就是拼接坏了。
+2. **`dm-file-end` 不等于"收齐了"**。现在 `dmEndIncoming` 只在 `got >= total` 时才拼，否则等 2.5 秒再看；`dmFinishIncoming` 还会逐个检查 `parts[i]` 是否存在，有空洞直接放弃。
+
+### 视频通话：通了，但没做
+
+`vendor/trystero.min.js` 里有 `addStream / onPeerStream / removeStream / replaceTrack`，实验脚本 `_lab/call.py`（假摄像头）结果是：
+
+- `room.addStream(stream, [peerId])` 定向挂到单个对端成功，返回 `ok`
+- 对方 `onPeerStream` 收到 `audio:live` + `video:live` 两条轨，`<video>` 实际解码 320×180、`currentTime` 在走
+
+也就是说：不需要新连接、不需要服务器、不需要 SFU，一对一的通话是现成的能力。没做的原因是产品侧的东西更多——呼叫/接听/挂断状态机、静音与切换摄像头、来电图与铃声、通话中切后台自动挂断、以及最要紧的一条：**没有 TURN，对称 NAT 下媒体同样打不通**，得先给用户一句能看懂的解释。真要做，建议顺序是：私聊面板里一个"通话"按钮 → 先只有 1v1 音视频 → 通话记录留在私聊线程里（不存视频）。
+
 ## 2026-12-16 公共大厅 + 一键私聊
 
 - 大厅用固定房号 `000000`，随机号是 100000–999999，撞不上；`isLobby(code)` 是唯一判定入口，顶栏文案、二维码弹窗、邀请页标题、`showLastRoom` 全部走它。

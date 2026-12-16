@@ -65,6 +65,20 @@
   --sab:env(safe-area-inset-bottom,0px);
   --sal:env(safe-area-inset-left,0px);
   --sar:env(safe-area-inset-right,0px);
+
+  /* 气泡设计令牌：群聊 .msg .body 与私聊 .dm-m 共用这一份。
+     以前两套数值（群聊 15px/9px 13px、私聊 13.5px/8px 11px，底色一个是纯色
+     一个是渐变），改一处另一边不动，看着像两个产品。现在只改这里。 */
+  --bub-bg-out:#127a68;                    /* 自己发的：一块纯色，不渐变不描边 */
+  --bub-bg-in:var(--surface2);              /* 别人发的 */
+  --bub-line:var(--line);
+  --bub-pad:9px 13px;
+  --bub-font:15px;
+  --bub-line-height:1.5;
+  --bub-shadow:0 1px 2px rgba(0,0,0,.28);
+  --bub-radius:16px;
+  --bub-r-out:18px 18px 6px 18px;           /* 圆角缺口朝自己那一侧 */
+  --bub-r-in:16px 16px 16px 5px;
 }
 @supports (height:100dvh){:root{--vh:100dvh}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -377,16 +391,22 @@ header::before{
 .msg .stack{display:flex;flex-direction:column;min-width:0;max-width:calc(100% - 46px)}
 .msg.me .stack{align-items:flex-end}
 .msg .meta{font-size:11px;color:var(--dim2);margin:0 0 4px;padding:0 5px;display:flex;gap:7px;align-items:baseline}
-.msg .body{
-  border-radius:16px;padding:9px 13px;word-break:break-word;white-space:pre-wrap;
-  max-width:100%;font-size:15px;line-height:1.5;
-  box-shadow:0 1px 2px rgba(0,0,0,.28);
+/* 气泡基础壳：群聊 .msg .body 和私聊 .dm-m 共用这一份。
+   圆角、内边距、字号、行高、阴影全部走 --bub-* 令牌，不再各写一套数值。 */
+.msg .body,.dm-m{
+  border-radius:var(--bub-radius);padding:var(--bub-pad);word-break:break-word;white-space:pre-wrap;
+  max-width:100%;font-size:var(--bub-font);line-height:var(--bub-line-height);
+  box-shadow:var(--bub-shadow);
 }
-.msg.other .body{background:var(--surface2);border:1px solid var(--line);border-radius:16px 16px 16px 5px}
-.msg.me .body{background:#127a68;border:0;border-radius:18px 18px 6px 18px}
+.msg.other .body,.dm-m.in{background:var(--bub-bg-in);border:1px solid var(--bub-line);border-radius:var(--bub-r-in);color:var(--txt)}
 /* 原来是自己消息用青色渐变 + 描边，在黑底上像一块发光的贴纸。
    ins 的对话里自己的消息就是一块纯色（那边是蓝），这里换成本色系的纯青绿，不渐变不描边。 */
-.msg .body.pad0{padding:4px;background:transparent;border:0;box-shadow:none}
+.msg.me .body,.dm-m.out{background:var(--bub-bg-out);border:0;border-radius:var(--bub-r-out);color:#eafff8}
+/* 媒体壳：两边都只留 4px 内边距，内容自己撑满。
+   透明底 / 去描边只对群聊的 .pad0——私聊媒体（含文件卡）本来就在气泡底色里，
+   去掉会给文件卡留一张浮在背景上的裸卡片。 */
+.msg .body.pad0,.dm-m.media{padding:4px}
+.msg .body.pad0,.dm-m.pad0{background:transparent;border:0;box-shadow:none}
 
 /* 连发消息合并 */
 .msg.grp{margin-top:3px}
@@ -452,15 +472,15 @@ header::before{
 @keyframes wv{from{transform:scaleY(.52)}to{transform:scaleY(1.12)}}
 .voice .vdur{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;flex:0 0 auto}
 
-/* 闪照方形占位气泡 */
+/* 闪照方形占位气泡：群聊和私聊共用（私聊的文案更长，会折成两行，所以居中） */
 .flashcard{width:124px;height:124px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;
   background:linear-gradient(155deg,#333b46,#222932);border:1px solid rgba(255,255,255,.075);
-  color:#dfe6f0;font-size:13px;letter-spacing:.5px;transition:transform .12s,background .15s}
+  color:#dfe6f0;font-size:13px;letter-spacing:.5px;text-align:center;transition:transform .12s,background .15s}
 .flashcard .ic{width:23px;height:23px;opacity:.72}
 .flashcard:active{transform:scale(.965);background:linear-gradient(155deg,#3a4450,#252d37)}
 .flashcard.done{background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.05);color:var(--dim2);font-size:12px}
 .flashcard.done .ic{opacity:.42}
-.msg .body.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
+.msg .body.fb,.dm-m.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
 
 /* ============ 输入区（微信形态：左语音 · 中圆角框 · 右发送/+ 互斥） ============ */
 #composer{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:6px calc(10px + var(--sar)) calc(4px + var(--sab)) calc(10px + var(--sal));
@@ -719,7 +739,7 @@ img{-webkit-user-drag:none;user-drag:none}
 
 /* 小屏（iPhone SE / 窄安卓） */
 @media (max-width:375px){
-  .msg .body{font-size:14.5px;padding:8px 12px}
+  .msg .body,.dm-m{font-size:14.5px;padding:8px 12px}
   .msg .stack{max-width:calc(100% - 42px)}
   .msg .av{width:28px;height:28px;font-size:12px}
   .cbtn{width:39px;height:39px}
@@ -1015,10 +1035,11 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   border:1px solid var(--line);white-space:nowrap}
 #dmList{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 4px;
   display:flex;flex-direction:column;gap:8px}
-.dm-m{max-width:78%;padding:8px 11px;border-radius:14px;font-size:13.5px;line-height:1.45;
-  word-break:break-word;white-space:pre-wrap}
-.dm-m.in{align-self:flex-start;background:rgba(255,255,255,.06);color:var(--txt);border-bottom-left-radius:5px}
-.dm-m.out{align-self:flex-end;background:linear-gradient(150deg,#2fae8e,#1d7f68);color:#eafff8;border-bottom-right-radius:5px}
+/* 私聊气泡：底色 / 圆角 / 内边距 / 字号 / 行高 / 阴影全部来自上面的气泡令牌
+   （.msg .body,.dm-m 那一条组合选择器），这里只剩私聊独有的排版：
+   宽度上限和对齐方向。原来那套 14px 圆角、8px 11px、13.5px 已删除。 */
+.dm-m{max-width:78%;align-self:flex-start}
+.dm-m.out{align-self:flex-end}
 .dm-m .t{display:block;margin-top:3px;font-size:10px;opacity:.55}
 /* 送达确认：3 秒没等到对方的 ack，在时间后面挂一个小标记。
    不做重发——只让你知道这条没落地，免得以为发出去了。
@@ -1028,15 +1049,14 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .dm-m.in .t.bad .nf{color:#ff6b6b}
 .dm-m.out .t.bad .nf{color:#fff;text-decoration:underline dotted;text-underline-offset:2px}
 .dm-empty{align-self:center;margin-top:22vh;color:var(--dim2);font-size:12.5px;text-align:center;line-height:1.7}
-/* 私聊里的媒体：气泡直接装内容，不套三层容器 */
-.dm-m.media{padding:4px;overflow:hidden;white-space:normal}
-.dm-m img,.dm-m video{display:block;max-width:min(62vw,260px);max-height:320px;border-radius:11px;
-  background:#000;object-fit:cover}
-.dm-m .voice{padding:7px 8px 5px;min-width:0}
+/* 私聊里的媒体：气泡直接装内容，不套三层容器。
+   尺寸规则不再单独写——媒体节点由 ui/bubble 造，类名就是群聊那套 .pic / .vid，
+   上限只有 .pic / .vid 一份；宽度靠上面 .dm-m 的 78% 兜住。 */
+.dm-m.media{overflow:hidden;white-space:normal}
+.dm-m .voice{padding:6px 9px;min-width:0}
 .dm-m.media .voice{max-width:min(62vw,260px)}
 .dm-m .cap{display:block;padding:5px 7px 2px;font-size:11.5px;opacity:.85;word-break:break-all}
 .dm-m.media .t{text-align:right;padding:2px 6px 2px 0}
-.dm-m.media img,.dm-m.media video{max-width:min(64vw,280px)}
 .dm-m .prog{display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12px;opacity:.8}
 .dm-m .prog i{font-style:normal;height:3px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden;width:64px}
 .dm-m .prog i b{display:block;height:100%;width:0;background:currentColor;transition:width .2s}
@@ -1049,13 +1069,6 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .dm-file .fn b{display:block;font-weight:500;font-size:12.5px;line-height:1.35;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dm-file .fn small{display:block;font-size:10.5px;opacity:.6;margin-top:2px}
-/* 闪照：和群聊一个交互——按住才显示，松手即焚 */
-.dm-flash{display:flex;align-items:center;gap:8px;padding:7px 10px;
-  border:0;background:rgba(255,255,255,.06);color:var(--txt);border-radius:11px;
-  font:inherit;font-size:12.5px;cursor:pointer}
-.dm-m.out .dm-flash{background:rgba(0,0,0,.16);color:#eafff8}
-.dm-flash.done{opacity:.5;cursor:default}
-.dm-flash .ic{width:15px;height:15px}
 /* 撤回墓碑：不占气泡，一行灰字 */
 .dm-recall{align-self:center;max-width:80%;color:var(--dim2);font-size:11.5px;
   text-align:center;padding:2px 0}
@@ -4266,62 +4279,51 @@ function dmPaint(list) {
     var isMedia = m.kind === 'image' || m.kind === 'video' || m.kind === 'voice' || m.kind === 'file';
     var d = document.createElement('div');
     d.className = 'dm-m ' + (m.dir === 'out' ? 'out' : 'in') + (isMedia ? ' media' : '');
+    /* 闪照和群聊一样不套气泡壳：卡片自己就是全部内容 */
+    if (m.once) d.className += ' fb';
     if (m.fid) d.dataset.fid = m.fid;
     if (m.id) d.dataset.mid = m.id;
 
     var bl = m.fid ? DM.blobs.get(m.fid) : null;
     var ready = bl && m.prog === 1;
 
-    /* 闪照优先于普通图片：收到时只给一张卡片，按住才出画面 */
+    /* 闪照优先于普通图片：收到时只给一张卡片，按住才出画面。
+       卡片外观和群聊共用 .flashcard（124×124），只是点按行为不同：
+       群聊由 flashBubbleHTML 那边的逻辑绑，私聊在这里绑 onclick。 */
     if (m.once) {
       var fb = document.createElement('button');
       fb.type = 'button';
       var mineSent = m.dir === 'out';
       var dead = !!m.burned;
-      fb.className = 'dm-flash' + (dead || mineSent ? ' done' : '');
+      fb.className = 'flashcard' + (dead || mineSent ? ' done' : '');
       fb.innerHTML = ic('lock') + '<span>' +
         (dead ? TR('已查看') : (mineSent ? TR('闪照已发送') : TR('闪照 · 按住查看'))) + '</span>';
       if (!dead && !mineSent) {
+        fb.title = TR('点击查看，仅能看一次');
         fb.onclick = function () { dmFlashOpen(m.id); };
       }
       d.appendChild(fb);
     } else if (m.kind === 'file') {
       if (ready) {
-        var card = document.createElement('div');
-        card.className = 'dm-file';
-        var badge = document.createElement('div');
-        badge.className = 'fi';
-        badge.textContent = fileExt(m.name);
-        var meta = document.createElement('div');
-        meta.className = 'fn';
-        var nb = document.createElement('b');
-        nb.textContent = m.name || TR('文件');
-        var ns = document.createElement('small');
-        ns.textContent = bytesText(m.size);
-        meta.appendChild(nb); meta.appendChild(ns);
-        card.appendChild(badge); card.appendChild(meta);
-        card.onclick = function () { dmSaveAs(bl.url, m.name || 'file'); };
-        d.appendChild(card);
+        /* 文件卡的 DOM 在 ui/bubble 里，群聊将来要用也走同一个构造函数 */
+        d.appendChild(bubbleFile({
+          name: m.name, size: m.size,
+          onSave: function () { dmSaveAs(bl.url, m.name || 'file'); }
+        }));
       } else {
         d.appendChild(dmProgNode(m, bl));
       }
     } else if (isMedia && ready) {
+      /* 图片/视频和群聊一样不套气泡底色，内容直接落在会话背景上 */
+      if (m.kind !== 'voice') d.classList.add('pad0');
       if (m.kind === 'image') {
-        var img = document.createElement('img');
-        img.src = bl.url; img.decoding = 'async'; img.loading = 'lazy';
-        img.onclick = function () { dmOpenPic(peer, m.id); };
-        d.appendChild(img);
+        /* 点击行为留在私聊这一侧：双指放大 / 保存原图那套是私聊自己的 */
+        d.appendChild(bubbleImg(bl.url, function () { dmOpenPic(peer, m.id); }));
       } else if (m.kind === 'video') {
-        var vd = document.createElement('video');
-        vd.src = bl.url; vd.controls = true; vd.playsInline = true; vd.preload = 'metadata';
-        /* 和群聊一样声明内联播放：iOS 否则会抢全屏，x5-* 给安卓微信/QQ 内核 */
-        vd.setAttribute('playsinline', ''); vd.setAttribute('webkit-playsinline', '');
-        vd.setAttribute('x5-playsinline', ''); vd.setAttribute('x5-video-player-type', 'h5');
-        vd.setAttribute('disableRemotePlayback', '');
-        d.appendChild(vd);
+        d.appendChild(bubbleVideo(bl.url));
       } else {
         /* 语音和群聊共用同一个播放器（波形 + 时长），不再用浏览器原生 audio 控件 */
-        d.appendChild(voicePlayer(bl.url, m.dur || 0));
+        d.appendChild(bubbleVoice(bl.url, m.dur || 0));
       }
     } else if (isMedia) {
       /* 没传完，或者本机已经没有这份 blob（私聊媒体不落盘，刷新就没了） */
@@ -6969,29 +6971,23 @@ function attachMedia(el, kind, blob, mime, dur, meta) {
 
   if (kind === 'image') {
     body.classList.add('pad0');
-    var img = document.createElement('img');
-    img.className = 'pic'; img.loading = 'lazy'; img.src = url;
-    img.onclick = function () {
+    /* 节点在 ui/bubble 里造（.pic + lazy/async），点击行为仍是群聊自己的
+       openPreview（带 rec 的 hd/full 参数），所以回调从这儿传进去 */
+    var img = bubbleImg(url, function () {
       openPreview(rec.fullUrl || url, {
         fid: el.dataset.fid, mid: mid,
         hd: !!rec.hasHd, full: !!rec.hasFull, tier: rec.hdTier || 0
       });
-    };
+    });
     var wrap = document.createElement('div');
     wrap.className = 'pic-wrap';
     wrap.appendChild(img);
     body.appendChild(wrap);
   } else if (kind === 'video') {
     body.classList.add('pad0');
-    var v = document.createElement('video');
-    v.className = 'vid'; v.src = url; v.controls = true; v.preload = 'metadata';
-    /* iOS 必须声明内联播放，否则会抢全屏播放器；x5-* 给安卓微信/QQ 内核 */
-    v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
-    v.setAttribute('x5-playsinline', ''); v.setAttribute('x5-video-player-type', 'h5');
-    v.setAttribute('disableRemotePlayback', '');
-    body.appendChild(v);
+    body.appendChild(bubbleVideo(url));
   } else if (kind === 'voice') {
-    var vp = voicePlayer(url, dur);
+    var vp = bubbleVoice(url, dur);
     rec.audio = vp._audio;
     body.appendChild(vp);
   } else {

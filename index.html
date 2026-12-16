@@ -5223,12 +5223,12 @@ function callMediaHint(e) {
   }
   if (n === 'OverconstrainedError') return '摄像头不支持需要的分辨率';
   if (n === 'SecurityError') return '页面不是安全连接（https），浏览器禁止访问摄像头';
-  /* iOS 从后台/锁屏恢复接听时，媒体会话还没激活，Safari 会短暂抛 InvalidStateError。
-     callMediaWithRetry 会自动重试；走到这里说明重试也失败了，提示用户手动再点一次。 */
+  /* WebKit 源码：getUserMedia 抛 InvalidStateError 的唯一原因是 document 不是 fully active
+     （页面还在后台/从 bfcache 恢复）。这不是权限问题，重试取流也没用。 */
   if (n === 'InvalidStateError') {
     return ios
-      ? '摄像头还没就绪（刚从后台恢复），请再点一次接听'
-      : '摄像头状态异常，请刷新页面后重试';
+      ? '页面还没完全回到前台。请先切回这个页面，再点接听；如果一直不行，下拉刷新后再试'
+      : '页面状态异常，请刷新页面后重试';
   }
   return '打不开摄像头/麦克风：' + (n || (e && e.message) || '未知原因');
 }
@@ -5265,42 +5265,49 @@ function callMedia() {
   });
 }
 
-/* iOS Safari 的一个坑：页面从后台/锁屏恢复的瞬间，媒体会话还没重新激活，
-   这时 getUserMedia 会抛 InvalidStateError（不是权限问题，是状态没就绪）。
-   这类错误是暂时性的，等页面完全可见再隔一小会儿重试通常就成了。
-   权限拒绝、没设备、不支持这些重试也没用，直接放行给 callFail 显示具体原因。 */
-function callMediaRetry(tries) {
-  tries = tries == null ? 2 : tries;
-  return callMedia().catch(function (e) {
+/* WebKit 源码(r251746)：getUserMedia 抛 InvalidStateError 的唯一原因是
+   document is not fully active（页面还在后台 / 从 bfcache 恢复中）。
+   这不是"媒体没就绪"，靠 setTimeout 干等重试没用——document 没激活时取几次都是这个错。
+   requestAnimationFrame 只在页面可见且真正激活时才回调，是"document fully active"
+   最可靠的信号。所以正确做法是：先等 rAF 确认页面活着，再取流；万一还是撞上
+   InvalidStateError（恢复竞态），再等一次 rAF 取一次。iOS 上反复 getUserMedia 会让
+   旧流失效(quickmeet#18)，所以最多两次，不做 3 连击。 */
+function callWhenActive() {
+  return new Promise(function (resolve) {
+    var settled = false;
+    function cleanup() {
+      document.removeEventListener('visibilitychange', chk);
+      window.removeEventListener('pageshow', chk);
+    }
+    /* 两帧 rAF：第一帧确保 document 激活、第二帧确保渲染稳定，再放行取流 */
+    function fire() {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { resolve(); });
+      });
+    }
+    function chk() {
+      if (document.visibilityState === 'visible' && !document.hidden) fire();
+    }
+    document.addEventListener('visibilitychange', chk);
+    window.addEventListener('pageshow', chk);
+    chk();               /* 已在前台就立刻走 rAF，尽量保住用户手势 */
+    setTimeout(fire, 2500); /* 兜底：rAF 一直不来也放行，让 getUserMedia 给出真实结果 */
+  });
+}
+
+function callMediaRetry() {
+  return callWhenActive().then(function () {
+    return callMedia();
+  }).catch(function (e) {
     var n = (e && e.name) || '';
-    var transient = (n === 'InvalidStateError' || n === 'AbortError' || n === 'NotReadableError');
-    if (!transient || tries <= 0 || CALL.st === 'idle') throw e;
-    console.warn('[call] ' + n + '，等待媒体就绪后重试（剩 ' + tries + ' 次）');
-    return new Promise(function (resolve, reject) {
-      function go() {
-        setTimeout(function () { callMediaRetry(tries - 1).then(resolve, reject); }, 400);
-      }
-      /* 页面还藏着就先等回到前台，避免刚唤醒时媒体子系统还没起来 */
-      if (document.hidden) {
-        var done = false;
-        var onVis = function () {
-          if (document.hidden || done) return;
-          done = true;
-          document.removeEventListener('visibilitychange', onVis);
-          go();
-        };
-        document.addEventListener('visibilitychange', onVis);
-        /* 兜底：visible 一直不来也不能卡死，1.5 秒后照常试一次 */
-        setTimeout(function () {
-          if (done) return;
-          done = true;
-          document.removeEventListener('visibilitychange', onVis);
-          go();
-        }, 1500);
-      } else {
-        go();
-      }
-    });
+    /* 只有 document 激活竞态导致的 InvalidStateError 值得再等一次；
+       权限拒绝/没设备/不支持重试也没用，交给 callFail 说人话 */
+    if (n !== 'InvalidStateError' || CALL.st === 'idle') throw e;
+    console.warn('[call] document 恢复竞态导致 InvalidStateError，等页面完全激活后再取一次');
+    return callWhenActive().then(function () { return callMedia(); });
   });
 }
 

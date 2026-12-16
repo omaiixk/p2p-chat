@@ -1070,3 +1070,22 @@ TURN 不是"帮打洞"，是"打不通就替你转发"。所以它一定得有�
 顺带把 `.set-grab` 存在时 `.sheet::before` 那根多余横条的规则保留（上一轮修的），两者不冲突。
 
 验证 `_lab/netdrag.py`：连接状态弹窗点遮罩关、拖 200px 关、轻拖 30px 回弹不关且 transform 清零、关闭按钮仍可用；设置弹窗遮罩 + 拖拽 + 回弹回归全过。
+
+## 底部抽屉外壳组件化：sheetOf / SHEETS
+
+设置、连接状态、群公告三个弹窗现在共用同一个外壳组件，**手感、开合、遮罩、把手只改一处**。
+
+改造前的真实状况是三份：设置一份手势、公告一份手势、连接状态一份都没有（只有关闭按钮）。每加一个弹窗就复制一遍，改一次手感要改三处还总漏——上一轮连接状态"不能拖动关闭"就是这么来的。
+
+`sheetOf(id)` 返回 `{open, close, isOpen, el, sheet}`，统一负责：
+- **把手自动插入**：页面里不再各写 `<div class="set-grab">`，外壳检测到没有就补一个，配 `.sheet:has(.set-grab)::before{content:none}` 保证只有一条横条；
+- **下拽手势**：只认把手 / 标题 / 外壳本身，只往下跟手，过 84px 收起否则回弹清零；
+- **遮罩点击关闭**；
+- **`[data-close]` 声明式关闭按钮**，不用再给每个弹窗绑 onclick；
+- **开合时重置 transform/opacity/transition/animation**，`fitSafe()` 安全区，`.set-body` 滚动归零。
+
+业务侧只剩各自的内容准备：`openSettings` 填表单后 `SHEETS.set.open()`，公告填完文本后 `SHEETS.notice.open()`，保存后 `SHEETS.notice.close()`。所有散落的 `classList.add/remove('on')` 直改已清零。
+
+附带收益：群公告弹窗以前只能拽把手、不能点遮罩，现在和其它两个一致。
+
+验证 `_lab/sheets.py`：三个弹窗各自的打开、把手唯一、遮罩关、拖拽关、轻拖回弹且位移清零、关闭按钮，以及公告保存后自动关闭并渲染到公告条（`_lab/ntcheck.py` 复核 `S.notice` 与 DOM 文本）。

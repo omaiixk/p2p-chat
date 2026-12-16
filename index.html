@@ -1368,7 +1368,6 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 <!-- ================= 设置 ================= -->
 <div class="modal" id="modalSet">
   <div class="sheet set">
-    <div class="set-grab" id="setGrab"><i></i></div>
     <div class="set-hd"><h3>设置</h3></div>
     <div class="set-body">
 
@@ -1416,7 +1415,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     </div>
     <div class="set-ft">
       <button class="sbtn" id="cfgSave">保存</button>
-      <button class="sbtn ghost" id="cfgClose">关闭</button>
+      <button class="sbtn ghost" id="cfgClose" data-close>关闭</button>
     </div>
   </div>
 </div>
@@ -1424,10 +1423,9 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 <!-- ================= 连接状态 ================= -->
 <div class="modal" id="modalNet">
   <div class="sheet">
-    <div class="set-grab" id="netGrab"><i></i></div>
     <h3>连接状态</h3>
     <div id="netBody" style="font-size:13px;line-height:1.7"></div>
-    <button class="sbtn ghost" id="netClose">关闭</button>
+    <button class="sbtn ghost" id="netClose" data-close>关闭</button>
   </div>
 </div>
 
@@ -1435,7 +1433,6 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 <input type="file" id="ntFile" accept="image/*" hidden>
 <div class="modal" id="modalNotice">
   <div class="sheet nt">
-    <div class="set-grab" id="ntGrab"><i></i></div>
     <h3>群公告</h3>
     <label>新进来的人一进门就会看到这段说明
       <textarea id="ntText" rows="5" maxlength="300" spellcheck="false" placeholder="例如：这个房间是临时用的，只聊正事；晚 12 点散房，别发隐私内容。"></textarea>
@@ -1448,7 +1445,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <div class="nt-count"><span data-dyn id="ntLeft">0 / 300</span></div>
     <button class="sbtn" id="ntSave">保存并推送</button>
     <button class="sbtn ghost" id="ntClear">清空公告</button>
-    <button class="sbtn ghost" id="ntClose">取消</button>
+    <button class="sbtn ghost" id="ntClose" data-close>取消</button>
   </div>
 </div>
 
@@ -2736,7 +2733,7 @@ if (_privBtn) _privBtn.onclick = startPrivateFromLobby;
    大厅里本来就待在大厅，这一组在 syncChrome 里隐藏。 */
 $('#btnBackLobby').onclick = function () {
   if (!confirm(TR('回公共大厅？会离开当前房间。'))) return;
-  $('#modalSet').classList.remove('on');
+  SHEETS.set.close();
   enterRoomByReload(LOBBY_CODE);
 };
 
@@ -3008,7 +3005,7 @@ function openNetPanel() {
   var b = $('#netBody');
   if (!b) return;
   b.innerHTML = netPanelHTML();
-  $('#modalNet').classList.add('on');
+  SHEETS.net.open();
 }
 function updateHeader() {
   var n = S.members.size || 1;
@@ -3339,8 +3336,7 @@ function openNoticeEditor() {
   NT_HD = S.noticeHd || '';
   NT_KEEP_HD = !!(S.noticeHdId && S.noticeImg);
   ntCount(); ntImgUI();
-  $('#modalNotice').classList.add('on');
-  fitSafe();
+  SHEETS.notice.open();
   setTimeout(function () { try { t.focus(); } catch (e) {} }, 180);
 }
 function ntCount() {
@@ -3376,40 +3372,6 @@ $('#ntFile').onchange = function (e) {
 };
 $('#ntDelImg').onclick = function () { NT_IMG = ''; NT_HD = ''; NT_KEEP_HD = false; ntImgUI(); };
 
-$('#ntClose').onclick = function () { $('#modalNotice').classList.remove('on'); };
-/* 手机端：从顶部横条往下拽，整张跟着走，松手过 84px 就收起。和设置面板同一套手感，
-   只是这里没有分段滚动区，所以只认那一条把手。 */
-(function () {
-  var modal = $('#modalNotice'), sh = modal.querySelector('.sheet'), grab = $('#ntGrab');
-  if (!grab) return;
-  var py = 0, dy = 0, drag = false;
-  grab.addEventListener('pointerdown', function (e) {
-    drag = true; py = e.clientY; dy = 0;
-    sh.style.animation = 'none';
-    sh.style.transition = 'none';
-    try { grab.setPointerCapture(e.pointerId); } catch (_) {}
-  });
-  grab.addEventListener('pointermove', function (e) {
-    if (!drag) return;
-    dy = Math.max(0, e.clientY - py);
-    if (dy > 0) {
-      sh.style.transform = 'translateY(' + dy + 'px)';
-      sh.style.opacity = String(Math.max(.55, 1 - dy / 500));
-    }
-  });
-  function done() {
-    if (!drag) return;
-    drag = false;
-    sh.style.transition = '';
-    sh.style.animation = '';
-    sh.style.transform = '';
-    sh.style.opacity = '';
-    if (dy > 84) modal.classList.remove('on');
-    dy = 0;
-  }
-  grab.addEventListener('pointerup', done);
-  grab.addEventListener('pointercancel', done);
-})();
 $('#ntSave').onclick = function () {
   if (!S.joined) return;
   var v = $('#ntText').value.replace(/^\s+|\s+$/g, '').slice(0, NT_MAX);
@@ -3427,7 +3389,7 @@ $('#ntSave').onclick = function () {
     S.noticeHdId = ''; S.noticeHdBlob = null; S.noticeHdTier = 0;
   }
   noticeStore(v, NT_IMG, NT_HD, S.noticeHdId);
-  $('#modalNotice').classList.remove('on');
+  SHEETS.notice.close();
   renderNotice();
   routeSend({ t: 'notice', text: v, img: NT_IMG, nid: S.noticeHdId,
               nrev: S.noticeRev, nts: S.noticeTs, nby: S.noticeBy });
@@ -3440,7 +3402,7 @@ $('#ntClear').onclick = function () {
   S.noticeHdBlob = null; S.noticeHdTier = 0;
   S.notice = ''; S.noticeImg = ''; S.noticeHd = ''; S.noticeHdId = ''; NT_IMG = ''; NT_HD = ''; NT_KEEP_HD = false;
   noticeStore('', '', '', '');
-  $('#modalNotice').classList.remove('on');
+  SHEETS.notice.close();
   renderNotice();
   routeSend({ t: 'notice', text: '', img: '', nid: '', nrev: S.noticeRev, nts: S.noticeTs, nby: S.noticeBy });
   broadcastSnap();
@@ -5009,7 +4971,6 @@ function sendText() {
 }
 $('#btnSend').onclick = sendText;
 $('#hdInfo').onclick = openNetPanel;
-$('#netClose').onclick = function () { $('#modalNet').classList.remove('on'); };
 
 /* ================= 附件：动作注册表 ================= */
 /* 托盘里的每一项都是一条注册：id / 文案 / 图标 / 何时可见 / 干什么。
@@ -7876,44 +7837,60 @@ function openSettings() {
   $('#cfgHist').checked = histEnabled();
   fillTurnForm();
   updateRelayInfo();
-  var sh = document.querySelector('#modalSet .sheet');
-  if (sh) { sh.style.transform = ''; sh.style.opacity = ''; }
-  $('#modalSet').classList.add('on');
-  fitSafe();
-  var sb = document.querySelector('#modalSet .set-body');
-  if (sb) sb.scrollTop = 0;              /* 显示之后再归零：display:none 时设了不生效 */
+  SHEETS.set.open();
 }
 $('#btnSet1').onclick = openSettings;
 $('#btnSet2').onclick = openSettings;
-function closeSet() {
-  var sh = document.querySelector('#modalSet .sheet');
-  if (sh) { sh.style.transform = ''; sh.style.opacity = ''; }
-  $('#modalSet').classList.remove('on');
-}
-$('#cfgClose').onclick = closeSet;
-/* 底部抽屉通用手势：拽顶部把手/标题往下推，松手过 84px 收起；点遮罩也能关。
-   设置和连接状态共用这一份，别各写一套——之前连接状态只有"关闭"按钮，
-   就是因为这套手势当初写死在设置弹窗里。 */
-function sheetDismiss(modal, onClose) {
-  if (!modal) return;
+function closeSet() { SHEETS.set.close(); }
+/* ================= 底部抽屉外壳（组件） =================
+   设置 / 连接状态 / 群公告共用这一份：把手、下拽手势、遮罩关闭、开合、安全区、滚动归零。
+   之前是三份——设置一份、公告一份、连接状态干脆没有，每加一个弹窗就复制一遍，
+   改手感要改三处还总漏。现在只改这里。
+   用法：SHEETS.net.open() / .close() / .isOpen()；关闭按钮写 data-close 即可，不必再绑事件。 */
+function sheetOf(id) {
+  var modal = document.getElementById(id);
+  if (!modal) return null;
   var sh = modal.querySelector('.sheet');
-  if (!sh) return;
-  var grab = sh.querySelector('.set-grab'),
-      hd = sh.querySelector('.set-hd') || sh.querySelector('h3');
+  var api = {
+    el: modal, sheet: sh,
+    isOpen: function () { return modal.classList.contains('on'); },
+    open: function () {
+      reset();
+      modal.classList.add('on');
+      fitSafe();
+      var sb = sh.querySelector('.set-body');
+      if (sb) sb.scrollTop = 0;   /* 显示之后再归零：display:none 时设了不生效 */
+    },
+    close: function () { reset(); modal.classList.remove('on'); }
+  };
+  function reset() {
+    sh.style.transition = ''; sh.style.animation = '';
+    sh.style.transform = ''; sh.style.opacity = '';
+  }
+  /* 把手由外壳统一补，页面里不用各写一遍 <div class="set-grab"> */
+  var grab = sh.querySelector('.set-grab');
+  if (!grab) {
+    grab = document.createElement('div');
+    grab.className = 'set-grab';
+    grab.innerHTML = '<i></i>';
+    sh.insertBefore(grab, sh.firstChild);
+  }
+  var hd = sh.querySelector('.set-hd') || sh.querySelector('h3');
   var py = 0, dy = 0, drag = false;
   function inTop(e) {
-    return (grab && (e.target === grab || grab.contains(e.target)))
+    return e.target === grab || grab.contains(e.target)
         || (hd && (e.target === hd || hd.contains(e.target)))
         || e.target === sh;
   }
   sh.addEventListener('pointerdown', function (e) {
     if (!inTop(e)) return;
-    drag = true; py = e.clientY; dy = 0; sh.style.transition = 'none';
-    try { (grab || sh).setPointerCapture(e.pointerId); } catch (_) {}
+    drag = true; py = e.clientY; dy = 0;
+    sh.style.transition = 'none'; sh.style.animation = 'none';
+    try { grab.setPointerCapture(e.pointerId); } catch (_) {}
   });
   sh.addEventListener('pointermove', function (e) {
     if (!drag) return;
-    dy = Math.max(0, e.clientY - py);      /* 只允许往下拽，往上不跟手 */
+    dy = Math.max(0, e.clientY - py);       /* 只往下跟手，往上不动 */
     if (dy > 0) {
       sh.style.transform = 'translateY(' + dy + 'px)';
       sh.style.opacity = String(Math.max(.55, 1 - dy / 500));
@@ -7922,21 +7899,22 @@ function sheetDismiss(modal, onClose) {
   function done() {
     if (!drag) return;
     drag = false;
-    sh.style.transition = '';
-    if (dy > 84) onClose();
-    else { sh.style.transform = ''; sh.style.opacity = ''; }
+    if (dy > 84) api.close(); else reset();
     dy = 0;
   }
   sh.addEventListener('pointerup', done);
   sh.addEventListener('pointercancel', done);
-  modal.addEventListener('click', function (e) { if (e.target === modal) onClose(); });
+  modal.addEventListener('click', function (e) { if (e.target === modal) api.close(); });
+  Array.prototype.forEach.call(modal.querySelectorAll('[data-close]'), function (b) {
+    b.onclick = function () { api.close(); };
+  });
+  return api;
 }
-sheetDismiss($('#modalSet'), closeSet);
-sheetDismiss($('#modalNet'), function () {
-  var sh = document.querySelector('#modalNet .sheet');
-  if (sh) { sh.style.transform = ''; sh.style.opacity = ''; }
-  $('#modalNet').classList.remove('on');
-});
+var SHEETS = {
+  set: sheetOf('modalSet'),
+  net: sheetOf('modalNet'),
+  notice: sheetOf('modalNotice')
+};
 /* 语言：点一下就切，不刷新、不重建连接，只把界面文案换一遍 */
 $('#langPick').onclick = function (e) {
   var b = e.target.closest('button[data-lang]');
@@ -7945,7 +7923,7 @@ $('#langPick').onclick = function (e) {
   if (S.joined) { fillNick($('#nick').value); }
   /* 探测结果和默认说明是自己拼的 HTML（data-dyn，跳过 applyI18n），
      所以面板开着时得立刻重排一次 */
-  if ($('#modalSet').classList.contains('on')) fillTurnForm();
+  if (SHEETS.set.isOpen()) fillTurnForm();
 };
 /* 自检用的是"框里现在的内容"而不是已保存的：先试再存，顺序不该卡人 */
 $('#btnTurnTest').onclick = function () {
@@ -8383,7 +8361,7 @@ function rerenderWithSpin(btn) {
   rerenderChat();
 }
 $('#btnRerender').onclick = function () {
-  $('#modalSet').classList.remove('on');
+  SHEETS.set.close();
   rerenderChat();
 };
 $('#btnRefresh').onclick = function (e) { e.stopPropagation(); rerenderWithSpin(this); };

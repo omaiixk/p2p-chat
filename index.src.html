@@ -548,7 +548,12 @@ html.ios #composer.tray-on{padding-bottom:2px}
 #recBar{display:none;align-items:center;gap:10px;padding:10px 16px;background:rgba(20,16,16,.95);border-top:1px solid rgba(226,100,79,.2);color:var(--danger);font-size:13px}
 #recBar.on{display:flex}
 #recBar .dot{width:8px;height:8px;border-radius:50%;background:var(--danger);animation:pulse 1.3s infinite}
-#recBar .end{margin-left:auto;padding:8px 16px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);color:var(--txt);font-size:13px}
+#recBar .end,#dmRecBar .end{margin-left:auto;padding:8px 16px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);color:var(--txt);font-size:13px}
+/* 私聊的录音条和群聊长得一样，只是挪到私聊面板里 */
+#dmRecBar{display:none;align-items:center;gap:10px;padding:10px 16px;
+  background:rgba(20,16,16,.95);border-top:1px solid rgba(226,100,79,.2);color:var(--danger);font-size:13px}
+#dmRecBar.on{display:flex}
+#dmRecBar .dot{width:8px;height:8px;border-radius:50%;background:var(--danger);animation:pulse 1.3s infinite}
 
 /* ============ 弹层 ============ */
 .modal{position:fixed;inset:0;background:rgba(3,5,8,.66);display:none;align-items:flex-end;justify-content:center;z-index:60;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
@@ -1397,6 +1402,13 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <span class="dm-fp" id="dmFp" hidden></span>
   </div>
   <div data-dyn id="dmList"></div>
+
+  <div id="dmRecBar">
+    <span class="dot"></span>
+    <span>录音中 <b data-dyn id="dmRecTime">0:00</b></span>
+    <button class="end" id="dmRecEnd" type="button">结束</button>
+  </div>
+
   <div class="dm-in" id="dmIn">
     <button class="cbtn" id="dmMic" aria-label="录音"><svg class="ic"><use href="#i-mic"/></svg></button>
     <div class="cin">
@@ -4606,68 +4618,30 @@ function dmSinkProg(uid, fid, r) {
 }
 
 /* ---------- 私聊媒体入口：一个「+」托盘，图片 / 闪照 / 视频 / 文件 ---------- */
-/* 录音改成和群聊一样的形态：输入框左边一个常驻麦克风键，点了变红，再点一下发出去。
-   原来的「语音」格子还在托盘里，同一条逻辑（两个入口共用）。 */
-var dmRec = null, dmRecChunks = [], dmRecStart = 0, dmRecStream = null;
-var dmRecBtns = [];      /* 有几个入口就登记几个：左键和托盘格子 */
-
-function dmRecBtn(btn) {
-  if (!btn) return;
-  if (dmRecBtns.indexOf(btn) < 0) dmRecBtns.push(btn);
-}
-/* 只有一个地方能改录音态：新增入口时不用再到处找 classList */
-function dmRecState(on) {
-  dmRecBtns.forEach(function (b) {
-    if (!b) return;
-    b.classList.toggle('rec', !!on);
-    /* 托盘格子才有文字标签（<span class="box">图标</span><span>文字</span>），左键没有 */
-    var label = b.querySelector('span:last-child:not(.box)');
-    if (label) label.textContent = TR(on ? '停止' : '语音');
-  });
-}
-
-function dmRecToggle(btn) {
-  dmRecBtn(btn);
-  if (dmRec) {
-    try { if (dmRec.state !== 'inactive') dmRec.stop(); } catch (e) {}
-    return;
-  }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-    return toast(TR('这个浏览器不能录音'));
-  }
-  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-    .then(function (stream) {
-      var prefer = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
-      var mime = '';
-      for (var i = 0; i < prefer.length; i++) {
-        if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(prefer[i])) { mime = prefer[i]; break; }
-      }
-      dmRecChunks = []; dmRecStream = stream;
-      try {
-        dmRec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 });
-      } catch (e) {
-        stream.getTracks().forEach(function (t) { t.stop(); });
-        return toast(TR('录音开不了，检查一下麦克风'));
-      }
-      dmRec.ondataavailable = function (e) { if (e.data && e.data.size) dmRecChunks.push(e.data); };
-      dmRec.onstop = function () {
-        dmRecStream.getTracks().forEach(function (t) { t.stop(); });
-        var type = (dmRec && dmRec.mimeType) || 'audio/webm';
-        var ms = Date.now() - dmRecStart;
-        var blob = new Blob(dmRecChunks, { type: type });
-        dmRecChunks = []; dmRec = null; dmRecStream = null;
-        dmRecState(false);
-        if (ms < 600 || blob.size < 800) return toast(TR('录音太短'));
-        dmSendMedia('voice', new File([blob], 'voice', { type: type }));
-      };
-      dmRecStart = Date.now();
-      dmRec.start(250);
-      buzz(18);
-      dmRecState(true);
-    })
-    .catch(function (e) {
-      toast(TR('无法获取麦克风') + '：' + (e && e.name === 'NotAllowedError' ? TR('权限被拒绝') : ((e && e.message) || e)));
+/* 录音跟群聊共用 src/ui/recorder.js：左边常驻麦克风 + 托盘里的「语音」格子是同一条逻辑，
+   计时条（红点 + 秒数 + 60 秒上限）也一样，不再两套各写一遍。 */
+var REC_D = mountRecorder({
+  bar: 'dmRecBar',
+  kbps: 24,
+  maxSeconds: 60,
+  onDone: function (file, ms) { dmSendMedia('voice', file); }
+});
+REC_D.bind(document.getElementById('dmMic'));
+document.getElementById('dmRecEnd').onclick = function () { REC_D.stop(); };
+/* 录音态：托盘格子除了变红，文案也要在「语音 / 停止」之间切（左键没有文字，跳过） */
+REC_D.state = (function (base) {
+  return function (on) {
+    base(on);
+    REC_D.btns.forEach(function (b) {
+      var label = b.querySelector && b.querySelector('span:last-child:not(.box)');
+      if (label) label.textContent = TR(on ? '停止' : '语音');
     });
+  };
+})(REC_D.state);
+/* 兼容调用点：托盘 onAct 传进来的是被点那个格子 */
+function dmRecToggle(btn) {
+  if (btn && btn.id !== 'dmMic') REC_D.bind(btn);
+  REC_D.toggle();
 }
 
 /* 私聊的附件托盘：跟群聊是同一个组件，只是表不一样（有语音、文件，没有拍摄） */
@@ -4712,7 +4686,6 @@ var CX_D = mountComposer({
 function dmTraySet(on) { CX_D.trayOpen(on); }
 
 /* 输入框左边那个麦克风：和群聊 #btnMic 同款形态 */
-$('#dmMic').onclick = function (e) { e.stopPropagation(); dmRecToggle(this); };
 
 (function () {
   var fileEl = $('#dmFile');
@@ -5462,7 +5435,7 @@ function dmReset() {
   if (dmSwitchEl) dmSwitchEl.hidden = true;
   dmStatStop();
   dmTraySet(false);
-  if (dmRec) { try { dmRec.stop(); } catch (e) {} }
+  REC_D.abort();
 }
 
 /* 换房间用整页重载：连接、成员、媒体缓存、列表 DOM 一次性归零，
@@ -7061,71 +7034,23 @@ function voicePlayer(url, dur) {
   return wrap;
 }
 
-/* ================= 录音 ================= */
-var rec = null, recChunks = [], recStart = 0, recTimer = null;
-
-$('#btnMic').onclick = function () { toggleRec(); };
-$('#btnRecEnd').onclick = function () { stopRec(); };
-
-function toggleRec() {
-  if (rec) return stopRec();
-  if (!S.joined) return toast(TXT_REBUILD);
-  startRec();
-}
-
-function startRec() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-    return toast('这个浏览器不能录音');
-  }
-  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-    .then(function (stream) {
-      /* mp4/aac 在 iOS、安卓两端都能直接解，webm 只是兜底 */
-      var prefer = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
-      var mime = '';
-      for (var i = 0; i < prefer.length; i++) {
-        if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(prefer[i])) { mime = prefer[i]; break; }
-      }
-      recChunks = [];
-      try {
-        rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 });
-      } catch (e) {
-        stream.getTracks().forEach(function (t) { t.stop(); });
-        return toast('录音开不了，检查一下麦克风');
-      }
-      rec.ondataavailable = function (e) { if (e.data && e.data.size) recChunks.push(e.data); };
-      rec.onstop = function () {
-        stream.getTracks().forEach(function (t) { t.stop(); });
-        var type = rec.mimeType || 'audio/webm';
-        var ms = Date.now() - recStart;
-        var blob = new Blob(recChunks, { type: type });
-        recChunks = []; rec = null;
-        clearInterval(recTimer);
-        $('#recBar').classList.remove('on');
-        $('#btnMic').classList.remove('rec');
-        if (ms < 600 || blob.size < 800) return toast('录音太短');
-        var f = new File([blob], 'voice', { type: type });
-        enqueue(f, 'voice', { dur: ms });
-      };
-      recStart = Date.now();
-      rec.start(250);
-      buzz(18);
-      $('#recBar').classList.add('on');
-      $('#btnMic').classList.add('rec');
-      recTimer = setInterval(function () {
-        var s = Math.floor((Date.now() - recStart) / 1000);
-        $('#recTime').textContent = fmtDur(s * 1000);
-        if (s >= 60) stopRec();
-      }, 200);
-    })
-    .catch(function (e) {
-      toast('无法获取麦克风：' + (e && e.name === 'NotAllowedError' ? TR('权限被拒绝') : (e && e.message || e)));
-    });
-}
-
-function stopRec() {
-  buzz(10);
-  try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
-}
+/* ================= 录音 =================
+   行为和私聊共用 src/ui/recorder.js。这条转发口只是为了不动散落在别处的调用点。 */
+var REC_G = mountRecorder({
+  bar: 'recBar',
+  kbps: 24,
+  maxSeconds: 60,
+  canStart: function () {
+    if (!S.joined) { toast(TXT_REBUILD); return false; }
+    return true;
+  },
+  onDone: function (file, ms) { enqueue(file, 'voice', { dur: ms }); }
+});
+REC_G.bind($('#btnMic'));
+$('#btnRecEnd').onclick = function () { REC_G.stop(); };
+function startRec() { REC_G.startRec(); }
+function stopRec() { REC_G.stop(); }
+function toggleRec() { REC_G.toggle(); }
 
 /* ================= 闪照（QQ 风格：气泡常驻，看一次即焚） ================= */
 var flashFid = null, flashIv = null, flashOwn = false;

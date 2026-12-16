@@ -105,6 +105,7 @@ node build.js --probe  # → _probe/index.html 线上 E2E，带 noindex
 ```
 src/ui/sheet.js      底部抽屉外壳：设置 / 连接状态 / 群公告共用
 src/ui/composer.js   输入行 + 附件托盘：群聊和私聊共用（自动高度、发送键亮暗、托盘开合与渲染）
+src/ui/recorder.js   录音：麦克风键、计时条、60 秒上限、码率、提示文案两边共用
 ```
 
 发布构建会**断言**产物里不含 `__p2p` / `__guard` / `DEV_TOOLS`，漏一处就退出非零，`push.sh` 也会先跑这一步再推。`index.dev.html` 和 `_probe/` 都在 `.gitignore` 里，不会进仓库。

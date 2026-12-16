@@ -1422,3 +1422,17 @@ DOM 也跟着改成同一套：`.dm-in` 里加 `<div class="cin">` 包住输入�
 **踩坑**：改的时候漏了函数末尾的 `.catch(...)` 和闭合 `}`，产物直接 `Unexpected token ')'`，页面整个起不来。教训：替换函数体时一定要把函数尾部的尾巴一起带上。
 
 **验证**：`/tmp/dmmic.py`——左键 42×42 圆形；点一下变红、再点一下红色消失且发出语音气泡；对方线程收到 `kind:voice prog:1`；托盘格子和左键录音态双向同步。`_lab/dm3.py`（图片/语音/视频送达）、`_lab/final.py`、`/tmp/cx.py` 回归通过。
+
+## 录音抽成公共组件（2026-12-16）
+
+**问题**：上一版只把私聊的麦克风键挪到了输入框左边，但录音本体还是两套。群聊那条有计时条（红点 + `录音中 0:00` + 结束键）和 60 秒自动停，私聊只有变红；码率一边 16kbps 一边 24kbps。
+
+**做法**：新开 `src/ui/recorder.js`，`mountRecorder(spec)`，参数 `bar` / `kbps` / `maxSeconds` / `canStart` / `onDone(file, ms)`。实例方法 `bind(btn)`（一个录音器可以挂多个入口，录音态同步）、`toggle()` / `stop()` / `startRec()` / `abort()`。`state(on)` 一个出口管按钮 `.rec` + 计时条 `.on` + 计时器，`tick()` 走秒。
+
+- 群聊：`REC_G = mountRecorder({bar:'recBar', kbps:24, maxSeconds:60, canStart, onDone:enqueue})`，绑 `#btnMic`，`#btnRecEnd` 点 `stop()`。`startRec` / `stopRec` / `toggleRec` 保留为转发口。
+- 私聊：`REC_D = mountRecorder({bar:'dmRecBar', kbps:24, maxSeconds:60, onDone:dmSendMedia})`，绑 `#dmMic`；托盘「语音」格子也在 `dmRecToggle(btn)` 里 bind 进去。**新增 `#dmRecBar` 计时条**（DOM 和群聊同构，CSS 用 `#dmRecBar` 选择器复刻），`#dmRecEnd` 结束键接 `stop()`。`REC_D.state` 包一层：先调基类，再把带文字 span 的格子在「语音 / 停止」之间切（左键没有 span，跳过）。
+- `dmReset()` 里原来的 `dmRec.stop()` 改成 `REC_D.abort()`——换房间时录音不能带过去。
+
+**第二次踩同一个坑**：模块顶层 `var RECORDERS = []` 的赋值在 `@app` 处，而 `REC_G = mountRecorder()` 在 7065 行就执行了，`RECORDERS.push` 直接 TypeError，页面功能全挂。改成顶层只声明、首次 mount 时初始化（和 `COMPOSERS` 那次一样）。以后往 `@app` 加模块，**顶层立即求值的变量一律推迟到 mount 里初始化**，或者干脆确认宿主更早处没有调用点。
+
+**验证**：`/tmp/rec2.py` 逐项比对——群聊和私聊开录后录音条都是 `{on:true, time:'0:01', dot:true, end:true}`、键红，2 秒后计时走到 `0:03`；点「结束」条收起、键去红；群聊语音气泡出现、私聊语音气泡出现且对方 `voice prog:1`；托盘格子和左键录音态双向同步，从左键停后格子文案回「语音」。`_lab/dm3.py`（图片/语音/视频送达）、`_lab/final.py`、`_lab/dmmulti2.py`、`/tmp/cx.py` 回归通过。

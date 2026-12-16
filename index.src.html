@@ -1015,6 +1015,48 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .dm-m .prog{display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12px;opacity:.8}
 .dm-m .prog i{font-style:normal;height:3px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden;width:64px}
 .dm-m .prog i b{display:block;height:100%;width:0;background:currentColor;transition:width .2s}
+/* ================= 一对一通话 =================
+   全屏浮层，盖在私聊之上。对方画面铺满，自己小窗固定右上（不做拖拽，避免和手势守卫打架）。 */
+#callPane{position:fixed;inset:0;z-index:80;display:none;flex-direction:column;background:#000;
+  padding-top:var(--sat);padding-bottom:var(--sab)}
+#callPane.on{display:flex}
+#callRemote{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+#callWait{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:14px;background:radial-gradient(80% 60% at 50% 35%,rgba(52,211,176,.10),rgba(0,0,0,0) 70%),#05070a}
+#callWait[hidden]{display:none}
+#callAvatar{width:88px;height:88px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:30px;font-weight:600;color:#fff;background:hsl(170 42% 32%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+#callWho{font-size:19px;font-weight:600;letter-spacing:.4px}
+#callState{font-size:13px;color:var(--dim)}
+#callTime{font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+#callLocal{position:absolute;right:14px;top:calc(var(--sat) + 18px);width:104px;height:150px;object-fit:cover;
+  border-radius:14px;background:#111;z-index:3;box-shadow:0 6px 24px rgba(0,0,0,.5);border:1px solid var(--line)}
+#callLocal[hidden]{display:none}
+#callCtrl{position:absolute;left:0;right:0;bottom:calc(26px + var(--sab));z-index:4;
+  display:flex;align-items:center;justify-content:center;gap:26px}
+#callCtrl button{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--txt)}
+/* 必须跟在上面那条之后：它的特异性高过 UA 的 [hidden]，不加这条的话
+   "接听/静音/翻转"在该隐藏时照样占位显示，通话中多出一颗按钮。 */
+#callPane [hidden]{display:none!important}
+#callTop{position:absolute;left:0;right:0;top:0;z-index:2;display:flex;flex-direction:column;align-items:center;
+  gap:4px;padding:calc(var(--sat) + 16px) 20px 34px;color:#fff;text-align:center;
+  background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,0));pointer-events:none}
+#callTop b{font-size:15px;font-weight:600;letter-spacing:.3px}
+#callTop span{font-size:12.5px;color:rgba(255,255,255,.75);font-variant-numeric:tabular-nums}
+#callCtrl .cb{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.13);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid rgba(255,255,255,.16);transition:transform .12s,background .15s}
+#callCtrl .cb:active{transform:scale(.93)}
+#callCtrl .cb .ic{width:24px;height:24px}
+#callCtrl button.off .cb{background:var(--acc);color:var(--acc-ink)}
+#callCtrl .end .cb{background:#e2483d;border:0;color:#fff}
+#callHang .cb .ic{transform:rotate(45deg)}
+#callCtrl .accept .cb{background:#34d399;border:0;color:#04140f}
+#callCtrl[hidden]{display:none}
+.dm-call{width:34px;height:34px;flex:0 0 auto;border-radius:11px;display:grid;place-items:center;
+  border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt)}
+.dm-call .ic{width:18px;height:18px;stroke-width:1.9}
+.dm-call:active{background:var(--surface3)}
 #dmPlus{width:34px;height:34px;flex:0 0 auto;display:grid;place-items:center;border-radius:11px;
   border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);cursor:pointer}
 #dmPlus .ic{width:17px;height:17px;stroke-width:2.2;transition:transform .18s ease}
@@ -1277,6 +1319,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
       <b data-dyn id="dmWho">私聊</b>
       <span data-dyn id="dmSub">端到端加密 · 只在你俩都在线时送达</span>
     </div>
+    <button type="button" class="dm-call" id="dmCall" aria-label="视频通话"><svg class="ic"><use href="#i-video"/></svg></button>
     <span class="dm-fp" id="dmFp" hidden></span>
   </div>
   <div data-dyn id="dmList"></div>
@@ -1291,6 +1334,25 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <button type="button" data-dmf="voice"><svg class="ic"><use href="#i-mic"/></svg><span>语音</span></button>
   </div>
   <input type="file" id="dmFile" accept="image/*,video/*" hidden>
+</div>
+
+<!-- ================= 一对一通话 ================= -->
+<div id="callPane">
+  <video id="callRemote" playsinline autoplay></video>
+  <div id="callWait">
+    <div id="callAvatar">·</div>
+    <b data-dyn id="callWho">对方</b>
+    <span data-dyn id="callState">正在呼叫…</span>
+    <span data-dyn id="callTime" hidden>0:00</span>
+  </div>
+  <div id="callTop" hidden><b data-dyn id="callTopWho"></b><span data-dyn id="callTopTime">0:00</span></div>
+  <video id="callLocal" playsinline autoplay muted hidden></video>
+  <div id="callCtrl">
+    <button type="button" id="callMute" hidden><span class="cb"><svg class="ic"><use href="#i-mic"/></svg></span><span data-dyn>静音</span></button>
+    <button type="button" class="end" id="callHang"><span class="cb"><svg class="ic"><use href="#i-plus"/></svg></span><span data-dyn id="callHangTxt">取消</span></button>
+    <button type="button" class="accept" id="callAccept" hidden><span class="cb"><svg class="ic"><use href="#i-video"/></svg></span><span data-dyn>接听</span></button>
+    <button type="button" id="callFlip" hidden><span class="cb"><svg class="ic"><use href="#i-refresh"/></svg></span><span data-dyn>翻转</span></button>
+  </div>
 </div>
 
 <!-- ================= 消息长按气泡菜单 ================= -->
@@ -3567,6 +3629,7 @@ function deliver(d) {
     case 'pk': dmOnPk(d); break;
     case 'pkq': dmOnPkq(d); break;
     case 'dm': dmOnDm(d); break;
+    case 'dm-sig': callOnSig(d); break;
     case 'dm-file': dmOnFile(d); break;
     case 'dm-chunk': dmOnChunk(d); break;
     case 'dm-file-end': dmEndIncoming(d); break;
@@ -4364,6 +4427,277 @@ function dmOnDm(d, tries) {
     });
   });
 }
+
+/* ================= 一对一音视频通话 =================
+   信令走私聊那条端到端加密通道（t:'dm-sig'，解密后不落地、不进聊天记录），
+   媒体走 Trystero 自带的 addStream 定向推流：不新建连接、不需要 SFU、不需要服务器。
+   代价要认：没有 TURN 时对称 NAT 照样打不通，所以呼叫超时必须给人能看懂的解释，
+   而不是一直"正在呼叫"。 */
+var CALL = {
+  st: 'idle',            /* idle | calling | ringing | active */
+  uid: '', role: '', stream: null,
+  muted: false, facing: 'user', since: 0, gotRemote: false,
+  timer: null, tick: null
+};
+var callPaneEl = $('#callPane'), callRemoteEl = $('#callRemote'), callLocalEl = $('#callLocal'),
+    callWaitEl = $('#callWait'), callStateEl = $('#callState'), callTimeEl = $('#callTime'),
+    callWhoEl = $('#callWho'), callAvatarEl = $('#callAvatar'),
+    callMuteBtn = $('#callMute'), callFlipBtn = $('#callFlip'),
+    callAcceptBtn = $('#callAccept'), callHangTxt = $('#callHangTxt');
+
+function callName(uid) {
+  var nm = '';
+  try { nm = (S.members && S.members.get(uid)) || ''; } catch (e) {}
+  return nm || TR('对方');
+}
+
+function callUI() {
+  var on = CALL.st !== 'idle';
+  callPaneEl.classList.toggle('on', on);
+  if (!on) return;
+  var nm = callName(CALL.uid);
+  callWhoEl.textContent = nm;
+  callAvatarEl.textContent = nm.slice(0, 1);
+  var ringing = CALL.st === 'ringing', active = CALL.st === 'active';
+  callAcceptBtn.hidden = !ringing;
+  callMuteBtn.hidden = !active;
+  callFlipBtn.hidden = !active;
+  callHangTxt.textContent = TR(active ? '挂断' : ringing ? '拒绝' : '取消');
+  callStateEl.textContent = active ? TR('通话中') :
+    ringing ? TR('邀请你视频通话') : TR('正在呼叫，等对方接听…');
+  /* 只有真的拿到对方画面才撤掉等待层，否则一直显示状态，不留黑屏 */
+  callWaitEl.hidden = active && CALL.gotRemote;
+  callTimeEl.hidden = !active;
+  callLocalEl.hidden = !CALL.stream;
+  callLocalEl.style.transform = CALL.facing === 'user' ? 'scaleX(-1)' : '';
+  $('#callTop').hidden = !active;
+  $('#callTopWho').textContent = nm;
+}
+
+function callSig(uid, sig) {
+  if (!uid) return;
+  var send = function () {
+    var payload = dmEncrypt(uid, JSON.stringify(sig));
+    if (!payload) return Promise.resolve(false);
+    return payload.then(function (p) {
+      if (!p) return false;
+      routeSend({ t: 'dm-sig', to: uid, iv: p.iv, ct: p.ct });
+      return true;
+    });
+  };
+  if (dmCipher(uid)) return send();
+  return dmEnsureKey(uid).then(function (k) { return k ? send() : false; });
+}
+
+/* 呼叫/接听各自拿一次设备。iOS 要求 getUserMedia 在用户手势里发起，
+   所以接听按钮直接调；主叫在点通话按钮时就先开好本地预览，再发邀请。 */
+function callMedia() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return Promise.reject(new Error('unsupported'));
+  }
+  return navigator.mediaDevices.getUserMedia({
+    video: { facingMode: CALL.facing, width: { ideal: 640 }, height: { ideal: 360 } },
+    audio: { echoCancellation: true, noiseSuppression: true }
+  });
+}
+
+function callPush() {
+  if (!CALL.stream || !CALL.uid || !S.room || !S.room.addStream) return Promise.resolve(false);
+  try {
+    return Promise.resolve(S.room.addStream(CALL.stream, [CALL.uid]))
+      .then(function () { return true; })
+      .catch(function (e) { console.warn('[call] 推流失败', e && e.message); return false; });
+  } catch (e) { console.warn('[call] 推流异常', e && e.message); return Promise.resolve(false); }
+}
+
+function callActive() {
+  CALL.st = 'active';
+  CALL.since = Date.now();
+  clearInterval(CALL.tick);
+  CALL.tick = setInterval(function () {
+    var sec = Math.max(0, Math.floor((Date.now() - CALL.since) / 1000));
+    var txt = Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+    callTimeEl.textContent = txt;
+    $('#callTopTime').textContent = txt;
+  }, 1000);
+  callUI();
+}
+
+function callStart() {
+  var uid = DM.cur;
+  if (!uid || CALL.st !== 'idle') return;
+  if (!S.room || !S.room.addStream) return toast(TR('当前浏览器不支持通话'));
+  CALL.uid = uid; CALL.role = 'caller'; CALL.st = 'calling'; CALL.gotRemote = false;
+  CALL.muted = false; CALL.facing = 'user';
+  callUI();
+  callMedia().then(function (st) {
+    CALL.stream = st;
+    callLocalEl.srcObject = st;
+    callUI();
+    return callSig(uid, { a: 'invite', kind: 'video' });
+  }).then(function (ok) {
+    if (ok === false) { toast(TR('对方可能不在线，呼叫没发出去')); callEnd('', false); return; }
+    clearTimeout(CALL.timer);
+    /* 45 秒没接就放弃。这个时长是有意的：够对方看到通知，又不至于让人干等。 */
+    CALL.timer = setTimeout(function () {
+      if (CALL.st === 'calling') { toast(TR('对方没有接听')); callEnd('', true); }
+    }, 45000);
+  }).catch(function () {
+    toast(TR('摄像头或麦克风没授权，开不了通话'));
+    callEnd('', false);
+  });
+}
+
+function callAccept() {
+  if (CALL.st !== 'ringing') return;
+  callMedia().then(function (st) {
+    CALL.stream = st;
+    callLocalEl.srcObject = st;
+    return callPush();
+  }).then(function () {
+    callSig(CALL.uid, { a: 'accept' });
+    clearTimeout(CALL.timer);
+    callActive();
+    /* 媒体迟迟不到，多半是 NAT 打不通，别让人对着黑屏等 */
+    CALL.timer = setTimeout(function () {
+      if (CALL.st === 'active' && !CALL.gotRemote) {
+        callStateEl.textContent = TR('还没连上对方的画面，可能是网络受限（需要 TURN）');
+        callWaitEl.hidden = false;
+      }
+    }, 12000);
+  }).catch(function () {
+    toast(TR('摄像头或麦克风没授权，开不了通话'));
+    callEnd('', true);
+  });
+}
+
+function callEnd(note, notify) {
+  var uid = CALL.uid, had = CALL.st, dur = CALL.since ? Math.floor((Date.now() - CALL.since) / 1000) : 0;
+  if (notify && uid) callSig(uid, { a: 'hangup' });
+  clearTimeout(CALL.timer); clearInterval(CALL.tick);
+  CALL.timer = null; CALL.tick = null;
+  if (CALL.stream) {
+    try { if (S.room && S.room.removeStream && uid) S.room.removeStream(CALL.stream, [uid]); } catch (e) {}
+    try { CALL.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+  }
+  CALL.stream = null;
+  callLocalEl.srcObject = null; callRemoteEl.srcObject = null;
+  CALL.st = 'idle'; CALL.uid = ''; CALL.role = ''; CALL.since = 0; CALL.gotRemote = false;
+  CALL.muted = false;
+  callMuteBtn.classList.remove('off');
+  callUI();
+  callPaneEl.classList.remove('on');
+  /* 通话记录留在私聊线程里，只在本机，不存视频 */
+  if (had === 'active' && dur > 0 && uid) {
+    dmAppend(uid, { dir: CALL.role === 'caller' ? 'out' : 'in', ts: Date.now(),
+      text: TR('视频通话') + ' · ' + Math.floor(dur / 60) + ':' + ('0' + (dur % 60)).slice(-2) });
+  }
+  if (note) toast(note);
+}
+
+function callOnSig(d, tries) {
+  if (d.to !== S.myId || !d.from) return;
+  tries = tries || 0;
+  dmDecrypt(d.from, d.iv, d.ct).then(function (pt) {
+    if (!pt) {
+      /* 密钥还在路上：和私聊文本同一套补救 */
+      if (tries > 1) return;
+      dmEnsureKey(d.from).then(function (k) {
+        if (k) callOnSig(d, tries + 1);
+        else if (tries === 0) setTimeout(function () { callOnSig(d, 1); }, 400);
+      });
+      return;
+    }
+    var sig;
+    try { sig = JSON.parse(pt.text || '{}'); } catch (e) { return; }
+    var from = d.from, a = sig.a;
+    if (a === 'invite') {
+      if (CALL.st !== 'idle') { callSig(from, { a: 'busy' }); return; }
+      CALL.st = 'ringing'; CALL.uid = from; CALL.role = 'callee'; CALL.gotRemote = false;
+      CALL.muted = false; CALL.facing = 'user';
+      dmOpen(from);
+      callUI();
+      buzz([60, 80, 60]);
+      clearTimeout(CALL.timer);
+      CALL.timer = setTimeout(function () {
+        if (CALL.st === 'ringing') callEnd('', true);
+      }, 45000);
+    } else if (a === 'accept') {
+      if (CALL.st !== 'calling' || CALL.uid !== from) return;
+      clearTimeout(CALL.timer);
+      callPush().then(function () { callActive(); });
+      CALL.timer = setTimeout(function () {
+        if (CALL.st === 'active' && !CALL.gotRemote) {
+          callStateEl.textContent = TR('还没连上对方的画面，可能是网络受限（需要 TURN）');
+          callWaitEl.hidden = false;
+        }
+      }, 12000);
+    } else if (a === 'busy') {
+      if (CALL.uid !== from) return;
+      callEnd(TR('对方正在通话中'), false);
+    } else if (a === 'hangup') {
+      if (CALL.uid !== from) return;
+      callEnd(TR(CALL.st === 'ringing' ? '对方已取消' : '对方已挂断'), false);
+    }
+  });
+}
+
+/* 对方的流：只收当前通话对象的，别把这个房间里别人的流挂上来 */
+function callBindRoom() {
+  if (!S.room || !S.room.onPeerStream) return;
+  /* 房主交接会重建 room，监听要跟着重挂，否则换过房主之后通话再也收不到画面 */
+  if (CALL.boundRoom === S.room) return;
+  CALL.boundRoom = S.room;
+  /* 注意：Trystero 的 peer 回调给的是 {peerId, userId} 对象，不是字符串。
+     拿对象直接去和 uid 比较会永远不等，表现就是"推流成功却永远黑屏"。 */
+  var pidOf = function (c) { return (c && typeof c === 'object') ? (c.userId || c.peerId) : c; };
+  S.room.onPeerLeave(function (c) {
+    if (CALL.st !== 'idle' && pidOf(c) === CALL.uid) callEnd(TR('对方已离开'), false);
+  });
+  S.room.onPeerStream(function (stream, c) {
+    var pid = pidOf(c);
+    if (CALL.st === 'idle' || pid !== CALL.uid) return;
+    CALL.remote = stream;
+    callRemoteEl.srcObject = stream;
+    CALL.gotRemote = true;
+    var pr = callRemoteEl.play();
+    if (pr && pr.catch) pr.catch(function () {});
+    callUI();
+  });
+}
+
+$('#dmCall').onclick = function () { callBindRoom(); callStart(); };
+$('#callAccept').onclick = function () { callBindRoom(); callAccept(); };
+$('#callHang').onclick = function () { callEnd('', true); };
+callMuteBtn.onclick = function () {
+  if (!CALL.stream) return;
+  CALL.muted = !CALL.muted;
+  CALL.stream.getAudioTracks().forEach(function (t) { t.enabled = !CALL.muted; });
+  callMuteBtn.classList.toggle('off', CALL.muted);
+  callMuteBtn.querySelector('span[data-dyn]').textContent = TR(CALL.muted ? '已静音' : '静音');
+};
+callFlipBtn.onclick = function () {
+  if (!CALL.stream) return;
+  CALL.facing = CALL.facing === 'user' ? 'environment' : 'user';
+  var old = CALL.stream;
+  callMedia().then(function (st) {
+    CALL.stream = st;
+    callLocalEl.srcObject = st;
+    callLocalEl.style.transform = CALL.facing === 'user' ? 'scaleX(-1)' : '';
+    try { old.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    /* 换流而不是 replaceTrack：Trystero 的 replaceTrack 要逐条连接找 sender，
+       换流走它自己的 removeStream/addStream 更稳，代价是对方闪一下重新加载。 */
+    if (S.room && S.room.removeStream) { try { S.room.removeStream(old, [CALL.uid]); } catch (e) {} }
+    return callPush();
+  }).catch(function () { toast(TR('切换摄像头失败')); });
+};
+
+/* 切后台自动挂断：页面不可见时摄像头还开着既是隐私问题也费电 */
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden && CALL.st !== 'idle') callEnd('', true);
+});
+/* 离开房间 / 对方掉线，通话随之结束 */
+window.addEventListener('beforeunload', function () { if (CALL.st !== 'idle') callEnd('', true); });
 
 dmBarEl.onclick = function () { dmOpen(dmBarEl.dataset.uid || DM.cur); };
 $('#dmBack').onclick = dmClose;

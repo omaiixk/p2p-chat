@@ -1190,3 +1190,19 @@ Array.prototype.forEach.call(document.querySelectorAll('.modal'), function (m) {
 验证 `_lab/sheets4.py`：四个抽屉各自的打开、把手唯一、遮罩关、拖拽关、轻拖回弹、几何；扫码关闭后 canvas 从 533×533 归零；`_lab/final.py`：双端进房、收消息、四抽屉、私聊面板、通话按钮、无页面报错。
 
 产物对比：新增 44 行、删除 39 行，删掉的全是重复实现和手工注册，没有意外删除。
+
+### 通话取设备失败：别再一律说"没授权"
+
+用户报"视频通话提示摄像头和麦克风未授权"。查下来 `callStart` / `callAccept` 的 catch 是无参的，不管 `getUserMedia` 抛什么，都播同一句"摄像头或麦克风没授权，开不了通话"。而 `callMedia()` 连"浏览器不支持"也吞成 `Error('unsupported')` 丢进这个 catch。
+
+后果是误导：没摄像头、设备被微信占着、页面走了 http（没有 `navigator.mediaDevices`）——全都会被告知"去授权"，照着做当然改不好。
+
+改法：
+
+- 新增 `callMediaHint(e)`，按 `e.name` 分七种情况给具体下一步：`NotAllowedError`（iOS 与桌面分别给 Safari 设置路径 / 地址栏权限图标）、`NotFoundError`、`NotReadableError`（被占用）、`OverconstrainedError`、`SecurityError`、以及自定义的 `UnsupportedContext`（`mediaDevices` 不存在，基本等于不是安全上下文）
+- `callMedia()` 的 unsupported 分支改成抛带 `name='UnsupportedContext'` 的错误，不再用裸 `Error`
+- 两个 catch 都改成 `console.warn('[call] 取设备失败', e.name, e.message)` + `toast(callMediaHint(e), 6000)`，原始错误名留在控制台，不用再靠猜
+- `toast(t, ms)` 加了可选时长。原来固定 2.3 秒，这种"要你去做一步操作"的提示话还没读完就没了，权限类给 6 秒
+- `L.en` 的追加块补了对应英文
+
+验证 `_lab/permhint.py`：mock 五种 name，分别是拒绝 / 没找到 / 被占用 / 非 https / 未知，逐条看 toast 与面板关闭；不 mock 跑真实 `getUserMedia`（容器里没摄像头）正确输出"这台设备上没找到摄像头或麦克风"，而不是之前的"没授权"。`_lab/permhint_en.py` 验英文界面。`_lab/call2.py` 回归主链路仍是双向 320×180、静音、挂断、通话记录正常。

@@ -1620,6 +1620,15 @@ function TR(s) {
     ,"已配置": "Configured"
     ,"未配置": "Not configured"
     ,"TURN 服务器（可选）": "TURN server (optional)"
+    ,"这个浏览器不让网页用摄像头；如果地址栏是 http 开头的，换成 https 再来": "This browser blocks camera access from web pages. If the address starts with http, switch to https and try again"
+    ,"摄像头/麦克风被拒绝了。到“设置 → Safari 浏览器 → 相机/麦克风”改成“询问”或“允许”，再刷新本页重试": "Camera and microphone were denied. Go to Settings → Safari → Camera / Microphone, set them to Ask or Allow, then reload this page and try again"
+    ,"摄像头/麦克风被拒绝了。点地址栏左边的权限图标改成“允许”，再刷新本页重试": "Camera and microphone were denied. Click the permission icon at the left of the address bar, set it to Allow, then reload this page and try again"
+    ,"这台设备上没找到摄像头或麦克风": "No camera or microphone found on this device"
+    ,"摄像头/麦克风正被别的程序占用，关掉相机或其他视频通话再试": "The camera or microphone is in use by another app — close the camera or the other call and try again"
+    ,"摄像头不支持需要的分辨率": "The camera does not support the required resolution"
+    ,"页面不是安全连接（https），浏览器禁止访问摄像头": "This page is not a secure context (https), so the browser blocks camera access"
+    ,"打不开摄像头/麦克风：": "Cannot open camera or microphone: "
+    ,"未知原因": "unknown reason"
     
   };
   for (var k in add) if (L.en[k] === undefined) L.en[k] = add[k];
@@ -1773,9 +1782,11 @@ function ic(name, cls) {
 }
 function hhmm(ts) { var d = new Date(ts); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
 function fmtDur(ms) { var s = Math.round((ms || 0) / 1000); if (!isFinite(s)) s = 0; return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
-function toast(t) {
+/* 默认 2.3 秒。需要用户照着做点什么的提示（比如去哪改权限）传第二参数拉长，
+   否则话还没读完就没了。 */
+function toast(t, ms) {
   var el = $('#toast'); el.textContent = TR(t); el.classList.add('on');
-  clearTimeout(el._t); el._t = setTimeout(function () { el.classList.remove('on'); }, 2300);
+  clearTimeout(el._t); el._t = setTimeout(function () { el.classList.remove('on'); }, ms || 2300);
 }
 function isDesktop() { return window.matchMedia('(pointer:fine)').matches; }
 
@@ -4456,11 +4467,38 @@ function callSig(uid, sig) {
   return dmEnsureKey(uid).then(function (k) { return k ? send() : false; });
 }
 
+/* getUserMedia 失败的原因差别很大：用户点了拒绝、设备被别的程序占着、机器上
+   压根没有摄像头、页面不是 https——以前一律报"没授权"，用户照着这个提示去改
+   权限也改不好。按 e.name 分开说，让人知道下一步到底该干什么。 */
+function callMediaHint(e) {
+  var n = (e && e.name) || '';
+  var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (n === 'UnsupportedContext') {
+    return '这个浏览器不让网页用摄像头；如果地址栏是 http 开头的，换成 https 再来';
+  }
+  if (n === 'NotAllowedError' || n === 'PermissionDeniedError') {
+    return ios
+      ? '摄像头/麦克风被拒绝了。到“设置 → Safari 浏览器 → 相机/麦克风”改成“询问”或“允许”，再刷新本页重试'
+      : '摄像头/麦克风被拒绝了。点地址栏左边的权限图标改成“允许”，再刷新本页重试';
+  }
+  if (n === 'NotFoundError' || n === 'DevicesNotFoundError') {
+    return '这台设备上没找到摄像头或麦克风';
+  }
+  if (n === 'NotReadableError' || n === 'TrackStartError' || n === 'AbortError') {
+    return '摄像头/麦克风正被别的程序占用，关掉相机或其他视频通话再试';
+  }
+  if (n === 'OverconstrainedError') return '摄像头不支持需要的分辨率';
+  if (n === 'SecurityError') return '页面不是安全连接（https），浏览器禁止访问摄像头';
+  return '打不开摄像头/麦克风：' + (n || (e && e.message) || '未知原因');
+}
+
 /* 呼叫/接听各自拿一次设备。iOS 要求 getUserMedia 在用户手势里发起，
    所以接听按钮直接调；主叫在点通话按钮时就先开好本地预览，再发邀请。 */
 function callMedia() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    return Promise.reject(new Error('unsupported'));
+    var err = new Error('unsupported');
+    err.name = 'UnsupportedContext';
+    return Promise.reject(err);
   }
   return navigator.mediaDevices.getUserMedia({
     video: { facingMode: CALL.facing, width: { ideal: 640 }, height: { ideal: 360 } },
@@ -4509,8 +4547,9 @@ function callStart() {
     CALL.timer = setTimeout(function () {
       if (CALL.st === 'calling') { toast(TR('对方没有接听')); callEnd('', true); }
     }, 45000);
-  }).catch(function () {
-    toast(TR('摄像头或麦克风没授权，开不了通话'));
+  }).catch(function (e) {
+    console.warn('[call] 主叫取设备失败', e && e.name, e && e.message);
+    toast(callMediaHint(e), 6000);
     callEnd('', false);
   });
 }
@@ -4532,8 +4571,9 @@ function callAccept() {
         callWaitEl.hidden = false;
       }
     }, 12000);
-  }).catch(function () {
-    toast(TR('摄像头或麦克风没授权，开不了通话'));
+  }).catch(function (e) {
+    console.warn('[call] 被叫取设备失败', e && e.name, e && e.message);
+    toast(callMediaHint(e), 6000);
     callEnd('', true);
   });
 }

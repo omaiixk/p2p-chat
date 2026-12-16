@@ -568,6 +568,9 @@ html.ios #composer.tray-on{padding-bottom:2px}
 .sheet::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.16);margin:-4px auto 16px}
 /* 公告抽屉：横条换成能拽的把手，和设置面板同一套手感 */
 .sheet.nt::before{content:none}
+/* 带拖拽手柄（.set-grab）的面板，不要再画 ::before 那条——否则顶部两条横条叠在一起。
+   连接状态弹窗就是这个情况。 */
+.sheet:has(.set-grab)::before{content:none}
 .sheet.nt{padding-top:0}
 .sheet.nt .set-grab{margin-top:4px}
 .sheet.nt h3{margin-top:4px}

@@ -58,6 +58,11 @@
   --acc-ink:#04140f;
   --danger:#e2644f;
   --tint-top:rgba(20,58,50,.30);
+  /* 群聊与私聊共用同一张背景：顶部环境光 + 底部极淡青绿晕染。 */
+  --chat-bg:
+    linear-gradient(180deg,var(--tint-top) 0,rgba(18,52,46,.19) 56px,rgba(8,26,23,.07) 200px,rgba(0,0,0,0) 340px),
+    radial-gradient(95% 26% at 50% 100%,rgba(52,211,176,.035),rgba(0,0,0,0) 72%),
+    var(--bg);
   --rail:0px;                /* 桌面左侧图标栏宽度，移动端为 0 */
   --vh:100vh;
   --vvt:0px;
@@ -120,10 +125,7 @@ html:has(body.lock){overflow:hidden;height:100%}
 body{
   color:var(--txt);
   /* 顶部环境光改成低不透明度并提前淡出，避免一大段实心绿色压在页面上。 */
-  background:
-    linear-gradient(180deg,var(--tint-top) 0,rgba(18,52,46,.19) 56px,rgba(8,26,23,.07) 200px,rgba(0,0,0,0) 340px),
-    radial-gradient(95% 26% at 50% 100%,rgba(52,211,176,.035),rgba(0,0,0,0) 72%),
-    var(--bg);
+  background:var(--chat-bg);
   font:15px/1.55 system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Microsoft YaHei",sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
 }
@@ -197,7 +199,7 @@ h1{font-size:23px;margin:0 0 7px;letter-spacing:-.01em;font-weight:700}
    不改 position 是关键：一旦改成 absolute，它们就不再撑开列表，就得再写一套
    "JS 量高 → 回写列表 padding"的同步逻辑，那是新的一类抖动源。
    translate3d 走合成层，不触发重排；键盘期页面上唯一在动的就是这几个元素的变换。 */
-#composer,#tray,#recBar,#dmBar{
+#composer,#tray,#recBar,#dmBar,.dm-in,#dmTray,#dmRecBar{
   transform:translate3d(0,calc(-1 * var(--kb)),0)}
 /* 桌面端没有键盘，--kb 恒 0，这条变换是恒等的，零成本 */
 
@@ -356,7 +358,8 @@ header::before{
 .hopick .hrow button.on{background:rgba(52,211,176,.15);color:var(--acc);box-shadow:inset 0 0 0 1px rgba(52,211,176,.22)}
 .hopick .hint{font-size:10.5px;color:var(--dim2);text-align:center;margin-top:5px}
 
-#list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px calc(12px + var(--sar)) 14px calc(12px + var(--sal));overscroll-behavior:contain;position:relative}
+#list,#dmList{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;position:relative}
+#list{padding:14px calc(12px + var(--sar)) 14px calc(12px + var(--sal))}
 /* 顶栏、公告、简报都是浮层，列表顶到屏幕最上面：内边距保证第一条消息仍在顶栏下方，
    往上滚之后旧消息就从磨砂顶栏底下穿过去。 */
 #list{margin-top:calc(-1 * var(--hh));
@@ -391,9 +394,9 @@ header::before{
 .msg .stack{display:flex;flex-direction:column;min-width:0;max-width:calc(100% - 46px)}
 .msg.me .stack{align-items:flex-end}
 .msg .meta{font-size:11px;color:var(--dim2);margin:0 0 4px;padding:0 5px;display:flex;gap:7px;align-items:baseline}
-/* 气泡基础壳：群聊 .msg .body 和私聊 .dm-m 共用这一份。
-   圆角、内边距、字号、行高、阴影全部走 --bub-* 令牌，不再各写一套数值。 */
-.msg .body,.dm-m{
+/* 气泡基础壳：群聊和私聊都挂 .chat-bubble，圆角、内边距、字号、行高、阴影
+   只保留这一份；方向性颜色仍由 .msg.other/.msg.me 与 .dm-m.in/.dm-m.out 决定。 */
+.chat-bubble{
   border-radius:var(--bub-radius);padding:var(--bub-pad);word-break:break-word;white-space:pre-wrap;
   max-width:100%;font-size:var(--bub-font);line-height:var(--bub-line-height);
   box-shadow:var(--bub-shadow);
@@ -483,12 +486,13 @@ header::before{
 .msg .body.fb,.dm-m.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
 
 /* ============ 输入区（微信形态：左语音 · 中圆角框 · 右发送/+ 互斥） ============ */
-#composer{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:6px calc(10px + var(--sar)) calc(4px + var(--sab)) calc(10px + var(--sal));
+#composer,.dm-in{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;
+  padding:6px calc(10px + var(--sar)) calc(4px + var(--sab)) calc(10px + var(--sal));
   background:linear-gradient(0deg,rgba(10,12,16,.66),rgba(10,12,16,.46));
   backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);
   border-top:1px solid rgba(255,255,255,.07)}
 /* 滚动时关掉模糊（大 blur 跟着列表滚会在老机型上掉帧），换回接近实心的底 */
-#composer.scrolling{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(10,12,16,.92)}
+#composer.scrolling,.dm-in.scrolling{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(10,12,16,.92)}
 .cin{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 /* 输入框上方的"正在回复"条 */
 .reply-bar{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 10px;border-radius:9px;
@@ -523,25 +527,27 @@ header::before{
 .msg.me .body .quote span{color:rgba(255,255,255,.78)}
 .msg.hl .body{outline:2px solid rgba(63,220,184,.9);outline-offset:2px;animation:hlPulse .5s ease-out 2}
 @keyframes hlPulse{0%{outline-color:rgba(63,220,184,0)}50%{outline-color:rgba(63,220,184,1)}100%{outline-color:rgba(63,220,184,.55)}}
-#input{flex:1;min-width:0;max-height:150px;resize:none;border-radius:8px;padding:10px 12px;line-height:1.45;background:var(--surface2);border:1px solid var(--line);font-size:15px}
-#input:focus{border-color:rgba(63,220,184,.45);background:rgba(22,27,34,.96)}
+#input,.dm-in textarea{flex:1;min-width:0;max-height:150px;resize:none;border-radius:8px;padding:10px 12px;
+  line-height:1.45;background:var(--surface2);border:1px solid var(--line);font:inherit;font-size:15px;color:var(--txt);outline:none}
+#input:focus,.dm-in textarea:focus{border-color:rgba(63,220,184,.45);background:rgba(22,27,34,.96)}
+#input::placeholder,.dm-in textarea::placeholder{color:var(--dim2)}
 #btnSend{display:none}
 #composer.has-text #btnSend{display:flex}
 #composer.has-text #btnPlus{display:none}
 /* 托盘：微信形态——输入框不动，功能面板从它下面长出来，贴在屏幕底。
    托盘自己吃底部安全区，所以托盘在场时输入框不再垫一遍，否则两层叠出一道空档。 */
-#tray{flex:0 0 auto;background:rgba(18,22,28,.97);border-top:1px solid var(--line);
+#tray,#dmTray{flex:0 0 auto;background:rgba(18,22,28,.97);border-top:1px solid var(--line);
   padding:16px 10px calc(10px + var(--sab));
   animation:trayDown .16s ease}
-#tray[hidden]{display:none}
+#tray[hidden],#dmTray:not(.on){display:none}
 @keyframes trayDown{from{transform:translateY(10px);opacity:.2}to{transform:none;opacity:1}}
 /* 底边距只留安全区 + 2~4px，不再额外垫一层。
    --sab（iPhone 底部 home 横条那 34px）不能去掉：去掉了输入框就压在横条上，点不中。 */
-#composer.tray-on{padding-bottom:4px}
-html.ios #composer.tray-on{padding-bottom:2px}
+#composer.tray-on,.dm-in.has-tray{padding-bottom:4px}
+html.ios #composer.tray-on,html.ios .dm-in.has-tray{padding-bottom:2px}
 /* 展开时 + 转成 × */
 .cbtn .ic{transition:transform .18s ease}
-#composer.tray-on #btnPlus .ic{transform:rotate(45deg)}
+#composer.tray-on #btnPlus .ic,.dm-in.has-tray #dmPlus .ic{transform:rotate(45deg)}
 /* 五个动作排一行：4 列会剩一个"录像"孤零零挂在第二行，看着像漏了东西。
    以后加到 6 个，改这里的列数即可，不用动别的。 */
 .tray-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px 4px;max-width:520px;margin:0 auto;justify-items:center}
@@ -565,15 +571,11 @@ html.ios #composer.tray-on{padding-bottom:2px}
 #composer.waiting #input::placeholder{color:#8f9bab}
 .cbtn.rec{border-color:rgba(226,100,79,.55);color:var(--danger);background:rgba(226,100,79,.1);animation:pulse 1.3s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 7px rgba(226,100,79,.13)}}
-#recBar{display:none;align-items:center;gap:10px;padding:10px 16px;background:rgba(20,16,16,.95);border-top:1px solid rgba(226,100,79,.2);color:var(--danger);font-size:13px}
-#recBar.on{display:flex}
-#recBar .dot{width:8px;height:8px;border-radius:50%;background:var(--danger);animation:pulse 1.3s infinite}
-#recBar .end,#dmRecBar .end{margin-left:auto;padding:8px 16px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);color:var(--txt);font-size:13px}
-/* 私聊的录音条和群聊长得一样，只是挪到私聊面板里 */
-#dmRecBar{display:none;align-items:center;gap:10px;padding:10px 16px;
+#recBar,#dmRecBar{display:none;align-items:center;gap:10px;padding:10px 16px;
   background:rgba(20,16,16,.95);border-top:1px solid rgba(226,100,79,.2);color:var(--danger);font-size:13px}
-#dmRecBar.on{display:flex}
-#dmRecBar .dot{width:8px;height:8px;border-radius:50%;background:var(--danger);animation:pulse 1.3s infinite}
+#recBar.on,#dmRecBar.on{display:flex}
+#recBar .dot,#dmRecBar .dot{width:8px;height:8px;border-radius:50%;background:var(--danger);animation:pulse 1.3s infinite}
+#recBar .end,#dmRecBar .end{margin-left:auto;padding:8px 16px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);color:var(--txt);font-size:13px}
 
 /* ============ 弹层 ============ */
 .modal{position:fixed;inset:0;background:rgba(3,5,8,.66);display:none;align-items:flex-end;justify-content:center;z-index:60;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
@@ -739,7 +741,7 @@ img{-webkit-user-drag:none;user-drag:none}
 
 /* 小屏（iPhone SE / 窄安卓） */
 @media (max-width:375px){
-  .msg .body,.dm-m{font-size:14.5px;padding:8px 12px}
+  .chat-bubble{font-size:14.5px;padding:8px 12px}
   .msg .stack{max-width:calc(100% - 42px)}
   .msg .av{width:28px;height:28px;font-size:12px}
   .cbtn{width:39px;height:39px}
@@ -778,10 +780,11 @@ img{-webkit-user-drag:none;user-drag:none}
 }
 @media (min-width:1000px){
   :root{--col:820px}
-  #list{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
-  #composer{padding-left:max(12px,calc((100% - var(--col))/2));padding-right:max(12px,calc((100% - var(--col))/2))}
-  #tray{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
-  header{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
+  /* 群聊与私聊共用同一套桌面列宽规则，避免私聊在宽屏突然铺满。 */
+  #list,#dmList{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
+  #composer,.dm-in{padding-left:max(12px,calc((100% - var(--col))/2));padding-right:max(12px,calc((100% - var(--col))/2))}
+  #tray,#dmTray{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
+  header,.dm-hd{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
   #pin{left:max(calc(var(--rail) + 12px),calc(var(--rail) + (100% - var(--rail) - var(--col))/2));
        right:max(12px,calc((100% - var(--rail) - var(--col))/2))}
 }
@@ -890,10 +893,10 @@ html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
   border-bottom:1px solid #5d2128;color:#f3c7c7;font-size:12.5px;line-height:1.45;text-align:center}
 #guardBar.on{display:block}
 #guardBar b{display:block;color:#ff9090;font-size:13.5px;margin-bottom:3px;letter-spacing:.3px}
-body.guarded #list{filter:blur(9px);pointer-events:none}
+body.guarded #list,body.guarded #dmList{filter:blur(9px);pointer-events:none}
 body.guarded #pin{filter:blur(3px);pointer-events:none}
-body.guarded #composer{pointer-events:none;opacity:.45}
-body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条让位，别压住房间名 */
+body.guarded #composer,body.guarded .dm-in{pointer-events:none;opacity:.45}
+body.guarded header,body.guarded .dm-hd{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条让位 */
 .sgt{margin:0 0 16px;padding:13px 13px 5px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.02)}
 .sgt[hidden]{display:none!important}
 .sgt-h{display:flex;align-items:center;gap:8px;margin:0 0 10px}
@@ -1021,7 +1024,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 #dmBar.quiet i{background:rgba(255,255,255,.1);color:var(--dim2)}
 
 #dmPane{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;
-  background:var(--bg,#0a0c0f);padding-top:env(safe-area-inset-top)}
+  background:var(--chat-bg);padding-top:var(--sat)}
 #dmPane.on{display:flex}
 .dm-hd{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);
   background:linear-gradient(180deg,rgba(45,212,164,.07),transparent)}
@@ -1033,8 +1036,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .dm-title span{font-size:10.5px;color:var(--dim2)}
 .dm-fp{font-size:10px;color:var(--dim2);letter-spacing:.5px;padding:2px 6px;border-radius:999px;
   border:1px solid var(--line);white-space:nowrap}
-#dmList{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 4px;
-  display:flex;flex-direction:column;gap:8px}
+#dmList{padding:12px 12px 4px;display:flex;flex-direction:column;gap:8px}
 /* 私聊气泡：底色 / 圆角 / 内边距 / 字号 / 行高 / 阴影全部来自上面的气泡令牌
    （.msg .body,.dm-m 那一条组合选择器），这里只剩私聊独有的排版：
    宽度上限和对齐方向。原来那套 14px 圆角、8px 11px、13.5px 已删除。 */
@@ -1053,8 +1055,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
    尺寸规则不再单独写——媒体节点由 ui/bubble 造，类名就是群聊那套 .pic / .vid，
    上限只有 .pic / .vid 一份；宽度靠上面 .dm-m 的 78% 兜住。 */
 .dm-m.media{overflow:hidden;white-space:normal}
-.dm-m .voice{padding:6px 9px;min-width:0}
-.dm-m.media .voice{max-width:min(62vw,260px)}
+/* 语音播放器直接复用群聊 .voice 的尺寸与内边距，不再为私聊另写一套。 */
 .dm-m .cap{display:block;padding:5px 7px 2px;font-size:11.5px;opacity:.85;word-break:break-all}
 .dm-m.media .t{text-align:right;padding:2px 6px 2px 0}
 .dm-m .prog{display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12px;opacity:.8}
@@ -1145,30 +1146,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   text-overflow:ellipsis;white-space:nowrap}
 .dm-sw-i .n{flex:0 0 auto;font-style:normal;padding:1px 6px;border-radius:999px;
   background:rgba(45,212,164,.22);color:#b9ffe9;font-size:10.5px}
-/* 私聊的加号就是群聊那个 .cbtn，不再单独定尺寸（原来的 34px 方块配 17px 图标，比群聊小一圈） */
-.dm-in.has-tray #dmPlus .ic{transform:rotate(45deg)}
-/* 私聊输入行：视觉和群聊 #composer 完全一致（同一套磨砂底、同一套按钮规则），
-   只有一条不同——私聊没有"正在回复/粘贴待发"这两条前置条，所以 .cin 里只放输入框。 */
-.dm-in{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;
-  padding:6px calc(10px + var(--sar)) calc(4px + env(safe-area-inset-bottom)) calc(10px + var(--sal));
-  background:linear-gradient(0deg,rgba(10,12,16,.66),rgba(10,12,16,.46));
-  backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);
-  border-top:1px solid rgba(255,255,255,.07)}
-/* 输入框：和 #input 同一套尺寸和配色，换行的上限也按 148 算（JS 里 CX_D.maxHeight） */
-.dm-in textarea{flex:1;min-width:0;max-height:150px;resize:none;border-radius:8px;padding:10px 12px;
-  line-height:1.45;background:var(--surface2);border:1px solid var(--line);font:inherit;font-size:15px;
-  color:var(--txt);outline:none}
-.dm-in textarea:focus{border-color:rgba(63,220,184,.45);background:rgba(22,27,34,.96)}
-.dm-in textarea::placeholder{color:var(--dim2)}
-/* 平时只有加号，打了字加号让位给发送键——和群聊 #composer.has-text 同一条规则 */
+/* 私聊输入行复用 #composer 的共用外壳；这里只保留“发送 / + 互斥”的私有状态。 */
 .dm-in #dmSend{display:none}
 .dm-in.has-text #dmSend{display:flex}
 .dm-in.has-text #dmPlus{display:none}
-/* 私聊托盘：和群聊 #tray 同一套（同一张 .tray-grid、同一个 .tray-item .box） */
-#dmTray{display:none;flex:0 0 auto;background:rgba(18,22,28,.97);border-top:1px solid var(--line);
-  padding:16px 10px calc(10px + env(safe-area-inset-bottom));animation:trayDown .16s ease}
-#dmTray.on{display:block}
-.dm-in.has-tray{padding-bottom:4px}
 .ginfo{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--dim);text-align:left;
   background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:12px;padding:10px 12px;word-break:break-word}
 .ginfo[hidden]{display:none!important}
@@ -1180,7 +1161,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .gback .gbl b span{font-variant-numeric:tabular-nums;letter-spacing:.06em;color:var(--acc)}
 /* 主界面和浮层要压着键盘上沿，所以贴着"可视视口"走；
    首页例外——它是一整张满屏页面，键盘弹起时让 iOS 自己把页面顶上去（原生手感，也不会卡在半截）。 */
-#app,.modal{top:var(--vvt);bottom:auto;height:var(--vh)}
+#app,.modal,#dmPane{top:var(--vvt);bottom:auto;height:var(--vh)}
 .gback .gbl i{font-style:normal;font-size:11.5px;color:var(--dim2)}
 .gback #btnRejoin{flex:none;height:32px;padding:0 13px;border-radius:9px;border:0;
   background:var(--acc);color:var(--acc-ink);font-size:12.5px;font-weight:600;font-family:inherit}
@@ -3972,7 +3953,7 @@ function bubble(from, ts, mid) {
   var hostTag = (SHOW_HOST_BADGE && isHostFrom(from, ts)) ? TR('<b class="htag">房主</b>') : '';
   var stack = document.createElement('div');
   stack.className = 'stack';
-  stack.innerHTML = '<div class="meta"><span class="who">' + esc(who) + hostTag + '</span><span class="time">' + hhmm(ts) + '</span></div><div class="body"></div>';
+  stack.innerHTML = '<div class="meta"><span class="who">' + esc(who) + hostTag + '</span><span class="time">' + hhmm(ts) + '</span></div><div class="body chat-bubble"></div>';
 
   el.appendChild(avatarFor(from, ts));
   el.appendChild(stack);
@@ -4278,7 +4259,7 @@ function dmPaint(list) {
 
     var isMedia = m.kind === 'image' || m.kind === 'video' || m.kind === 'voice' || m.kind === 'file';
     var d = document.createElement('div');
-    d.className = 'dm-m ' + (m.dir === 'out' ? 'out' : 'in') + (isMedia ? ' media' : '');
+    d.className = 'dm-m chat-bubble ' + (m.dir === 'out' ? 'out' : 'in') + (isMedia ? ' media' : '');
     /* 闪照和群聊一样不套气泡壳：卡片自己就是全部内容 */
     if (m.once) d.className += ' fb';
     if (m.fid) d.dataset.fid = m.fid;
@@ -4679,7 +4660,9 @@ var CX_D = mountComposer({
   onTray: function (on) {
     var inn = document.querySelector('#dmPane .dm-in');
     if (inn) inn.classList.toggle('has-tray', on);
+    syncVH();
   },
+  onInput: function () { syncVH(); },
   onAct: function (id, btn) {
     if (id === 'voice') return dmRecToggle(btn);
     var fi = $('#dmFile');
@@ -4867,7 +4850,7 @@ function dmOpen(uid) {
   dmSwapPaint();                   /* 角标：除这个人之外还有几个在找我 */
   dmAnnounce(uid);                 /* 顺手把自己的公钥递过去，省一次往返 */
   dmEnsureKey(uid);
-  setTimeout(function () { try { dmInputEl.focus(); } catch (e) {} }, 60);
+  setTimeout(function () { focusComposerInput(dmInputEl); }, 60);
 }
 
 function dmClose() {
@@ -5552,24 +5535,32 @@ function autosize() { CX_G.autosize(); }
 function syncSend() { CX_G.syncSend(); }
 function openTray(on) { CX_G.trayOpen(on); }
 
-/* 干掉 Safari 的"聚焦前可见性滚动"——那才是键盘期抖动的大头。
+/* 干掉 Safari 的"聚焦前可见性滚动"——群聊和私聊共用同一套聚焦处理。
    注意：预抬 transform 挡不住它。Safari 判断"输入框是否被键盘挡住"看的是布局位置，
    根本不看 transform 后的视觉位置，所以只能在事件层拦：
    mousedown 阶段 preventDefault（阻止默认聚焦与随之而来的滚动），
    再用 focus({preventScroll:true}) 自己聚焦。
    代价要说清楚：输入框未聚焦时的这一下点击不再负责定位光标（框里已有文字时，
    想点到某个字中间需要再点一下）。已聚焦时完全放行，不影响正常选字。 */
-input.addEventListener('mousedown', function (e) {
-  if (!IS_IOS) return;
-  if (document.activeElement === input) return;   /* 已聚焦：正常点选，不干预 */
-  e.preventDefault();
-  /* 预抬到上次记住的键盘高度：即便不为了挡滚动，也能消掉"先贴着底、再跳起来"的那一下 */
-  if (lastKbSeen > 0) {
-    lastKb = lastKbSeen;
-    rootEl.style.setProperty('--kb', lastKbSeen + 'px');
-  }
-  try { input.focus({ preventScroll: true }); } catch (x) { input.focus(); }
-});
+function focusComposerInput(el) {
+  try { el.focus({ preventScroll: true }); } catch (x) { el.focus(); }
+}
+function bindComposerFocus(el) {
+  if (!el) return;
+  el.addEventListener('mousedown', function (e) {
+    if (!IS_IOS) return;
+    if (document.activeElement === el) return;   /* 已聚焦：正常点选，不干预 */
+    e.preventDefault();
+    /* 预抬到上次记住的键盘高度：即便不为了挡滚动，也能消掉"先贴着底、再跳起来"的那一下 */
+    if (lastKbSeen > 0) {
+      lastKb = lastKbSeen;
+      rootEl.style.setProperty('--kb', lastKbSeen + 'px');
+    }
+    focusComposerInput(el);
+  });
+}
+bindComposerFocus(input);
+bindComposerFocus(dmInputEl);
 /* 点消息区/空白也收起托盘，跟微信一致 */
 if (list) list.addEventListener('pointerdown', function () { openTray(false); });
 $('#list').addEventListener('pointerdown', function () { openTray(false); });

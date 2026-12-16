@@ -1077,6 +1077,14 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
       <div class="hint">按内存中的顺序重新绘制本次会话的消息；不会恢复已清空、已撤回或不在本机的内容。</div>
     </div>
 
+    <!-- 自己开的房间、或被大厅私聊卡带进来的房间，都得有条路回大厅，
+         否则只能先退回首页再点一次"公共大厅"。大厅里本来就在大厅，这一组隐藏。 -->
+    <div class="sgt" id="sgtLobby">
+      <div class="sgt-h"><b>公共大厅的入口</b><i>随时可以回去</i></div>
+      <button type="button" class="ghostbtn" id="btnBackLobby">回公共大厅</button>
+      <div class="hint">会断掉当前房间的连线；大厅不留历史消息，回去只会看到当时在线的人。</div>
+    </div>
+
     </div>
     <div class="set-ft">
       <button class="sbtn" id="cfgSave">保存</button>
@@ -1239,7 +1247,12 @@ function TR(s) {
     "进这个房间": "Join this room",
     "进入这间私聊房？会离开当前的房间。": "Join this private room? You will leave the current room.",
     "我开了一间私聊房 {c}，想单独聊就点下面的按钮进来": "I opened private room {c} — tap below if you want to talk one-on-one",
-    "正在开私聊房…": "Opening a private room…"
+    "正在开私聊房…": "Opening a private room…",
+    "公共大厅的入口": "Lobby entry",
+    "随时可以回去": "Always open",
+    "回公共大厅": "Back to the lobby",
+    "会断掉当前房间的连线；大厅不留历史消息，回去只会看到当时在线的人。": "This drops your current room's connections. The lobby keeps no history — you will only see whoever is online then.",
+    "回公共大厅？会离开当前房间。": "Back to the public lobby? You will leave the current room."
   };
   for (var k in add) if (L.en[k] === undefined) L.en[k] = add[k];
 })();
@@ -2264,6 +2277,14 @@ function startPrivateFromLobby() {
 var _privBtn = $('#lobbyPriv');
 if (_privBtn) _privBtn.onclick = startPrivateFromLobby;
 
+/* 设置里的「回公共大厅」：被私聊卡带进别的房间后，不用先退回首页再点一次。
+   大厅里本来就待在大厅，这一组在 syncChrome 里隐藏。 */
+$('#btnBackLobby').onclick = function () {
+  if (!confirm(TR('回公共大厅？会离开当前房间。'))) return;
+  $('#modalSet').classList.remove('on');
+  enterRoomByReload(LOBBY_CODE);
+};
+
 
 $('#btnCreate').onclick = function () {
   var code = ($('#newCode').value || '').replace(/\D/g, '');
@@ -2469,6 +2490,9 @@ function updateHeader() {
   var n = S.members.size || 1;
   var cap = S.max ? '/' + S.max : '';
   var lb = isLobby(S.code);
+  /* 在大厅时，设置里那组"回公共大厅"没有意义，藏起来（只在真变了才动 DOM） */
+  var sg = $('#sgtLobby');
+  if (sg && sg.hidden !== lb) sg.hidden = lb;
   $('#hdInfo').textContent = n + cap + TR(' 人在线 · 昵称 ') + S.myName;
   if (lb) $('#hdCode').title = TR('这是公共大厅，点一下复制网址');
   /* 大厅不设硬门槛：人都进来了再赶出去最讨厌。超出设计上限只提醒一次，

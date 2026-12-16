@@ -463,7 +463,7 @@ header::before{
 .msg .body.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
 
 /* ============ 输入区（微信形态：左语音 · 中圆角框 · 右发送/+ 互斥） ============ */
-#composer{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal));
+#composer{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:6px calc(10px + var(--sar)) calc(4px + var(--sab)) calc(10px + var(--sal));
   background:linear-gradient(0deg,rgba(10,12,16,.66),rgba(10,12,16,.46));
   backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);
   border-top:1px solid rgba(255,255,255,.07)}
@@ -511,12 +511,14 @@ header::before{
 /* 托盘：微信形态——输入框不动，功能面板从它下面长出来，贴在屏幕底。
    托盘自己吃底部安全区，所以托盘在场时输入框不再垫一遍，否则两层叠出一道空档。 */
 #tray{flex:0 0 auto;background:rgba(18,22,28,.97);border-top:1px solid var(--line);
-  padding:16px 10px calc(14px + var(--sab));
+  padding:16px 10px calc(10px + var(--sab));
   animation:trayDown .16s ease}
 #tray[hidden]{display:none}
 @keyframes trayDown{from{transform:translateY(10px);opacity:.2}to{transform:none;opacity:1}}
-#composer.tray-on{padding-bottom:8px}
-html.ios #composer.tray-on{padding-bottom:6px}
+/* 底边距只留安全区 + 2~4px，不再额外垫一层。
+   --sab（iPhone 底部 home 横条那 34px）不能去掉：去掉了输入框就压在横条上，点不中。 */
+#composer.tray-on{padding-bottom:4px}
+html.ios #composer.tray-on{padding-bottom:2px}
 /* 展开时 + 转成 × */
 .cbtn .ic{transition:transform .18s ease}
 #composer.tray-on #btnPlus .ic{transform:rotate(45deg)}
@@ -754,7 +756,7 @@ img{-webkit-user-drag:none;user-drag:none}
 }
 /* iOS */
 html.ios header{padding-top:calc(8px + var(--sat))}
-html.ios #composer{padding-bottom:calc(6px + var(--sab))}
+html.ios #composer{padding-bottom:calc(2px + var(--sab))}
 html.ios #list{padding-bottom:18px}
 /* Android */
 html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}

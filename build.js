@@ -23,6 +23,7 @@ if (DEV_TOOLS) {
     window.__p2p = S;            /* 内部状态：房间、连接、拓扑、消息 */
     Object.defineProperty(window, '__dm', { get: function () { return DM; } });  /* 私聊通道：getter 取值，避免注入早于 DM 赋值 */
     window.__probe = function () { return { ready: true, href: location.href }; };
+    window.__turn = { read: turnRead, servers: turnServers, probe: netProbe };   /* TURN 设置项：E2E 要能读到落盘后的样子 */
     window.__t = { push: pushVideoTo,
       enq: enqueue, src: srcOf, serve: serveSrc, want: wantVoice, srcs: S.srcs, inc: S.incoming,
       active: S.activeSrc, score: scoreOffer, served: noteServed,

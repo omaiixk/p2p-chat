@@ -1170,6 +1170,21 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
       <div class="hint">按内存中的顺序重新绘制本次会话的消息；不会恢复已清空、已撤回或不在本机的内容。</div>
     </div>
 
+    <!-- 网络：TURN 是可选项。页面纯静态、仓库公开，所以一条凭据都不内置，
+         要兜底的人填自己的；留空就是只靠 STUN 打洞（约两成网络连不上）。 -->
+    <div class="sgt" id="sgtTurn">
+      <div class="sgt-h"><b>网络</b><i>可选 · 只影响本机</i></div>
+      <label>TURN 服务器（多个用空格分开）
+        <input id="cfgTurnHost" type="text" autocomplete="off" spellcheck="false" placeholder="turn:turn.example.com:3478">
+      </label>
+      <div class="row">
+        <label>用户名<input id="cfgTurnUser" type="text" autocomplete="off" spellcheck="false" placeholder="可空"></label>
+        <label>密码<input id="cfgTurnPass" type="password" autocomplete="new-password" placeholder="可空"></label>
+      </div>
+      <button type="button" class="ghostbtn" id="btnTurnTest">测一下现在的网络</button>
+      <div class="hint" id="turnHint" data-dyn>填了只在直连打不通时用：流量会过这台服务器，但仍然加密。多数人能直连，约两成网络（对称 NAT、公司网、部分手机热点）必须靠它。地址、用户名、密码三个都填才生效；自己架一台 coturn，或者用提供免费额度的 TURN 服务都行。留空就是现在的行为。</div>
+    </div>
+
     <!-- 自己开的房间、或被大厅私聊卡带进来的房间，都得有条路回大厅，
          否则只能先退回首页再点一次"公共大厅"。大厅里本来就在大厅，这一组隐藏。 -->
     <div class="sgt" id="sgtLobby">
@@ -1356,6 +1371,33 @@ function TR(s) {
     "发来私聊": "sent you a private message",
     "对方已经离开这个房间": "They have left this room",
     "这里没有别人看得到": "Nobody else can read this"
+    ,"可选 · 只影响本机": "Optional · this device only"
+    ,"TURN 服务器（多个用空格分开）": "TURN server (space-separate several)"
+    ,"TURN 必须同时有用户名和密码；浏览器不接受半截配置，现在这条不会生效。": "TURN needs both a username and a password — browsers reject half a config, so this one is off."
+    ,"地址填了，但 TURN 必须同时有用户名和密码，现在不生效": "Address saved, but TURN needs a username and password too — it is not active yet"
+    ,"用户名": "Username"
+    ,"密码": "Password"
+    ,"可空": "Optional"
+    ,"测一下现在的网络": "Test this network"
+    ,"正在测…（最多 9 秒）": "Testing… (up to 9s)"
+    ,"正在收集网络候选，别关掉这一页。": "Gathering candidates — keep this page open."
+    ,"填了只在直连打不通时用：流量会过这台服务器，但仍然加密。多数人能直连，约两成网络（对称 NAT、公司网、部分手机热点）必须靠它。地址、用户名、密码三个都填才生效；自己架一台 coturn，或者用提供免费额度的 TURN 服务都行。留空就是现在的行为。": "Only used when a direct connection fails: traffic passes through that server, still encrypted. Most networks connect directly; roughly one in five (symmetric NAT, office networks, some hotspots) needs it. All three fields are required; run your own coturn or use a TURN provider with a free tier. Leave it blank for the current behaviour."
+    ,"这个浏览器不支持 WebRTC，连不了": "This browser has no WebRTC support — cannot connect"
+    ,"打洞": "Hole punching"
+    ,"可以": "Works"
+    ,"不行": "Fails"
+    ,"连不上": "Unreachable"
+    ,"没配": "Not set"
+    ,"这个网络不让打洞、也没有可用的 TURN：进别人房间会连不上。": "This network blocks hole punching and has no usable TURN — you will not be able to join others."
+    ,"这个网络不让打洞，但有 TURN 兜底，能连上（延迟会高一点）。": "This network blocks hole punching, but TURN covers it — you can connect, with slightly higher latency."
+    ,"直连没问题，但 TURN 那条配置是坏的，打不通时它帮不上忙。": "Direct connection is fine, but that TURN config is broken — it will not help when a direct link fails."
+    ,"这个网络能直连；配了 TURN 的话，打不通时还有一条退路。": "This network can connect directly; with TURN configured there is a fallback when it cannot."
+    ,"这个网络情况有点怪，先试着进房间看看。": "Something is unusual about this network — try joining a room and see."
+    ,"有人和你握手失败，多半是网络不让直连（对称 NAT、公司网、部分手机热点）。填一台 TURN 就能通，设置里的「网络」可以填自己的。": "A peer handshake failed — usually the network blocks direct connections (symmetric NAT, office networks, some hotspots). A TURN server fixes it; fill in your own under Network in Settings."
+    ,"已配置": "Configured"
+    ,"未配置": "Not configured"
+    ,"TURN 服务器（可选）": "TURN server (optional)"
+    
   };
   for (var k in add) if (L.en[k] === undefined) L.en[k] = add[k];
 })();
@@ -1538,7 +1580,8 @@ var NET = {
   act: {},                             /* name -> MessageAction，发送/接收都从这里取 */
   peerByUser: new Map(), userByPeer: new Map(),
   outq: new Map(), inflight: 0, maxInflight: 48,
-  joinedAt: 0, coordinator: ''
+  joinedAt: 0, coordinator: '',
+  failCount: 0, failAt: 0, failTurn: false   /* peer-connect-failed 计数，只给诊断面板用 */
 };
 
 function trLoad() {
@@ -1559,6 +1602,56 @@ function trLoad() {
 function trPassword() {
   var m = /[?&#]k=([A-Za-z0-9_-]{8,64})/.exec(location.href);
   return m ? m[1] : ('room-' + S.code);
+}
+
+/* ================= TURN（可选，本机自备） =================
+   TURN 不是"帮打洞的服务器"，是"打不通就替你转发"的中继：两端都把加密流量
+   送到它那儿，它再转给对方。所以 TURN 一定得有机器在跑，区别只在于那是谁的。
+
+   这个页面是纯静态的、仓库是公开的，凭据写进前端等于公开——所以这里一条都
+   不内置，谁需要谁在设置里填自己的。留空就是原来那样：只靠 STUN 打洞。
+   没 TURN 的代价很实在：约两成网络（对称 NAT、公司/学校网、部分手机热点）
+   根本连不上，表现是"别人都通，只有某两个人永远转圈"。 */
+var TR_TURN_KEY = APP + '.turn';
+
+function turnRead() {
+  var c = LS.obj(TR_TURN_KEY, null);
+  if (!c || typeof c !== 'object') c = {};
+  return {
+    host: String(c.host || '').trim(),
+    user: String(c.user || ''),
+    pass: String(c.pass || '')
+  };
+}
+function turnSet(c) {
+  if (!c || !c.host) { LS.del(TR_TURN_KEY); return; }
+  LS.put(TR_TURN_KEY, { host: String(c.host).trim(), user: String(c.user || ''), pass: String(c.pass || '') });
+}
+/* 一个地址框能吃多个地址（换行/逗号/分号分开）。裸 host:port 自动补 turn:
+   前缀；要强制 TCP 就自己写 turn:host:3478?transport=tcp。 */
+function turnServersFrom(host, user, pass) {
+  var urls = [];
+  String(host || '').split(/[\s,;]+/).forEach(function (u) {
+    u = u.trim();
+    if (!u) return;
+    if (!/^turns?:/i.test(u)) u = 'turn:' + u;
+    urls.push(u);
+  });
+  if (!urls.length) return [];
+  /* 浏览器对 turn: 有硬要求：username 和 credential 都必须非空，少一个
+     new RTCPeerConnection 直接抛 InvalidAccessError——那会让整个房间都进不去。
+     所以半截配置宁可不启用，也不能带进 ICE。 */
+  if (!user || !pass) return [];
+  return [{ urls: urls, username: String(user), credential: String(pass) }];
+}
+/* 表单填了地址却没填全凭据：给界面一个准话说，别让人以为已经生效 */
+function turnIncomplete(c) {
+  c = c || turnRead();
+  return !!c.host && (!c.user || !c.pass);
+}
+function turnServers() {
+  var c = turnRead();
+  return turnServersFrom(c.host, c.user, c.pass);
 }
 
 /* 假 conn：让 tx / sendOn / connOfGuest / fanout 这些既有调用点照旧工作。
@@ -1674,6 +1767,10 @@ function trJoin(isCreator, done) {
       password: trPassword(),
       use: [T.scale({ maxDirectPeers: TR_MAX_DIRECT })]
     };
+    /* 配了 TURN 就追加给 ICE（Trystero 把 turnConfig 拼在默认 STUN 后面，
+       所以直连能成功时流量照样不过它）。不传 rtcConfig：默认 STUN 保留。 */
+    var turnCfg = turnServers();
+    if (turnCfg.length) cfg.turnConfig = turnCfg;
     var room;
     try { room = T.joinRoom(cfg, String(S.code)); }
     catch (e) { roomFail(errText(e)); return; }
@@ -1738,6 +1835,13 @@ function trJoin(isCreator, done) {
       /* 信令全挂才需要告诉用户；单个 peer 握手失败不该弹错，重试即可 */
       if (e && (e.code === 'relay-failed' || e.code === 'identity-failed')) {
         roomFail(TR('连不上服务器，换个网络再试试。'));
+      }
+      /* 跟某个 peer 换完 SDP 还是没连上：没配 TURN 时这通常就是"打不了洞"，
+         不弹错（弹了也没法处理），记一笔给连接诊断面板解释。 */
+      if (e && e.code === 'peer-connect-failed') {
+        NET.failCount = (NET.failCount || 0) + 1;
+        NET.failAt = Date.now();
+        NET.failTurn = !!e.turnConfigured;
       }
     });
 
@@ -2582,14 +2686,83 @@ function netPanelHTML() {
       + '<span style="color:' + col + ';flex:none">' + tag + '</span></div>');
   });
   var sig = 'Trystero · 公共 MQTT ×4';
+  var turnOn = turnServers().length;
+  /* 没配 TURN 又真的握手失败过：这就是"打不了洞"的现场，直接说清楚怎么解，
+     不然用户只会看到一行"未连通"然后反复刷新。 */
+  var turnTip = '';
+  if (!turnOn && (bad > 0 || (NET.failCount || 0) > 0)) {
+    turnTip = '<div style="margin:0 0 10px;padding:8px 10px;border-radius:8px;background:rgba(251,191,36,.12);color:#fcd34d;line-height:1.6">'
+      + TR('有人和你握手失败，多半是网络不让直连（对称 NAT、公司网、部分手机热点）。填一台 TURN 就能通，设置里的「网络」可以填自己的。')
+      + '</div>';
+  }
   return '<div style="padding:2px 0 10px;color:var(--dim)">在线 <b style="color:var(--fg)">' + total + '/' + cap
     + '</b> · 直连 ' + direct + ' · 多跳 ' + multi + (bad ? ' · <span style="color:#f87171">未连通 ' + bad + '</span>' : '')
-    + '<br>信令：' + esc(sig) + '</div>'
+    + '<br>信令：' + esc(sig) + ' · TURN：' + (turnOn ? TR('已配置') : TR('未配置')) + '</div>'
+    + turnTip
     + (twins ? '<div style="margin:0 0 10px;padding:8px 10px;border-radius:8px;background:rgba(248,113,113,.12);color:#fca5a5;line-height:1.6">'
         + '本浏览器还有 ' + twins + ' 个窗口共用同一个身份，彼此会被当成“自己”，人数也只算 1 个。'
         + '要测多人，请换无痕窗口、别的浏览器或手机。</div>' : '')
     + rows.join('');
 }
+
+/* 网络自检：不连房间，只跑一次 ICE 收集，回答两个问题——
+   这个网络能不能靠 STUN 打洞；配的 TURN 到底通不通。
+   TURN 通不通唯一的硬证据是拿到 "typ relay" 候选（= 凭据有效且端口可达）。 */
+function netProbe(servers, cb) {
+  var use = [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' }
+  ].concat(servers || []);
+  var pc, done = false, host = 0, srflx = 0, relay = 0, t0 = Date.now(), timer = 0;
+  function finish(reason) {
+    if (done) return;
+    done = true;
+    if (timer) clearTimeout(timer);
+    try { pc.close(); } catch (e) {}
+    cb({ host: host, srflx: srflx, relay: relay, turn: (servers || []).length, ms: Date.now() - t0, reason: reason });
+  }
+  try { pc = new RTCPeerConnection({ iceServers: use }); }
+  catch (e) { cb({ err: 'no-webrtc' }); return; }
+  timer = setTimeout(function () { finish('timeout'); }, 9000);
+  pc.onicecandidate = function (e) {
+    if (!e.candidate) { finish('done'); return; }
+    var m = / typ (\w+)/.exec(e.candidate.candidate);
+    var t = m ? m[1] : '';
+    if (t === 'host') host++;
+    else if (t === 'srflx' || t === 'prflx') srflx++;
+    else if (t === 'relay') relay++;
+    if (relay > 0) finish('relay');        /* 拿到中继候选就不用再等了 */
+  };
+  try {
+    pc.createDataChannel('probe');
+    pc.createOffer().then(function (o) { return pc.setLocalDescription(o); })
+      .catch(function () { finish('error'); });
+  } catch (e) { finish('error'); }
+}
+
+/* 探测结果说人话。三条结论互斥，别让用户自己拼。 */
+function netProbeHTML(r) {
+  if (!r || r.err) return esc(TR('这个浏览器不支持 WebRTC，连不了'));
+  var punch = r.srflx > 0, turnOk = r.relay > 0, hasTurn = r.turn > 0;
+  function row(label, col, text) {
+    return '<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0">'
+      + '<span>' + esc(label) + '</span>'
+      + '<span style="color:' + col + ';flex:none">' + esc(text) + '</span></div>';
+  }
+  /* "没配"不是故障，别用红色的：红了会让人以为已经坏了 */
+  var out = row(TR('打洞'), punch ? '#4ade80' : '#f87171', punch ? TR('可以') : TR('不行'))
+    + (hasTurn
+        ? row('TURN', turnOk ? '#4ade80' : '#f87171', turnOk ? TR('可以') : TR('连不上'))
+        : row('TURN', 'var(--dim)', TR('没配')));
+  var verdict;
+  if (!punch && !turnOk) verdict = TR('这个网络不让打洞、也没有可用的 TURN：进别人房间会连不上。');
+  else if (!punch && turnOk) verdict = TR('这个网络不让打洞，但有 TURN 兜底，能连上（延迟会高一点）。');
+  else if (punch && hasTurn && !turnOk) verdict = TR('直连没问题，但 TURN 那条配置是坏的，打不通时它帮不上忙。');
+  else if (punch) verdict = TR('这个网络能直连；配了 TURN 的话，打不通时还有一条退路。');
+  else verdict = TR('这个网络情况有点怪，先试着进房间看看。');
+  return out + '<div style="margin-top:6px;line-height:1.6;color:var(--dim)">' + verdict + '</div>';
+}
+
 function openNetPanel() {
   var b = $('#netBody');
   if (!b) return;
@@ -7094,8 +7267,17 @@ function briefRender() {
 }
 
 /* ================= 设置 ================= */
+var TURN_HINT_DEF = '填了只在直连打不通时用：流量会过这台服务器，但仍然加密。多数人能直连，约两成网络（对称 NAT、公司网、部分手机热点）必须靠它。地址、用户名、密码三个都填才生效；自己架一台 coturn，或者用提供免费额度的 TURN 服务都行。留空就是现在的行为。';
+function fillTurnForm() {
+  var c = turnRead();
+  $('#cfgTurnHost').value = c.host;
+  $('#cfgTurnUser').value = c.user;
+  $('#cfgTurnPass').value = c.pass;
+  $('#turnHint').innerHTML = esc(TR(TURN_HINT_DEF));   /* 上次的探测结果不留到下一次 */
+}
 function openSettings() {
   $('#cfgHist').checked = histEnabled();
+  fillTurnForm();
   updateRelayInfo();
   var sh = document.querySelector('#modalSet .sheet');
   if (sh) { sh.style.transform = ''; sh.style.opacity = ''; }
@@ -7154,12 +7336,45 @@ $('#langPick').onclick = function (e) {
   if (!b || b.dataset.lang === LANG) return;
   setLang(b.dataset.lang);
   if (S.joined) { fillNick($('#nick').value); }
+  /* 探测结果和默认说明是自己拼的 HTML（data-dyn，跳过 applyI18n），
+     所以面板开着时得立刻重排一次 */
+  if ($('#modalSet').classList.contains('on')) fillTurnForm();
 };
 $('#modalSet').onclick = function (e) { if (e.target === this) closeSet(); };
+/* 自检用的是"框里现在的内容"而不是已保存的：先试再存，顺序不该卡人 */
+$('#btnTurnTest').onclick = function () {
+  var btn = this;
+  if (btn.disabled) return;
+  var host = $('#cfgTurnHost').value, user = $('#cfgTurnUser').value.trim(), pass = $('#cfgTurnPass').value;
+  if (host.trim() && (!user || !pass)) {
+    $('#turnHint').innerHTML = esc(TR('TURN 必须同时有用户名和密码；浏览器不接受半截配置，现在这条不会生效。'));
+    return;
+  }
+  var servers = turnServersFrom(host, user, pass);
+  btn.disabled = true;
+  btn.textContent = TR('正在测…（最多 9 秒）');
+  $('#turnHint').textContent = TR('正在收集网络候选，别关掉这一页。');
+  netProbe(servers, function (r) {
+    btn.disabled = false;
+    btn.textContent = TR('测一下现在的网络');
+    $('#turnHint').innerHTML = netProbeHTML(r);
+    try { $('#turnHint').scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  });
+};
 $('#cfgSave').onclick = function () {
   histSetEnabled(!!$('#cfgHist').checked);
+  var before = JSON.stringify(turnRead());
+  turnSet({
+    host: $('#cfgTurnHost').value,
+    user: $('#cfgTurnUser').value.trim(),
+    pass: $('#cfgTurnPass').value
+  });
+  var netChanged = JSON.stringify(turnRead()) !== before;
+  var half = turnIncomplete();
   closeSet();
-  toast(TR('已保存'));
+  /* TURN 是进房时塞给 ICE 的，改完得重进房间才生效——别让人以为当场就变了 */
+  if (half) toast(TR('地址填了，但 TURN 必须同时有用户名和密码，现在不生效'));
+  else toast(netChanged && S.joined ? TR('已保存，重新进入房间后生效') : TR('已保存'));
 };
 
 /* ================= 二维码 ================= */

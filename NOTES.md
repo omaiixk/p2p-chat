@@ -107,7 +107,7 @@
 ## 技术债
 
 - `index.src.html` 已 418KB / 9040 行单文件，无模块化，改动连带面在变大。
-- **TURN 入口没了**（`d24211e` 删 PeerJS 时连带删掉了设置里的「网络」组）。Trystero 的 `joinRoom(config, roomId, {rtcConfig})` 支持传自定义 ICE，补回 TURN 只是把 `rtcConfig` 拼进 `use` 里的 `rtc-config` 插件，但 UI 得重做一组。对称 NAT 用户现在无解，这是当前最实在的一处倒退。
+- TURN 只能自备：设置里能填，但仓库不内置任何凭据（纯静态 + 公开仓库，写进去等于公开）。对称 NAT 用户不开设置就是无解，只能靠界面上一句"填一台 TURN 就能通"引导。要真正零配置，得有一个代签发短期凭据的小服务，那和"不做服务器"直接矛盾。
 - 全局 `S` 加闭包，靠字符串替换构建，没有类型检查。
 - IndexedDB 没有版本迁移策略，字段变更只能靠"读的时候容错"。
 - `sysEcho` 之类的节流是纯内存态，刷新即失效。
@@ -789,6 +789,30 @@ Safari 底部工具栏一带露出的就是根元素底色，看起来是一条�
 - 回归（本地 8101 + PeerServer 9000）：2 人房关掉房主，约 8 秒后剩下的人变成房主，显示 1/13；新成员能继续进到 2/13。把访客的 `S.handover` 手工改成 `false` 再关房主，仍能接管，说明旧快照不会把房间关死。4 人房关房主后 3 人继续，新成员进到 4/13。
 - `about.html` 的“为什么有人进不了房间”同步改成“房间号被占用 / 群里没有任何人在线 / NAT”，并明确“只要群里还有一个人在线，房主离开或掉线后会自动移交”。
 - 边界：所有成员都离线时房间才自然结束；纯 P2P 没有服务器保存消息，最后一个人不在线时没人能接手。
+
+## 2026-12-16 TURN 设置项（自备，不进仓库）
+
+TURN 不是"帮打洞"，是"打不通就替你转发"。所以它一定得有一台机器在跑，能选的只是那台机器是谁的。结论是：仓库里一条凭据都不放，设置里给一组输入框，谁需要谁填自己的。
+
+- 落点：`turnServers()` 读 `p2pcn.turn`（`{host,user,pass}`），`trJoin` 里 `cfg.turnConfig = turnServers()`。Trystero 的合并顺序是 `[...rtcConfig.iceServers ?? 默认STUN, ...turnConfig]`，所以默认那几条 Google/Cloudflare STUN 照旧在，TURN 只是追加的兜底；直连能成功时流量根本不过它。
+- 地址框一个能填多个（空格/逗号/分号分开），裸 `host:port` 自动补 `turn:` 前缀；要强制 TCP 就自己写 `?transport=tcp`。
+- 自检 `netProbe`：不连房间，只 `createDataChannel + createOffer` 跑一次 ICE 收集，数 `typ host/srflx/relay`。拿到 `relay` 就说明凭据有效、端口可达——这是 TURN 通不通唯一的硬证据，比"看起来配置对了"可靠。有 `srflx` 说明能打洞。9 秒超时，拿到 relay 就提前收工。
+- 运行时：Trystero 的 `onError` 里 `peer-connect-failed` 带 `turnConfigured`，这里只计数不弹错（弹了用户也没法处理），累计到连接诊断面板里换一句话——"有人和你握手失败，多半是网络不让直连，填一台 TURN 就能通"。面板顶部同时显示 `TURN：已配置 / 未配置`。
+
+### 一个必须记住的硬约束
+
+**浏览器对 `turn:` 的凭据是强制校验的**：`username` 和 `credential` 只要有一个为空（哪怕传空字符串），`new RTCPeerConnection()` 直接抛 `InvalidAccessError`。这不是"认证失败"，是构造阶段就炸——如果半截配置进了 `cfg.turnConfig`，整个 `joinRoom` 都会挂，房间根本进不去。
+
+所以 `turnServersFrom` 在凭据不全时**返回空数组**（宁可不启用），并且 UI 上给准话：探测按钮当场提示"必须同时有用户名和密码"，保存时 toast"地址填了但现在不生效"。实测三种半截组合（无凭据 / 只有用户名 / 空字符串）全部抛错，`{urls:[]}` 抛的是 `SyntaxError: Empty uri`。
+
+顺带：无认证的 coturn（`no-auth`）在浏览器里也得随便填两个非空值才过得去。
+
+### 回归
+
+- `_lab/turn.py`：默认无 TURN → 打开设置看分组 → 自检出结论 → 填两台假地址 + 账号 → 落盘/回填正确 → 连接诊断显示「已配置」→ 清空后 key 被删
+- `_lab/turn2.py`：包一层 `RTCPeerConnection` 抓构造参数，确认配的人的 `iceServers` 里有 turn 且有凭据、没配的人没有、默认 STUN 一条没少
+- `_lab/turn3.py`：截图（中/英）+ 切语言时结果区立刻重排（这块是 `data-dyn` 自绘，`applyI18n` 不碰它，所以 `langPick` 里补了一次 `fillTurnForm`）
+- `_lab/turn4.py`：半截配置不启用、保存给准话、补全后对假服务器报"连不上"
 
 ## 2026-12-16 私聊媒体（M4）
 

@@ -5223,6 +5223,13 @@ function callMediaHint(e) {
   }
   if (n === 'OverconstrainedError') return '摄像头不支持需要的分辨率';
   if (n === 'SecurityError') return '页面不是安全连接（https），浏览器禁止访问摄像头';
+  /* iOS 从后台/锁屏恢复接听时，媒体会话还没激活，Safari 会短暂抛 InvalidStateError。
+     callMediaWithRetry 会自动重试；走到这里说明重试也失败了，提示用户手动再点一次。 */
+  if (n === 'InvalidStateError') {
+    return ios
+      ? '摄像头还没就绪（刚从后台恢复），请再点一次接听'
+      : '摄像头状态异常，请刷新页面后重试';
+  }
   return '打不开摄像头/麦克风：' + (n || (e && e.message) || '未知原因');
 }
 
@@ -5258,6 +5265,45 @@ function callMedia() {
   });
 }
 
+/* iOS Safari 的一个坑：页面从后台/锁屏恢复的瞬间，媒体会话还没重新激活，
+   这时 getUserMedia 会抛 InvalidStateError（不是权限问题，是状态没就绪）。
+   这类错误是暂时性的，等页面完全可见再隔一小会儿重试通常就成了。
+   权限拒绝、没设备、不支持这些重试也没用，直接放行给 callFail 显示具体原因。 */
+function callMediaRetry(tries) {
+  tries = tries == null ? 2 : tries;
+  return callMedia().catch(function (e) {
+    var n = (e && e.name) || '';
+    var transient = (n === 'InvalidStateError' || n === 'AbortError' || n === 'NotReadableError');
+    if (!transient || tries <= 0 || CALL.st === 'idle') throw e;
+    console.warn('[call] ' + n + '，等待媒体就绪后重试（剩 ' + tries + ' 次）');
+    return new Promise(function (resolve, reject) {
+      function go() {
+        setTimeout(function () { callMediaRetry(tries - 1).then(resolve, reject); }, 400);
+      }
+      /* 页面还藏着就先等回到前台，避免刚唤醒时媒体子系统还没起来 */
+      if (document.hidden) {
+        var done = false;
+        var onVis = function () {
+          if (document.hidden || done) return;
+          done = true;
+          document.removeEventListener('visibilitychange', onVis);
+          go();
+        };
+        document.addEventListener('visibilitychange', onVis);
+        /* 兜底：visible 一直不来也不能卡死，1.5 秒后照常试一次 */
+        setTimeout(function () {
+          if (done) return;
+          done = true;
+          document.removeEventListener('visibilitychange', onVis);
+          go();
+        }, 1500);
+      } else {
+        go();
+      }
+    });
+  });
+}
+
 function callPush() {
   if (!CALL.stream || !CALL.uid || !S.room || !S.room.addStream) return Promise.resolve(false);
   try {
@@ -5287,7 +5333,7 @@ function callStart() {
   CALL.uid = uid; CALL.role = 'caller'; CALL.st = 'calling'; CALL.gotRemote = false;
   CALL.muted = false; CALL.facing = 'user';
   callUI();
-  callMedia().then(function (st) {
+  callMediaRetry().then(function (st) {
     CALL.stream = st;
     callLocalEl.srcObject = st;
     callUI();
@@ -5306,12 +5352,19 @@ function callStart() {
 }
 
 function callAccept() {
-  if (CALL.st !== 'ringing') return;
-  callMedia().then(function (st) {
+  if (CALL.st !== 'ringing' || CALL.accepting) return;
+  CALL.accepting = true;   /* 取设备可能要重试几百毫秒，期间连点只算一次 */
+  callMediaRetry().then(function (st) {
+    CALL.accepting = false;
+    if (CALL.st !== 'ringing') { /* 等待期间被挂断/切后台：设备别留着 */
+      try { st.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      return false;
+    }
     CALL.stream = st;
     callLocalEl.srcObject = st;
     return callPush();
-  }).then(function () {
+  }).then(function (ok) {
+    if (ok === false || CALL.st !== 'ringing') return;
     callSig(CALL.uid, { a: 'accept' });
     clearTimeout(CALL.timer);
     callActive();
@@ -5323,6 +5376,7 @@ function callAccept() {
       }
     }, 12000);
   }).catch(function (e) {
+    CALL.accepting = false;
     callFail('被叫取设备失败', e);
     callEnd('', true);
   });
@@ -5341,7 +5395,7 @@ function callEnd(note, notify) {
   CALL.stream = null;
   callLocalEl.srcObject = null; callRemoteEl.srcObject = null;
   CALL.st = 'idle'; CALL.uid = ''; CALL.role = ''; CALL.since = 0; CALL.gotRemote = false;
-  CALL.muted = false;
+  CALL.muted = false; CALL.accepting = false;
   callMuteBtn.classList.remove('off');
   callUI();
   callPaneEl.classList.remove('on');
@@ -5453,7 +5507,7 @@ callFlipBtn.onclick = function () {
   if (!CALL.stream) return;
   CALL.facing = CALL.facing === 'user' ? 'environment' : 'user';
   var old = CALL.stream;
-  callMedia().then(function (st) {
+  callMediaRetry().then(function (st) {
     CALL.stream = st;
     callLocalEl.srcObject = st;
     callLocalEl.style.transform = CALL.facing === 'user' ? 'scaleX(-1)' : '';

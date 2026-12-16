@@ -7891,25 +7891,29 @@ function closeSet() {
   $('#modalSet').classList.remove('on');
 }
 $('#cfgClose').onclick = closeSet;
-/* 手机端：从把手 / 标题往下拽，整张抽屉跟着走，松手过 84px 就收起。
-   只认顶部那一条，正文里滑动仍然是滚内容。 */
-(function () {
-  var modal = $('#modalSet'), sh = modal.querySelector('.sheet');
-  var body = sh.querySelector('.set-body'), grab = $('#setGrab'), hd = sh.querySelector('.set-hd');
+/* 底部抽屉通用手势：拽顶部把手/标题往下推，松手过 84px 收起；点遮罩也能关。
+   设置和连接状态共用这一份，别各写一套——之前连接状态只有"关闭"按钮，
+   就是因为这套手势当初写死在设置弹窗里。 */
+function sheetDismiss(modal, onClose) {
+  if (!modal) return;
+  var sh = modal.querySelector('.sheet');
+  if (!sh) return;
+  var grab = sh.querySelector('.set-grab'),
+      hd = sh.querySelector('.set-hd') || sh.querySelector('h3');
   var py = 0, dy = 0, drag = false;
   function inTop(e) {
-    return e.target === grab || grab.contains(e.target)
-        || e.target === hd || hd.contains(e.target)
+    return (grab && (e.target === grab || grab.contains(e.target)))
+        || (hd && (e.target === hd || hd.contains(e.target)))
         || e.target === sh;
   }
   sh.addEventListener('pointerdown', function (e) {
     if (!inTop(e)) return;
     drag = true; py = e.clientY; dy = 0; sh.style.transition = 'none';
-    try { grab.setPointerCapture(e.pointerId); } catch (_) {}
+    try { (grab || sh).setPointerCapture(e.pointerId); } catch (_) {}
   });
   sh.addEventListener('pointermove', function (e) {
     if (!drag) return;
-    dy = Math.max(0, e.clientY - py);
+    dy = Math.max(0, e.clientY - py);      /* 只允许往下拽，往上不跟手 */
     if (dy > 0) {
       sh.style.transform = 'translateY(' + dy + 'px)';
       sh.style.opacity = String(Math.max(.55, 1 - dy / 500));
@@ -7919,14 +7923,20 @@ $('#cfgClose').onclick = closeSet;
     if (!drag) return;
     drag = false;
     sh.style.transition = '';
-    if (dy > 84) closeSet();
+    if (dy > 84) onClose();
     else { sh.style.transform = ''; sh.style.opacity = ''; }
     dy = 0;
   }
   sh.addEventListener('pointerup', done);
   sh.addEventListener('pointercancel', done);
-  void body;
-})();
+  modal.addEventListener('click', function (e) { if (e.target === modal) onClose(); });
+}
+sheetDismiss($('#modalSet'), closeSet);
+sheetDismiss($('#modalNet'), function () {
+  var sh = document.querySelector('#modalNet .sheet');
+  if (sh) { sh.style.transform = ''; sh.style.opacity = ''; }
+  $('#modalNet').classList.remove('on');
+});
 /* 语言：点一下就切，不刷新、不重建连接，只把界面文案换一遍 */
 $('#langPick').onclick = function (e) {
   var b = e.target.closest('button[data-lang]');
@@ -7937,7 +7947,6 @@ $('#langPick').onclick = function (e) {
      所以面板开着时得立刻重排一次 */
   if ($('#modalSet').classList.contains('on')) fillTurnForm();
 };
-$('#modalSet').onclick = function (e) { if (e.target === this) closeSet(); };
 /* 自检用的是"框里现在的内容"而不是已保存的：先试再存，顺序不该卡人 */
 $('#btnTurnTest').onclick = function () {
   var btn = this;

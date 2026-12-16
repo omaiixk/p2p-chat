@@ -837,6 +837,44 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .invgo{height:28px;border-radius:8px;border:0;background:linear-gradient(150deg,#41dcb8,#1a9078);
   color:#04140f;font-family:inherit;font-size:12.5px;font-weight:650;cursor:pointer}
 .invgo:active{opacity:.85}
+
+/* ---------- 私聊：一条常驻提示条 + 一个全屏面板 ---------- */
+#dmBar{display:none;align-items:center;gap:7px;margin:0 10px 6px;padding:7px 10px;
+  border:1px solid rgba(45,212,164,.32);border-radius:12px;background:rgba(45,212,164,.09);
+  color:#8ff0d6;font-size:12.5px;cursor:pointer}
+#dmBar:not([hidden]){display:flex}
+#dmBar .ic{width:14px;height:14px;flex:0 0 auto;stroke-width:2}
+#dmBar b{font-weight:650}
+#dmBar i{font-style:normal;margin-left:auto;padding:1px 6px;border-radius:999px;
+  background:rgba(45,212,164,.22);color:#b9ffe9;font-size:11px}
+
+#dmPane{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;
+  background:var(--bg,#0a0c0f);padding-top:env(safe-area-inset-top)}
+#dmPane.on{display:flex}
+.dm-hd{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(45,212,164,.07),transparent)}
+.dm-back{width:32px;height:32px;flex:0 0 auto;display:grid;place-items:center;border:0;
+  border-radius:10px;background:rgba(255,255,255,.05);color:var(--txt);cursor:pointer}
+.dm-back .ic{width:16px;height:16px;stroke-width:2.4}
+.dm-title{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.dm-title b{font-size:14px;font-weight:650;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-title span{font-size:10.5px;color:var(--dim2)}
+.dm-fp{font-size:10px;color:var(--dim2);letter-spacing:.5px;padding:2px 6px;border-radius:999px;
+  border:1px solid var(--line);white-space:nowrap}
+#dmList{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 4px;
+  display:flex;flex-direction:column;gap:8px}
+.dm-m{max-width:78%;padding:8px 11px;border-radius:14px;font-size:13.5px;line-height:1.45;
+  word-break:break-word;white-space:pre-wrap}
+.dm-m.in{align-self:flex-start;background:rgba(255,255,255,.06);color:var(--txt);border-bottom-left-radius:5px}
+.dm-m.out{align-self:flex-end;background:linear-gradient(150deg,#2fae8e,#1d7f68);color:#eafff8;border-bottom-right-radius:5px}
+.dm-m .t{display:block;margin-top:3px;font-size:10px;opacity:.55}
+.dm-empty{align-self:center;margin-top:22vh;color:var(--dim2);font-size:12.5px;text-align:center;line-height:1.7}
+.dm-in{display:flex;align-items:flex-end;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);background:rgba(255,255,255,.02)}
+.dm-in textarea{flex:1;resize:none;max-height:110px;padding:9px 11px;border-radius:12px;
+  border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);
+  font:inherit;font-size:13.5px;line-height:1.4;outline:none}
+.dm-in textarea:focus{border-color:rgba(45,212,164,.5)}
 .ginfo{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--dim);text-align:left;
   background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:12px;padding:10px 12px;word-break:break-word}
 .ginfo[hidden]{display:none!important}
@@ -1023,6 +1061,11 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <div class="tray-grid" data-dyn id="trayGrid"></div>
   </div>
 
+  <div id="dmBar" hidden>
+    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-3 2v-5.5A8 8 0 0 1 12 4h1a8 8 0 0 1 8 8z"/></svg>
+    <span data-dyn id="dmBarText"></span>
+  </div>
+
   <div id="composer">
     <button class="cbtn" id="btnMic" aria-label="录音"><svg class="ic"><use href="#i-mic"/></svg></button>
     <div class="cin">
@@ -1043,11 +1086,31 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 </div>
 
 
+<!-- ================= 私聊面板（端到端加密，只在本机留记录） ================= -->
+<div id="dmPane" hidden>
+  <div class="dm-hd">
+    <button class="dm-back" id="dmBack" aria-label="返回群聊">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <div class="dm-title">
+      <b data-dyn id="dmWho">私聊</b>
+      <span data-dyn id="dmSub">端到端加密 · 只在你俩都在线时送达</span>
+    </div>
+    <span class="dm-fp" id="dmFp" hidden></span>
+  </div>
+  <div data-dyn id="dmList"></div>
+  <div class="dm-in">
+    <textarea data-dyn id="dmInput" rows="1" placeholder="私聊…" enterkeyhint="send"></textarea>
+    <button class="cbtn send" id="dmSend" aria-label="发送"><svg class="ic"><use href="#i-send"/></svg></button>
+  </div>
+</div>
+
 <!-- ================= 消息长按气泡菜单 ================= -->
 <div id="menuMask"></div>
 <div id="menu" role="menu">
   <button data-m="reply"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 13 4 8l5-5"/><path d="M4 8h10a6 6 0 0 1 6 6v4"/></svg><span>回复</span></button>
   <button data-m="copy"><svg class="ic"><use href="#i-copy"/></svg><span>复制</span></button>
+  <button data-m="dm"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-3 2v-5.5A8 8 0 0 1 12 4h1a8 8 0 0 1 8 8z"/></svg><span>私聊</span></button>
   <button data-m="recall" class="danger"><svg class="ic"><use href="#i-undo"/></svg><span>撤回</span></button>
   <i class="arrow"></i>
 </div>
@@ -1252,7 +1315,17 @@ function TR(s) {
     "随时可以回去": "Always open",
     "回公共大厅": "Back to the lobby",
     "会断掉当前房间的连线；大厅不留历史消息，回去只会看到当时在线的人。": "This drops your current room's connections. The lobby keeps no history — you will only see whoever is online then.",
-    "回公共大厅？会离开当前房间。": "Back to the public lobby? You will leave the current room."
+    "回公共大厅？会离开当前房间。": "Back to the public lobby? You will leave the current room.",
+    "私聊": "Private",
+    "端到端加密 · 只在你俩都在线时送达": "End-to-end encrypted · delivered only while both of you are online",
+    "私聊…": "Message privately…",
+    "还没有对方的密钥，正在交换": "Getting the other side's key",
+    "对方可能不在线，消息没能送达": "They may be offline — the message did not get through",
+    "私聊只存在你这台设备上": "Private messages stay on this device only",
+    "商量点不想让全群看到的事": "Talk about something the whole room should not see",
+    "发来私聊": "sent you a private message",
+    "对方已经离开这个房间": "They have left this room",
+    "这里没有别人看得到": "Nobody else can read this"
   };
   for (var k in add) if (L.en[k] === undefined) L.en[k] = add[k];
 })();
@@ -1606,6 +1679,8 @@ function trJoin(isCreator, done) {
         if (NET.whoTo.has(c.peerId)) return;
         NET.whoTo.add(c.peerId);
         trBroadcast({ t: 'who', from: S.myId, name: S.myName, hs: NET.joinedAt });
+        /* 私聊公钥也补一份给这个新人：广播一次两百来字节，比自己维护"谁缺公钥"便宜 */
+        dmAnnounce(c.userId);
         /* 公告是单槽覆盖，没有历史：新来的人只能靠"在场的人主动给一份"。
            定向发给这个新 peer，不广播——广播会把同一份 base64 图重复发一圈。 */
         if (S.notice || S.noticeImg) trSend({ t: 'notice', text: S.notice, img: S.noticeImg,
@@ -1670,6 +1745,9 @@ function trJoin(isCreator, done) {
       /* 大厅的"这是什么地方"不再用一次性系统消息：顶部常驻告示牌一直挂着，
          弹一次反而重复。这里只保留"只有在线才收得到"那条即时提示。 */
       updateHeader();
+      /* 私聊：先把临时密钥对做出来，再把公钥广播一圈。晚一步也不要紧——
+         有人想找我时会先发 pkq，那时再补一份。 */
+      dmInit().then(function (ok) { if (ok) setTimeout(dmAnnounce, 700); });
       /* 名字交换交给 onPeerJoin 之后的第一次广播；这里不再发，
          因为 joinRoom 刚返回时数据面还没握手，发了也是丢。 */
       if (done) done();
@@ -3102,6 +3180,9 @@ function deliver(d) {
     /* 旧版对端可能还在广播「这张烧了」：忽略即可，每人一份各看各的 */
     case 'flash-burned': break;
     case 'recall': onRecall(d); break;
+    case 'pk': dmOnPk(d); break;
+    case 'pkq': dmOnPkq(d); break;
+    case 'dm': dmOnDm(d); break;
     case 'sys':
       if (d.skip && d.skip === S.myId) break;
       sysMsg(d.text);
@@ -3293,6 +3374,330 @@ function renderText(d) {
   }
   scrollBottom();
   if (d.from !== S.myId) buzz(6);
+}
+
+/* ================= 私聊通道 =================
+   不新开房间：用 routeSend 的 d.to 发定向帧，在现有连接上开一条只有两端能读的通道。
+   传输层本身已经是单投的（M0 实测：13 人房里 send({target}) 只到一个对端，两跳虚拟
+   邻居也一样），但中继那一跳能看到明文，所以这里再做一层 ECDH + AES-GCM。
+   代价：没有服务器，对方不在线就是收不到；也没有身份锚点，只能靠指纹核对（面板右上）. */
+var DM = {
+  priv: null, pub: '', ready: false,
+  pair: new Map(),        /* uid → {pub, key, fp} */
+  thread: new Map(),      /* uid → [{dir:'in'|'out', ts, text}] */
+  unread: new Map(),      /* uid → 未读数 */
+  wait: new Map(),        /* 'uid:k' → 等密钥的回调 */
+  rawSeen: 0,             /* 见到的 dm 帧总数（含不是发给我的）：用来验证传输层是不是真单投 */
+  cur: ''
+};
+var dmBarEl = $('#dmBar'), dmPaneEl = $('#dmPane'), dmListEl = $('#dmList'),
+    dmInputEl = $('#dmInput'), dmWhoEl = $('#dmWho'), dmSubEl = $('#dmSub'), dmFpEl = $('#dmFp');
+
+function dmB64(buf) {
+  var b = new Uint8Array(buf), s = '';
+  for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s);
+}
+function dmUnb64(s) {
+  var bin = atob(s), b = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+  return b;
+}
+function dmSupported() {
+  return !!(window.crypto && crypto.subtle && crypto.subtle.generateKey && window.TextEncoder);
+}
+
+/* 每次进房生成一把临时 ECDH 密钥：私钥只在内存里，刷新即换，不需要持久化 */
+function dmInit() {
+  if (DM.ready || !dmSupported()) return Promise.resolve(false);
+  if (DM.pending) return DM.pending;
+  DM.pending = crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey'])
+    .then(function (kp) { DM.priv = kp; return crypto.subtle.exportKey('jwk', kp.publicKey); })
+    .then(function (jwk) {
+      DM.pub = JSON.stringify({ x: jwk.x, y: jwk.y });
+      DM.ready = true;
+      DM.pending = null;
+      return true;
+    })
+    .catch(function () { DM.pending = null; return false; });
+  return DM.pending;
+}
+
+function dmAnnounce(to) {
+  if (!DM.ready || !S.joined) return;
+  if (to) routeSend({ t: 'pk', to: to, pub: DM.pub });
+  else routeSend({ t: 'pk', pub: DM.pub });
+}
+
+/* 指纹：两边公钥排序后取 SHA-256 前 4 字节。用来给"对不上就说明有中间人"留个锚 */
+function dmFingerprint(uid, pub) {
+  var pair = [DM.pub, pub].sort().join('|');
+  return crypto.subtle.digest('SHA-256', new TextEncoder().encode(pair)).then(function (h) {
+    var b = new Uint8Array(h).slice(0, 4), s = '';
+    for (var i = 0; i < b.length; i++) s += b[i].toString(16).padStart(2, '0');
+    var rec = DM.pair.get(uid);
+    if (rec) { rec.fp = s; if (DM.cur === uid) dmFpEl.textContent = 'fp ' + s; }
+    return s;
+  }).catch(function () { return ''; });
+}
+
+function dmDerive(uid, pub) {
+  if (!DM.priv || !uid || !pub) return Promise.resolve(null);
+  var j;
+  try { j = JSON.parse(pub); } catch (e) { return Promise.resolve(null); }
+  if (!j || !j.x || !j.y) return Promise.resolve(null);
+  return crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: j.x, y: j.y, ext: true },
+    { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+    .then(function (pk) {
+      return crypto.subtle.deriveKey({ name: 'ECDH', public: pk }, DM.priv.privateKey,
+        { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    })
+    .then(function (key) {
+      DM.pair.set(uid, { pub: pub, key: key, fp: (DM.pair.get(uid) || {}).fp || '' });
+      dmFingerprint(uid, pub);
+      var cb = DM.wait.get(uid + ':k');
+      if (cb) { DM.wait.delete(uid + ':k'); cb(); }
+      var q = DM.wait.get(uid + ':q');
+      if (q) { DM.wait.delete(uid + ':q'); q(); }
+      return key;
+    })
+    .catch(function () { return null; });
+}
+
+/* 没有对方公钥时：把自己的发过去 + 要一份，最多等 2.5 秒 */
+function dmEnsureKey(uid) {
+  var rec = DM.pair.get(uid);
+  if (rec && rec.key) return Promise.resolve(rec.key);
+  if (!DM.ready) return Promise.resolve(null);
+  dmAnnounce(uid);
+  routeSend({ t: 'pkq', to: uid });
+  return new Promise(function (res) {
+    if (DM.wait.has(uid + ':k')) { res(null); return; }
+    var t = setTimeout(function () { DM.wait.delete(uid + ':k'); res(null); }, 2500);
+    DM.wait.set(uid + ':k', function () {
+      clearTimeout(t);
+      var r = DM.pair.get(uid);
+      res(r ? r.key : null);
+    });
+  });
+}
+
+function dmCipher(uid) {
+  var rec = DM.pair.get(uid);
+  return rec && rec.key ? rec.key : null;
+}
+
+function dmEncrypt(uid, text) {
+  var key = dmCipher(uid);
+  if (!key) return Promise.resolve(null);
+  var iv = crypto.getRandomValues(new Uint8Array(12));
+  var aad = new TextEncoder().encode(S.myId + '>' + uid);
+  var body = new TextEncoder().encode(JSON.stringify({ ts: Date.now(), text: text }));
+  return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: aad }, key, body)
+    .then(function (ct) { return { iv: dmB64(iv), ct: dmB64(ct) }; })
+    .catch(function () { return null; });
+}
+
+function dmDecrypt(uid, iv, ct) {
+  var key = dmCipher(uid);
+  if (!key) return Promise.resolve(null);
+  var aad = new TextEncoder().encode(uid + '>' + S.myId);
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: dmUnb64(iv), additionalData: aad },
+    key, dmUnb64(ct))
+    .then(function (pt) { return JSON.parse(new TextDecoder().decode(pt)); })
+    .catch(function () { return null; });
+}
+
+/* ---------- 存储：一个对端一个仓，和群历史完全分开 ---------- */
+function dmStoreKey(uid) { return APP + '.dm.' + (S.code || '') + '.' + uid; }
+function dmLoad(uid) {
+  if (!histEnabled()) return [];
+  try {
+    var arr = JSON.parse(LS.get(dmStoreKey(uid), '[]') || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+function dmSave(uid) {
+  if (!histEnabled()) return;
+  var list = DM.thread.get(uid) || [];
+  var cut = list.slice(-200).map(function (m) {
+    return { d: m.dir === 'in' ? 0 : 1, t: m.ts, x: m.text };
+  });
+  try { LS.set(dmStoreKey(uid), JSON.stringify(cut)); } catch (e) {}
+}
+function dmThreadOf(uid) {
+  if (!DM.thread.has(uid)) {
+    var raw = dmLoad(uid);
+    DM.thread.set(uid, raw.map(function (m) {
+      return { dir: m.d ? 'out' : 'in', ts: m.t || 0, text: m.x || '' };
+    }));
+  }
+  return DM.thread.get(uid);
+}
+
+function dmName(uid) {
+  return S.members.get(uid) || histNames.get(uid) || TR('对方');
+}
+
+function dmAppend(uid, msg) {
+  var list = dmThreadOf(uid);
+  list.push(msg);
+  if (list.length > 200) list.splice(0, list.length - 200);
+  dmSave(uid);
+  if (DM.cur === uid) {
+    dmPaint(list);
+  } else if (msg.dir === 'in') {
+    DM.unread.set(uid, (DM.unread.get(uid) || 0) + 1);
+    dmBadge(true);
+    if (document.hidden !== true) buzz(12);
+  }
+}
+
+function dmPaint(list) {
+  dmListEl.innerHTML = '';
+  if (!list.length) {
+    var e = document.createElement('div');
+    e.className = 'dm-empty';
+    e.textContent = TR('这里没有别人看得到');
+    dmListEl.appendChild(e);
+    return;
+  }
+  list.forEach(function (m) {
+    var d = document.createElement('div');
+    d.className = 'dm-m ' + (m.dir === 'out' ? 'out' : 'in');
+    d.textContent = m.text;
+    var t = document.createElement('span');
+    t.className = 't';
+    t.textContent = hhmm(m.ts);
+    d.appendChild(t);
+    dmListEl.appendChild(d);
+  });
+  dmListEl.scrollTop = dmListEl.scrollHeight;
+}
+
+function dmBadge(flash) {
+  var total = 0, who = '';
+  DM.unread.forEach(function (n, uid) { total += n; if (!who) who = uid; });
+  if (!total) { dmBarEl.hidden = true; return; }
+  dmBarEl.hidden = false;
+  dmBarEl.innerHTML = '';
+  var ic = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  ic.setAttribute('class', 'ic');
+  ic.setAttribute('viewBox', '0 0 24 24');
+  ic.setAttribute('fill', 'none');
+  ic.setAttribute('stroke', 'currentColor');
+  ic.setAttribute('stroke-width', '2');
+  ic.setAttribute('stroke-linecap', 'round');
+  ic.setAttribute('stroke-linejoin', 'round');
+  var p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', 'M21 12a8 8 0 0 1-8 8H7l-3 2v-5.5A8 8 0 0 1 12 4h1a8 8 0 0 1 8 8z');
+  ic.appendChild(p);
+  dmBarEl.appendChild(ic);
+  var s = document.createElement('span');
+  s.textContent = dmName(DM.cur || who) + ' ' + TR('发来私聊');
+  dmBarEl.appendChild(s);
+  var i = document.createElement('i');
+  i.textContent = total > 9 ? '9+' : String(total);
+  dmBarEl.appendChild(i);
+  dmBarEl.dataset.uid = DM.cur || who;
+  if (flash && DM.cur) dmPaint(dmThreadOf(DM.cur));
+}
+
+function dmOpen(uid) {
+  if (!uid || uid === S.myId) return;
+  DM.cur = uid;
+  DM.unread.delete(uid);
+  dmBadge(false);
+  dmWhoEl.textContent = dmName(uid);
+  dmSubEl.textContent = S.members.has(uid)
+    ? TR('端到端加密 · 只在你俩都在线时送达')
+    : TR('对方已经离开这个房间');
+  var rec = DM.pair.get(uid);
+  dmFpEl.textContent = rec && rec.fp ? 'fp ' + rec.fp : '';
+  dmFpEl.hidden = !(rec && rec.fp);
+  dmPaint(dmThreadOf(uid));
+  dmPaneEl.hidden = false;
+  dmPaneEl.classList.add('on');
+  dmInputEl.value = '';
+  dmAnnounce(uid);                 /* 顺手把自己的公钥递过去，省一次往返 */
+  dmEnsureKey(uid);
+  setTimeout(function () { try { dmInputEl.focus(); } catch (e) {} }, 60);
+}
+
+function dmClose() {
+  DM.cur = '';
+  dmPaneEl.classList.remove('on');
+  dmPaneEl.hidden = true;
+  dmBadge(false);
+}
+
+function dmSendText() {
+  var uid = DM.cur, text = String(dmInputEl.value || '').trim();
+  if (!uid || !text) return;
+  if (!DM.ready) {
+    dmInit().then(function (ok) {
+      if (!ok) return toast(TR('这个浏览器太旧，开不了房间'));
+      dmSendText();
+    });
+    return;
+  }
+  dmInputEl.value = '';
+  dmEnsureKey(uid).then(function (key) {
+    if (!key) { toast(TR('还没有对方的密钥，正在交换')); return null; }
+    return dmEncrypt(uid, text).then(function (p) {
+      if (!p) { toast(TR('对方可能不在线，消息没能送达')); return; }
+      routeSend({ t: 'dm', to: uid, iv: p.iv, ct: p.ct });
+      dmAppend(uid, { dir: 'out', ts: Date.now(), text: text });
+    });
+  }).catch(function () { toast(TR('对方可能不在线，消息没能送达')); });
+}
+
+/* 收到公钥 / 索要公钥 / 收到私聊 */
+function dmOnPk(d) {
+  if (!d || !d.pub || !d.from || d.from === S.myId) return;
+  dmDerive(d.from, d.pub);
+}
+function dmOnPkq(d) {
+  if (d.to !== S.myId) return;
+  dmInit().then(function (ok) { if (ok) dmAnnounce(d.from); });
+}
+function dmOnDm(d, tries) {
+  DM.rawSeen++;
+  if (d.to !== S.myId || !d.from) return;
+  tries = tries || 0;
+  dmDecrypt(d.from, d.iv, d.ct).then(function (pt) {
+    if (pt) {
+      dmAppend(d.from, { dir: 'in', ts: pt.ts || Date.now(), text: String(pt.text || '') });
+      return;
+    }
+    /* 没密钥（对方刚进来，公钥还在路上）：要一份，等一次再来 */
+    if (tries > 1) return;
+    dmEnsureKey(d.from).then(function (key) {
+      if (key) dmOnDm(d, tries + 1);
+      else if (tries === 0) setTimeout(function () { dmOnDm(d, 1); }, 400);
+    });
+  });
+}
+
+dmBarEl.onclick = function () { dmOpen(dmBarEl.dataset.uid || DM.cur); };
+$('#dmBack').onclick = dmClose;
+$('#dmSend').onclick = dmSendText;
+dmInputEl.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); dmSendText(); }
+});
+dmInputEl.addEventListener('input', function () {
+  dmInputEl.style.height = 'auto';
+  dmInputEl.style.height = Math.min(110, dmInputEl.scrollHeight) + 'px';
+});
+window.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && DM.cur) dmClose();
+});
+
+/* 换房间时把私聊状态整个清掉：它属于"这个房间里的这个人" */
+function dmReset() {
+  DM.pair.clear(); DM.thread.clear(); DM.unread.clear(); DM.wait.clear(); DM.cur = '';
+  if (dmPaneEl) { dmPaneEl.classList.remove('on'); dmPaneEl.hidden = true; }
+  if (dmBarEl) dmBarEl.hidden = true;
 }
 
 /* 换房间用整页重载：连接、成员、媒体缓存、列表 DOM 一次性归零，
@@ -5131,8 +5536,11 @@ function openMsgMenu(mid, rect) {
 
   var copyBtn = menuEl.querySelector('[data-m="copy"]');
   var recallBtn = menuEl.querySelector('[data-m="recall"]');
+  var dmBtn = menuEl.querySelector('[data-m="dm"]');
   copyBtn.style.display = (txt || rec.kind === 'image') ? '' : 'none';
   recallBtn.style.display = mine ? '' : 'none';
+  /* 私聊只对"别人发的消息"出现：自己的消息没必要，也没法跟自己聊 */
+  dmBtn.style.display = (!mine && rec.owner && rec.owner !== S.myId) ? '' : 'none';
   recallBtn.disabled = false;
   recallBtn.querySelector('span').textContent = TR('撤回');
 
@@ -5305,6 +5713,9 @@ menuEl.addEventListener('click', function (e) {
     else if (rec && rec.kind === 'image' && rec.url) copyImage(rec.url);
   } else if (act === 'recall') {
     recallMsg(mid);
+  } else if (act === 'dm') {
+    var rec2 = S.msgs.get(mid);
+    if (rec2 && rec2.owner) dmOpen(rec2.owner);
   }
 });
 window.addEventListener('resize', closeMsgMenu);
@@ -6857,6 +7268,7 @@ function leave() {
     if (NET.hb) { clearInterval(NET.hb); NET.hb = null; }
     clearInviteURL();
     clearLastRoom();
+    dmReset();
     SS.del(NICK_SKEY);      /* 离开就是这段关系到此为止，下次进来换个人 */
     location.reload();
   }, handoff ? 600 : 0);

@@ -21,6 +21,7 @@ const DEVTOOLS = `var DEV_TOOLS = /^(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[
 if (DEV_TOOLS) {
   try {
     window.__p2p = S;            /* 内部状态：房间、连接、拓扑、消息 */
+    Object.defineProperty(window, '__dm', { get: function () { return DM; } });  /* 私聊通道：getter 取值，避免注入早于 DM 赋值 */
     window.__probe = function () { return { ready: true, href: location.href }; };
     window.__t = { push: pushVideoTo,
       enq: enqueue, src: srcOf, serve: serveSrc, want: wantVoice, srcs: S.srcs, inc: S.incoming,

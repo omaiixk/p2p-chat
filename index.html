@@ -1021,6 +1021,27 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .dm-m .prog{display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12px;opacity:.8}
 .dm-m .prog i{font-style:normal;height:3px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden;width:64px}
 .dm-m .prog i b{display:block;height:100%;width:0;background:currentColor;transition:width .2s}
+/* 文件：不预览，只给名字、大小和一个下载口 */
+.dm-file{display:flex;align-items:center;gap:10px;padding:4px 6px 2px;min-width:150px;cursor:pointer}
+.dm-file .fi{flex:0 0 auto;width:32px;height:38px;border-radius:5px;background:rgba(255,255,255,.16);
+  display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;letter-spacing:.4px;
+  text-transform:uppercase;color:currentColor;opacity:.95}
+.dm-file .fn{flex:1;min-width:0}
+.dm-file .fn b{display:block;font-weight:500;font-size:12.5px;line-height:1.35;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-file .fn small{display:block;font-size:10.5px;opacity:.6;margin-top:2px}
+/* 闪照：和群聊一个交互——按住才显示，松手即焚 */
+.dm-flash{display:flex;align-items:center;gap:8px;padding:7px 10px;
+  border:0;background:rgba(255,255,255,.06);color:var(--txt);border-radius:11px;
+  font:inherit;font-size:12.5px;cursor:pointer}
+.dm-m.out .dm-flash{background:rgba(0,0,0,.16);color:#eafff8}
+.dm-flash.done{opacity:.5;cursor:default}
+.dm-flash .ic{width:15px;height:15px}
+/* 撤回墓碑：不占气泡，一行灰字 */
+.dm-recall{align-self:center;max-width:80%;color:var(--dim2);font-size:11.5px;
+  text-align:center;padding:2px 0}
+/* 私聊长按菜单复用群聊的 #menu，按钮按场景显隐，这里只管按下时的轻微反馈 */
+.dm-m.press{transform:scale(.985)}
 /* ================= 一对一通话 =================
    全屏浮层，盖在私聊之上。对方画面铺满，自己小窗固定右上（不做拖拽，避免和手势守卫打架）。 */
 #callPane{position:fixed;inset:0;z-index:80;display:none;flex-direction:column;background:#000;
@@ -1130,6 +1151,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6.4 2.6v13.2a1.8 1.8 0 0 0 1.8 1.8h13.2"/><path d="M2.6 6.4h13.2a1.8 1.8 0 0 1 1.8 1.8v13.2"/></symbol>
   <symbol id="i-mosaic" viewBox="0 0 24 24"><rect x="3.4" y="3.4" width="7.2" height="7.2" rx="1.4"/><rect x="13.4" y="3.4" width="7.2" height="7.2" rx="1.4"/><rect x="3.4" y="13.4" width="7.2" height="7.2" rx="1.4"/><rect x="13.4" y="13.4" width="7.2" height="7.2" rx="1.4"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3.6 8.6h5.6V3"/><path d="M4.1 8.5A8.7 8.7 0 1 1 3.6 14.2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M13.6 3.2H7.4a2.4 2.4 0 0 0-2.4 2.4v12.8a2.4 2.4 0 0 0 2.4 2.4h9.2a2.4 2.4 0 0 0 2.4-2.4V8.4z"/><path d="M13.6 3.2v5.2h5.4"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.2 5.4v13.2a.7.7 0 0 0 1.06.6l10.1-6.6a.7.7 0 0 0 0-1.2L9.26 4.8a.7.7 0 0 0-1.06.6z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.6" y="4.6" width="3.8" height="14.8" rx="1.6"/><rect x="13.6" y="4.6" width="3.8" height="14.8" rx="1.6"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.2 12a8.2 8.2 0 1 1-2.4-5.8"/><path d="M20.6 4.6v5.4h-5.4"/></symbol>
@@ -1336,8 +1358,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   </div>
   <div id="dmTray">
     <button type="button" data-dmf="image"><svg class="ic"><use href="#i-image"/></svg><span>图片</span></button>
+    <button type="button" data-dmf="flash"><svg class="ic"><use href="#i-lock"/></svg><span>闪照</span></button>
     <button type="button" data-dmf="video"><svg class="ic"><use href="#i-video"/></svg><span>视频</span></button>
     <button type="button" data-dmf="voice"><svg class="ic"><use href="#i-mic"/></svg><span>语音</span></button>
+    <button type="button" data-dmf="file"><svg class="ic"><use href="#i-file"/></svg><span>文件</span></button>
   </div>
   <input type="file" id="dmFile" accept="image/*,video/*" hidden>
 </div>
@@ -3611,6 +3635,7 @@ function deliver(d) {
     case 'dm-file': dmOnFile(d); break;
     case 'dm-chunk': dmOnChunk(d); break;
     case 'dm-file-end': dmEndIncoming(d); break;
+    case 'dm-recall': dmOnRecall(d); break;
     case 'sys':
       if (d.skip && d.skip === S.myId) break;
       sysMsg(d.text);
@@ -3818,6 +3843,8 @@ var DM = {
   wait: new Map(),        /* 'uid:k' → 等密钥的回调 */
   blobs: new Map(),       /* fid → {url, kind}：私聊媒体只在内存里，刷新即失 */
   inc: new Map(),         /* fid → 接收中的分块缓冲 */
+  abort: new Set(),       /* 已被撤回的 fid：后面到的块直接丢掉，不要白解密 */
+  flash: new Map(),       /* fid → 原始 blob：闪照要用 canvas 画，得留着 Blob 本身 */
   rawSeen: 0,             /* 见到的 dm 帧总数（含不是发给我的）：用来验证传输层是不是真单投 */
   cur: ''
 };
@@ -3918,12 +3945,13 @@ function dmCipher(uid) {
   return rec && rec.key ? rec.key : null;
 }
 
-function dmEncrypt(uid, text) {
+function dmEncrypt(uid, text, mid) {
   var key = dmCipher(uid);
   if (!key) return Promise.resolve(null);
   var iv = crypto.getRandomValues(new Uint8Array(12));
   var aad = new TextEncoder().encode(S.myId + '>' + uid);
-  var body = new TextEncoder().encode(JSON.stringify({ ts: Date.now(), text: text }));
+  /* mid 放进密文里而不是帧头：撤回要按它定位，但没必要让中继看见消息编号 */
+  var body = new TextEncoder().encode(JSON.stringify({ ts: Date.now(), text: text, mid: mid || '' }));
   return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: aad }, key, body)
     .then(function (ct) { return { iv: dmB64(iv), ct: dmB64(ct) }; })
     .catch(function () { return null; });
@@ -3952,9 +3980,13 @@ function dmSave(uid) {
   if (!histEnabled()) return;
   var list = DM.thread.get(uid) || [];
   var cut = list.slice(-200).map(function (m) {
-    var o = { d: m.dir === 'in' ? 0 : 1, t: m.ts, x: m.text };
+    var o = { d: m.dir === 'in' ? 0 : 1, t: m.ts, x: m.text, i: m.id || '' };
     /* 只存"这里有过一张图"的元信息，blob 不落盘 */
     if (m.kind) { o.k = m.kind; o.f = m.fid; o.m = m.mime || ''; }
+    if (m.name) o.n = m.name;
+    if (m.once) o.o = 1;
+    if (m.recalled) o.r = 1;
+    if (m.burned) o.b = 1;
     return o;
   });
   try { LS.set(dmStoreKey(uid), JSON.stringify(cut)); } catch (e) {}
@@ -3963,8 +3995,9 @@ function dmThreadOf(uid) {
   if (!DM.thread.has(uid)) {
     var raw = dmLoad(uid);
     DM.thread.set(uid, raw.map(function (m) {
-      return { dir: m.d ? 'out' : 'in', ts: m.t || 0, text: m.x || '',
-               kind: m.k || '', fid: m.f || '', mime: m.m || '' };
+      return { id: m.i || '', dir: m.d ? 'out' : 'in', ts: m.t || 0, text: m.x || '',
+               kind: m.k || '', fid: m.f || '', mime: m.m || '',
+               name: m.n || '', once: m.o || 0, recalled: m.r || 0, burned: m.b || 0 };
     }));
   }
   return DM.thread.get(uid);
@@ -3974,21 +4007,25 @@ function dmName(uid) {
   return S.members.get(uid) || histNames.get(uid) || TR('对方');
 }
 
-function dmAppend(uid, msg) {
-  var list = dmThreadOf(uid);
+function dmAppend(peer, msg) {
+  var list = dmThreadOf(peer);
+  /* 每条都要有 id：撤回、闪照销毁都得靠它定位。媒体直接用 fid 当 id，
+     这样撤回一条图片和撤回一条文字是同一套查找。 */
+  if (!msg.id) msg.id = msg.fid || ('m' + uid());
   list.push(msg);
   if (list.length > 200) list.splice(0, list.length - 200);
-  dmSave(uid);
-  if (DM.cur === uid) {
+  dmSave(peer);
+  if (DM.cur === peer) {
     dmPaint(list);
   } else if (msg.dir === 'in') {
-    DM.unread.set(uid, (DM.unread.get(uid) || 0) + 1);
+    DM.unread.set(peer, (DM.unread.get(peer) || 0) + 1);
     dmBadge(true);
     if (document.hidden !== true) buzz(12);
   }
 }
 
 function dmPaint(list) {
+  var peer = DM.cur;
   dmListEl.innerHTML = '';
   if (!list.length) {
     var e = document.createElement('div');
@@ -3998,14 +4035,58 @@ function dmPaint(list) {
     return;
   }
   list.forEach(function (m) {
+    /* 撤回：气泡整个拿掉，只留一行灰字。私聊本来就不落盘，对面刷新之后连这行也没有。 */
+    if (m.recalled) {
+      var rp = document.createElement('div');
+      rp.className = 'dm-recall';
+      rp.textContent = (m.dir === 'out' ? TR('你') : dmName(peer)) + TR('撤回了一条消息');
+      dmListEl.appendChild(rp);
+      return;
+    }
+
+    var isMedia = m.kind === 'image' || m.kind === 'video' || m.kind === 'voice' || m.kind === 'file';
     var d = document.createElement('div');
-    var isMedia = m.kind === 'image' || m.kind === 'video' || m.kind === 'voice';
     d.className = 'dm-m ' + (m.dir === 'out' ? 'out' : 'in') + (isMedia ? ' media' : '');
     if (m.fid) d.dataset.fid = m.fid;
+    if (m.id) d.dataset.mid = m.id;
 
     var bl = m.fid ? DM.blobs.get(m.fid) : null;
     var ready = bl && m.prog === 1;
-    if (isMedia && ready) {
+
+    /* 闪照优先于普通图片：收到时只给一张卡片，按住才出画面 */
+    if (m.once) {
+      var fb = document.createElement('button');
+      fb.type = 'button';
+      var mineSent = m.dir === 'out';
+      var dead = !!m.burned;
+      fb.className = 'dm-flash' + (dead || mineSent ? ' done' : '');
+      fb.innerHTML = ic('lock') + '<span>' +
+        (dead ? TR('已查看') : (mineSent ? TR('闪照已发送') : TR('闪照 · 按住查看'))) + '</span>';
+      if (!dead && !mineSent) {
+        fb.onclick = function () { dmFlashOpen(m.id); };
+      }
+      d.appendChild(fb);
+    } else if (m.kind === 'file') {
+      if (ready) {
+        var card = document.createElement('div');
+        card.className = 'dm-file';
+        var badge = document.createElement('div');
+        badge.className = 'fi';
+        badge.textContent = fileExt(m.name);
+        var meta = document.createElement('div');
+        meta.className = 'fn';
+        var nb = document.createElement('b');
+        nb.textContent = m.name || TR('文件');
+        var ns = document.createElement('small');
+        ns.textContent = bytesText(m.size);
+        meta.appendChild(nb); meta.appendChild(ns);
+        card.appendChild(badge); card.appendChild(meta);
+        card.onclick = function () { dmSaveAs(bl.url, m.name || 'file'); };
+        d.appendChild(card);
+      } else {
+        d.appendChild(dmProgNode(m, bl));
+      }
+    } else if (isMedia && ready) {
       if (m.kind === 'image') {
         var img = document.createElement('img');
         img.src = bl.url; img.decoding = 'async'; img.loading = 'lazy';
@@ -4022,18 +4103,7 @@ function dmPaint(list) {
       }
     } else if (isMedia) {
       /* 没传完，或者本机已经没有这份 blob（私聊媒体不落盘，刷新就没了） */
-      var p = document.createElement('div');
-      p.className = 'prog';
-      var bar = document.createElement('i');
-      var fill = document.createElement('b');
-      bar.appendChild(fill);
-      var lab = document.createElement('span');
-      var r = typeof m.prog === 'number' ? m.prog : 0;
-      var gone = !m.prog && !bl;
-      fill.style.width = Math.round(r * 100) + '%';
-      lab.textContent = gone ? TR('媒体已失效（不落盘）') : Math.round(r * 100) + '%';
-      p.appendChild(bar); p.appendChild(lab);
-      d.appendChild(p);
+      d.appendChild(dmProgNode(m, bl));
     } else {
       d.textContent = m.text;
     }
@@ -4046,6 +4116,157 @@ function dmPaint(list) {
   });
   dmListEl.scrollTop = dmListEl.scrollHeight;
 }
+
+/* 传输进度条：dmPaint 和 dmSinkProg 共用一个画法，免得两边文案各写一套 */
+function dmProgNode(m, bl) {
+  var p = document.createElement('div');
+  p.className = 'prog';
+  var bar = document.createElement('i');
+  var fill = document.createElement('b');
+  bar.appendChild(fill);
+  var lab = document.createElement('span');
+  var r = typeof m.prog === 'number' ? m.prog : 0;
+  var gone = !m.prog && !bl;
+  fill.style.width = Math.round(r * 100) + '%';
+  lab.textContent = gone ? TR('媒体已失效（不落盘）') : Math.round(r * 100) + '%';
+  p.appendChild(bar); p.appendChild(lab);
+  return p;
+}
+
+function fileExt(name) {
+  var m = /\.([a-z0-9]{1,5})$/i.exec(String(name || ''));
+  return m ? m[1].toUpperCase() : 'FILE';
+}
+function bytesText(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+/* 存到本地：blob url 挂个 download 名字，用 a 点一下就行 */
+function dmSaveAs(url, name) {
+  try {
+    var a = document.createElement('a');
+    a.href = url; a.download = name || 'file';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 0);
+  } catch (e) { toast(TR('保存失败')); }
+}
+
+/* ================= 私聊撤回 =================
+   私聊只在线送达，没有群聊那套 pendingRecall 补发队列：对方不在线，
+   消息本来就没送出去，也就不存在"补发一条撤回"。 */
+function dmFind(uid, mid) {
+  var list = dmThreadOf(uid);
+  for (var i = list.length - 1; i >= 0; i--) if (list[i].id === mid) return { list: list, i: i, m: list[i] };
+  return null;
+}
+
+/* 丢掉这条消息的三份内存副本：对象 URL、闪照 Blob、半截接收缓冲 */
+function dmDropBlob(fid) {
+  var b = DM.blobs.get(fid);
+  if (b) { try { URL.revokeObjectURL(b.url); } catch (e) {} DM.blobs.delete(fid); }
+  DM.flash.delete(fid);
+  DM.inc.delete(fid);
+  DM.abort.add(fid);
+}
+
+function dmRecall(uid, mid) {
+  var hit = dmFind(uid, mid);
+  if (!hit) return;
+  if (hit.m.dir !== 'out') return toast(TR('只能撤回自己的消息'));
+  hit.m.recalled = 1; hit.m.text = ''; hit.m.once = 0; hit.m.prog = 0;
+  if (hit.m.fid) dmDropBlob(hit.m.fid);
+  dmSave(uid);
+  if (DM.cur === uid) dmPaint(hit.list);
+  dmEnsureKey(uid).then(function (key) {
+    if (key) routeSend({ t: 'dm-recall', to: uid, mid: mid });
+  });
+}
+
+function dmOnRecall(d) {
+  if (!d || d.to !== S.myId || !d.from || !d.mid) return;
+  var hit = dmFind(d.from, d.mid);
+  if (!hit || hit.m.dir !== 'in') return;
+  hit.m.recalled = 1; hit.m.text = ''; hit.m.once = 0; hit.m.prog = 0;
+  if (hit.m.fid) dmDropBlob(hit.m.fid);
+  dmSave(d.from);
+  if (DM.cur === d.from) dmPaint(hit.list);
+}
+
+/* ================= 私聊闪照 =================
+   不新做一套查看器：直接用群聊那个全屏层和「按住才显示、松手即焚」的手势，
+   区别只是数据源从 S.flash 换成 DM.flash。 */
+function dmFlashOpen(fid) {
+  var blob = DM.flash.get(fid);
+  if (!blob) return toast(TR('闪照已查看'));
+  flashFid = fid;
+  flashOwn = false;
+  var layer = $('#flashLayer');
+  layer.classList.add('on');
+  layer.classList.remove('hide');
+  layer.classList.remove('show');
+  drawFlash($('#flashCanvas'), blob);
+}
+
+/* ================= 私聊长按菜单 =================
+   复用群聊那个 #menu 元素——定位、避让、箭头都已经写好了。
+   按钮按场景显隐：私聊里没有「私聊」按钮；撤回只对自己发的消息出现。 */
+function dmOpenMenu(mid) {
+  var hit = dmFind(DM.cur, mid);
+  if (!hit) return;
+  var m = hit.m;
+  var el = dmListEl.querySelector('.dm-m[data-mid="' + mid + '"]');
+  if (!el) return;
+
+  var copyBtn = menuEl.querySelector('[data-m="copy"]');
+  var recallBtn = menuEl.querySelector('[data-m="recall"]');
+  var dmBtn = menuEl.querySelector('[data-m="dm"]');
+  copyBtn.style.display = (m.kind === 'text' || m.kind === 'image') ? '' : 'none';
+  recallBtn.style.display = m.dir === 'out' ? '' : 'none';
+  dmBtn.style.display = 'none';
+  recallBtn.disabled = false;
+  recallBtn.querySelector('span').textContent = TR('撤回');
+
+  menuEl.dataset.dmmid = mid;      /* 有它就说明这次是私聊菜单，点了走私聊分支 */
+  placeMenu(el.getBoundingClientRect(), m.dir === 'out');
+}
+
+/* 长按 / 右键：私聊也要能撤回，手势和群聊保持一致（按住 ~520ms） */
+(function () {
+  var tm = null, moved = false, xy = null;
+  function clear() { clearTimeout(tm); tm = null; }
+  dmListEl.addEventListener('touchstart', function (e) {
+    var el = e.target.closest ? e.target.closest('.dm-m') : null;
+    if (!el || !el.dataset.mid) return;
+    xy = [e.touches[0].clientX, e.touches[0].clientY];
+    moved = false;
+    clear();
+    tm = setTimeout(function () {
+      if (moved) return;
+      el.classList.add('press');
+      setTimeout(function () { el.classList.remove('press'); }, 170);
+      dmOpenMenu(el.dataset.mid);
+    }, 520);
+  }, { passive: true });
+  dmListEl.addEventListener('touchmove', function (e) {
+    if (!xy) return;
+    if (Math.abs(e.touches[0].clientX - xy[0]) > 10 || Math.abs(e.touches[0].clientY - xy[1]) > 10) {
+      moved = true; clear();
+    }
+  }, { passive: true });
+  dmListEl.addEventListener('touchend', clear, { passive: true });
+  dmListEl.addEventListener('touchcancel', clear, { passive: true });
+  /* 桌面右键：直接开，不用等 */
+  dmListEl.addEventListener('contextmenu', function (e) {
+    var el = e.target.closest ? e.target.closest('.dm-m') : null;
+    if (!el || !el.dataset.mid) return;
+    e.preventDefault();
+    dmOpenMenu(el.dataset.mid);
+  });
+})();
 
 /* 进度只更新那一个气泡，不整屏重绘：视频三千多块，全量重绘会把页面拖死 */
 function dmSinkProg(uid, fid, r) {
@@ -4133,7 +4354,7 @@ function dmTraySet(on) {
     var k = b.getAttribute('data-dmf');
     if (k === 'voice') return dmRecToggle(b);
     wantKind = k;
-    fileEl.accept = k === 'video' ? 'video/*' : 'image/*';
+    fileEl.accept = k === 'file' ? '' : (k === 'video' ? 'video/*' : 'image/*');
     fileEl.click();
   });
   fileEl.onchange = function () {
@@ -4141,6 +4362,10 @@ function dmTraySet(on) {
     fileEl.value = '';
     if (!f) return;
     tray.classList.remove('on');
+    /* 「文件」和「闪照」是明确意图，不按类型猜：选了个 .png 也还是文件，
+       选了张图也还是闪照 */
+    if (wantKind === 'file') return dmSendMedia('file', f);
+    if (wantKind === 'flash') return dmSendMedia('image', f, { once: 1 });
     /* 以文件真实类型为准；有些系统给不出 type，再按扩展名兜一次 */
     var k = f.type.indexOf('video/') === 0 ? 'video'
       : (f.type.indexOf('image/') === 0 ? 'image'
@@ -4207,8 +4432,9 @@ function dmClose() {
 }
 
 function dmSendText() {
-  var uid = DM.cur, text = String(dmInputEl.value || '').trim();
-  if (!uid || !text) return;
+  /* 局部变量别叫 uid：外层有个同名的 uid() 生成器，一遮蔽就在 `uid()` 处炸 */
+  var peer = DM.cur, text = String(dmInputEl.value || '').trim();
+  if (!peer || !text) return;
   if (!DM.ready) {
     dmInit().then(function (ok) {
       if (!ok) return toast(TR('这个浏览器太旧，开不了房间'));
@@ -4217,14 +4443,18 @@ function dmSendText() {
     return;
   }
   dmInputEl.value = '';
-  dmEnsureKey(uid).then(function (key) {
+  dmEnsureKey(peer).then(function (key) {
     if (!key) { toast(TR('还没有对方的密钥，正在交换')); return null; }
-    return dmEncrypt(uid, text).then(function (p) {
+    var mid = 'm' + uid();
+    return dmEncrypt(peer, text, mid).then(function (p) {
       if (!p) { toast(TR('对方可能不在线，消息没能送达')); return; }
-      routeSend({ t: 'dm', to: uid, iv: p.iv, ct: p.ct });
-      dmAppend(uid, { dir: 'out', ts: Date.now(), text: text });
+      routeSend({ t: 'dm', to: peer, iv: p.iv, ct: p.ct });
+      dmAppend(peer, { id: mid, dir: 'out', ts: Date.now(), text: text });
     });
-  }).catch(function () { toast(TR('对方可能不在线，消息没能送达')); });
+  }).catch(function (e) {
+    console.warn('[dm] 发送失败', e && e.message);
+    toast(TR('对方可能不在线，消息没能送达'));
+  });
 }
 
 /* ===== 私聊媒体 =====
@@ -4277,35 +4507,43 @@ function dmPrepImage(file) {
   return step(0);
 }
 
-function dmSendMedia(kind, file) {
+function dmSendMedia(kind, file, opts) {
   var peer = DM.cur;
   if (!peer || !file) return;
+  opts = opts || {};
   if (!DM.ready) {
-    dmInit().then(function (ok) { if (ok) dmSendMedia(kind, file); });
+    dmInit().then(function (ok) { if (ok) dmSendMedia(kind, file, opts); });
     return;
   }
   var cap = kind === 'video' ? 50 * 1024 * 1024 : 20 * 1024 * 1024;
   if (file.size > cap) return toast(TR(kind === 'video' ? '视频超过 50MB，发不了' : '超过 20MB，发不了'));
 
   var fid = 'dm' + uid();
+  /* 闪照不压缩到底：它只在屏幕上按一次，压得太狠会糊得没法看 */
   var prep = kind === 'image' ? dmPrepImage(file) : Promise.resolve(file);
   prep.then(function (blob) {
     if (!blob) return toast(TR('图片处理失败'));
     var mime = blob.type || file.type || 'application/octet-stream';
-    var meta = { dir: 'out', ts: Date.now(), kind: kind, fid: fid, mime: mime, size: blob.size, prog: 0 };
+    var name = kind === 'file' ? (file.name || 'file') : '';
+    var once = opts.once ? 1 : 0;
+    var meta = { id: fid, dir: 'out', ts: Date.now(), kind: kind, fid: fid, mime: mime,
+                 size: blob.size, prog: 0, name: name, once: once };
     dmAppend(peer, meta);
-    dmBlobUrl(fid, blob, kind);
+    /* 闪照本地不留副本：发出去就算完成，自己那份没有查看入口 */
+    if (!once) dmBlobUrl(fid, blob, kind);
 
     var total = Math.max(1, Math.ceil(blob.size / CHUNK));
     return dmEnsureKey(peer).then(function (key) {
       if (!key) { toast(TR('还没有对方的密钥，正在交换')); return; }
       routeSend({ t: 'dm-file', to: peer, fid: fid, kind: kind, mime: mime,
-                  size: blob.size, total: total });
+                  size: blob.size, total: total, name: name, once: once });
       return blob.arrayBuffer().then(function (buf) {
         var chain = Promise.resolve();
         for (var seq = 0; seq < total; seq++) {
           (function (seq) {
             chain = chain.then(function () {
+              /* 撤回了就别再往下发，剩下的块直接停掉 */
+              if (DM.abort.has(fid)) return;
               var start = seq * CHUNK;
               var part = buf.slice(start, Math.min(start + CHUNK, blob.size));
               return dmEncBuf(peer, part).then(function (p) {
@@ -4321,6 +4559,7 @@ function dmSendMedia(kind, file) {
         }
         return chain;
       }).then(function () {
+        if (DM.abort.has(fid)) return;
         routeSend({ t: 'dm-file-end', to: peer, fid: fid });
         dmSinkProg(peer, fid, 1);
       });
@@ -4333,18 +4572,22 @@ function dmSendMedia(kind, file) {
 
 function dmOnFile(d) {
   if (!d || d.to !== S.myId || !d.from || !d.fid) return;
+  if (DM.abort.has(d.fid)) return;      /* 发件人已经撤回了，别为它攒内存 */
   DM.inc.set(d.fid, { uid: d.from, meta: d, parts: new Array(d.total || 1),
                       got: 0, total: d.total || 1, gotBytes: 0 });
-  dmAppend(d.from, { dir: 'in', ts: Date.now(), kind: d.kind, fid: d.fid,
-                     mime: d.mime, size: d.size, prog: 0 });
+  dmAppend(d.from, { id: d.fid, dir: 'in', ts: Date.now(), kind: d.kind, fid: d.fid,
+                     mime: d.mime, size: d.size, prog: 0,
+                     name: d.name || '', once: d.once || 0 });
 }
 
 function dmOnChunk(d) {
   if (!d || d.to !== S.myId || !d.from) return;
+  if (DM.abort.has(d.fid)) return;
   var it = DM.inc.get(d.fid);
   if (!it || it.parts[d.seq]) return;
   dmDecBuf(d.from, d.iv, d.data).then(function (pt) {
     if (!pt) return;
+    if (DM.abort.has(d.fid)) return;
     it.parts[d.seq] = pt;
     it.got++; it.gotBytes += pt.byteLength;
     if (it.got >= it.total) dmFinishIncoming(d.fid);
@@ -4370,7 +4613,9 @@ function dmFinishIncoming(fid) {
   DM.inc.delete(fid);
   var blob = new Blob(it.parts, { type: it.meta.mime || '' });
   if (!blob.size) return;
-  dmBlobUrl(fid, blob, it.meta.kind);
+  /* 闪照不留对象 URL：图不该出现在 DOM 里，只在按住那一刻画到 canvas 上 */
+  if (it.meta.once) DM.flash.set(fid, blob);
+  else dmBlobUrl(fid, blob, it.meta.kind);
   var list = dmThreadOf(it.uid);
   for (var i = list.length - 1; i >= 0; i--) {
     if (list[i].fid === fid) { list[i].prog = 1; list[i].size = blob.size; break; }
@@ -4394,7 +4639,7 @@ function dmOnDm(d, tries) {
   tries = tries || 0;
   dmDecrypt(d.from, d.iv, d.ct).then(function (pt) {
     if (pt) {
-      dmAppend(d.from, { dir: 'in', ts: pt.ts || Date.now(), text: String(pt.text || '') });
+      dmAppend(d.from, { id: pt.mid || '', dir: 'in', ts: pt.ts || Date.now(), text: String(pt.text || '') });
       return;
     }
     /* 没密钥（对方刚进来，公钥还在路上）：要一份，等一次再来 */
@@ -6494,6 +6739,17 @@ function burnLocal(fid) {
     var body = el.querySelector('.body');
     if (body) { body.innerHTML = flashBubbleHTML(true); body.classList.add('fb'); }
   }
+  /* 私聊那份：气泡换成「已查看」，Blob 从这里彻底消失。
+     不重绘整条会话也能改，但一次性闪照本来就没几条，重绘更省事、也不会漏状态。 */
+  if (DM.flash.has(fid)) {
+    DM.flash.delete(fid);
+    var list = dmThreadOf(DM.cur);
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].fid === fid) { list[i].burned = 1; break; }
+    }
+    dmSave(DM.cur);
+    if (DM.cur) dmPaint(list);
+  }
 }
 
 /* ================= 消息撤回 ================= */
@@ -6600,6 +6856,13 @@ function openMsgMenu(mid, rect) {
   buzz(9);
 
   menuEl.dataset.mid = mid;
+  menuEl.dataset.dmmid = '';
+  placeMenu(r, mine);
+}
+
+/* 菜单摆位：群聊和私聊共用一份。上面放不下就翻到下面，左右按气泡那一侧对齐，
+   箭头再对准被按的那一头。 */
+function placeMenu(r, mine) {
   menuEl.classList.remove('on', 'below');
   menuEl.style.visibility = 'hidden';
   menuEl.classList.add('on');
@@ -6807,8 +7070,23 @@ menuEl.addEventListener('click', function (e) {
   var b = e.target.closest('[data-m]');
   if (!b) return;
   var mid = menuEl.dataset.mid;
+  var dmMid = menuEl.dataset.dmmid;
   var act = b.dataset.m;
   closeMsgMenu();
+  if (dmMid) {
+    /* 私聊菜单：只有复制和撤回两件事，别的按钮本来就是隐藏的 */
+    var hit = dmFind(DM.cur, dmMid);
+    if (act === 'copy' && hit) {
+      if (hit.m.kind === 'text' && hit.m.text) copyText(hit.m.text);
+      else if (hit.m.kind === 'image') {
+        var bl = DM.blobs.get(hit.m.fid);
+        if (bl) copyImage(bl.url);
+      }
+    } else if (act === 'recall') {
+      dmRecall(DM.cur, dmMid);
+    }
+    return;
+  }
   if (act === 'reply') {
     setReply(mid);
   } else if (act === 'copy') {

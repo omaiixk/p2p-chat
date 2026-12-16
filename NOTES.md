@@ -1206,3 +1206,28 @@ Array.prototype.forEach.call(document.querySelectorAll('.modal'), function (m) {
 - `L.en` 的追加块补了对应英文
 
 验证 `_lab/permhint.py`：mock 五种 name，分别是拒绝 / 没找到 / 被占用 / 非 https / 未知，逐条看 toast 与面板关闭；不 mock 跑真实 `getUserMedia`（容器里没摄像头）正确输出"这台设备上没找到摄像头或麦克风"，而不是之前的"没授权"。`_lab/permhint_en.py` 验英文界面。`_lab/call2.py` 回归主链路仍是双向 320×180、静音、挂断、通话记录正常。
+
+### 私聊补齐：撤回 / 任意文件 / 闪照
+
+用户问「私聊中撤回、闪照文件等功能都没有吗」。查下来确实都没有，而且**群聊也没有任意文件**——那个 `[文件]` 文案只是未知 kind 的兜底。所以三项一起做。
+
+**1. 消息 id。** 私聊消息原本没有 id，撤回没法定位。改成 `dmAppend` 里按 `msg.fid || ('m' + uid())` 补。媒体直接用 fid 当 id，于是撤回一条图片和撤回一条文字是同一套查找。
+
+**2. 撤回。** 文本的 mid 放在密文里（`dmEncrypt(uid, text, mid)` 的 JSON 载荷），不放帧头——撤回要按它定位，但没必要让中继看见消息编号。帧类型 `dm-recall`。
+
+- 长按（桌面右键）自己的气泡 → `#menu` 复用，但用 `dataset.dmmid` 区分场景，点了走私聊分支；私聊里隐藏「私聊」按钮
+- 菜单摆位那段从 `openMsgMenu` 抽成 `placeMenu(rect, mine)`，群聊私聊共用一份，免得两处各写一遍避让逻辑
+- 没有 `pendingRecall` 队列：私聊只在线送达，对方不在线本来就收不到
+- 撤回时 `DM.abort.add(fid)`，发送端后续块直接跳过，接收端 `dmOnChunk` 也挡掉并删掉半截缓冲
+
+**3. 文件。** 传输层完全复用（分块、逐块 AES-GCM、进度、拼装）。差别只有三处：`kind:'file'`、帧里带 `name`、渲染成卡片（类型角标 + 文件名 + 大小，点一下 `a[download]` 存本地）。20MB 上限。
+
+**4. 闪照。** 没做第二套查看器——直接复用群聊的 `#flashLayer` + `drawFlash` + 「按住才显示、松手即焚」手势，只是数据源从 `S.flash` 换成 `DM.flash`。
+
+- 收到时不生成对象 URL，Blob 只躺在 `DM.flash` 里，所以 DOM 中从来没有这张图的地址
+- `burnLocal` 加私聊分支：删 Blob、标 `burned`、重绘成「已查看」
+- 发送端不留副本，气泡直接显示「闪照已发送」，没有查看入口
+
+**踩的坑（值得记）：`uid` 变量遮蔽。** `dmAppend(uid, msg)` 的参数叫 `uid`，而模块里有个全局 `uid()` 生成器。我在 `dmAppend` 里写 `'m' + uid()` 时忘了改名，实际调的是字符串参数；同一处还漏改了三行 `dmSave(uid)` / `DM.cur === uid`，strict 模式下直接 ReferenceError。表现是「消息发出去了、thread 里有，但气泡一个都不渲染」，而且异常被 `.catch` 吞成「对方可能不在线」，误导性极强。两处都改成 `peer`，`dmSendText` 里的局部 `var uid = DM.cur` 同理改 `peer`，catch 里补 `console.warn`。
+
+验证：`_lab/dmfeat.py` 走完整链路——文字撤回双端墓碑（自己「你撤回了一条消息」/对方带昵称）、文件卡片两端一致、闪照按住显示松手焚毁且内存清零、撤回文件后两端都少一张卡；`_lab/dmdl.py` 验下载文件名与撤回闪照；`_lab/menureg.py` 验群聊菜单抽出 `placeMenu` 后没坏、私聊 CDP 真实触摸长按能出菜单；`_lab/call2.py` 通话主链路与 `_lab/final.py` 整体冒烟照常。

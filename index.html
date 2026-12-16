@@ -107,7 +107,16 @@ body{
 }
 /* 透明 Liquid Glass 的关键：顶部/底部不要放任何全宽 fixed/sticky 背景层。
    背景只画在正常文档的 body 上，Safari 才会把真实页面像素合成到状态栏和工具栏后面。
-   不再使用 solid tint 取样条：那只能得到实心色，不能得到透明渐变。 */
+   不再使用 solid tint 取样条：那只能得到实心色，不能得到透明渐变。
+
+   但有个前提：Safari 得真的去合成。一旦页面不可滚（body.lock 的聊天壳）、
+   或者 manifest 里带着 theme_color，它就退回"用某个背景色填满状态栏"，
+   拿到的就是 --bg 的 #08090c，也就是那条黑边。这里留一条 12px 高、
+   只露出 5px 的取样带兜底：颜色取页面顶部真实渲染色（#0f2825 首页 / #0a2120 聊天页），
+   和下面那层渐变起点完全同色，静止时看不出来；代价是滚动时状态栏不跟着变。 */
+#tintTop{position:fixed;left:0;right:0;top:-7px;height:12px;
+  background:#0f2825;z-index:1000;pointer-events:none}
+body.lock #tintTop{background:#0a2120}
 button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
 input,textarea{font-family:inherit;font-size:16px;color:var(--txt);background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:11px 14px;outline:none;width:100%;transition:border-color .18s,background .18s}
 input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
@@ -924,6 +933,9 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 </style>
 </head>
 <body>
+
+<!-- iOS 状态栏取色兜底：露在屏幕上的只有 4~5px，颜色等于页面顶部色（见上面 #tintTop 注释） -->
+<div id="tintTop" aria-hidden="true"></div>
 
 <!-- ================= 图标库 ================= -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">

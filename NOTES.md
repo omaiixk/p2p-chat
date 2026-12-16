@@ -848,3 +848,23 @@ TURN 不是"帮打洞"，是"打不通就替你转发"。所以它一定得有�
 - 邀请卡是**全员广播**：大厅里任何人都能看到并抢先进去，做不到"只邀某一个人"——那需要 1v1 通道或第二间并行房间（`S` / `NET` 都是单例，要重构）。现在的定位是"在大厅里支一张小桌把人圈走"。
 - 设置里加「回公共大厅」，在大厅里由 `updateHeader()` 隐藏（`sg.hidden !== lb` 才写 DOM）。一开始放在 `syncChrome()` 里没生效，因为它在 `S.code` 落定前就被调用了。
 - 回归（本地 8101，playwright 直连 `index.dev.html`）：`_lab/priv.py` 双端进厅 → A 点「开私聊」自动进新房（顶栏「房间 553384」）→ B 在大厅收到含同号房号的卡片 → 点「进这个房间」确认后落到同一间 → 2/2 且互发文字通。`_lab/back_lobby.py` 验设置分组在大厅隐藏、私聊房可见、点回大厅后 `code=000000` 且告示条恢复。
+
+## 2026-12-16 状态栏又黑了：manifest 里还留着一份 theme_color
+
+现象：iOS 上状态栏退回纯黑，和 12-03 修好时的样子不一样。
+
+12-03 的结论是"删掉 `<meta name="theme-color">`，让 Safari 去合成页面像素"。这次漏的是**另一份**：`manifest.webmanifest` 里 `"theme_color": "#08090c"`。meta 删了，manifest 没删，iOS 26 开始按 manifest 上色，直接拿到页面最深的底色，黑得和当初一模一样。
+
+两处改动：
+
+1. `manifest.webmanifest` 的 `theme_color` 改成 `#0f2825`（首页顶部真实渲染色）。`background_color` 保持 `#08090c`，那是启动屏用的，不上状态栏。
+2. 补一条兜底取样带 `#tintTop`：`position:fixed; top:-7px; height:12px; z-index:1000; pointer-events:none`，露出 5px，颜色 `#0f2825`（`body.lock` 下换 `#0a2120`，即聊天页顶部实测色）。它就是 12-03 验证过的那套 Demo 参数——只要边缘有个合格取样层，Safari 无论走哪条路都不会拿到 `--bg`。
+
+为什么又要实心取样带：12-03 撤掉它是因为"要透明渐变而不是实心色"。但这次退黑的前提是 Safari 得真的去合成页面像素，而**聊天壳 `body.lock` 不可滚**时它会退回去读背景色，纯靠合成这条路在聊天页本来就不稳。取样带的颜色取的就是页面顶部那层渐变的起点色，静止时和"透出页面"看不出差别；代价是滚动时状态栏不跟着内容变。
+
+验证（`_lab/tint.py`）：
+- 顶部 4px 探针命中 `tintTop`（`elementFromPoint` 会跳过 `pointer-events:none`，测的时候临时打开）
+- 首页 `rgb(15,40,37)`、聊天页 `rgb(10,33,32)`，和 `_lab/top_px.py` 采到的页面顶部色一致
+- `scrollWidth === clientWidth === 390`，没有横向溢出
+- 顶栏「连接状态」照样能点，取样带没挡住（`pointer-events:none`）
+- 改前/改后整页顶部像素逐行比对完全一致，视觉零变化

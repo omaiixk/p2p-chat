@@ -1178,8 +1178,8 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
         <input id="cfgTurnHost" type="text" autocomplete="off" spellcheck="false" placeholder="turn:turn.example.com:3478">
       </label>
       <div class="row">
-        <label>用户名<input id="cfgTurnUser" type="text" autocomplete="off" spellcheck="false" placeholder="可空"></label>
-        <label>密码<input id="cfgTurnPass" type="password" autocomplete="new-password" placeholder="可空"></label>
+        <label>用户名<input id="cfgTurnUser" type="text" autocomplete="off" spellcheck="false" placeholder="必填"></label>
+        <label>密码<input id="cfgTurnPass" type="password" autocomplete="new-password" placeholder="必填"></label>
       </div>
       <button type="button" class="ghostbtn" id="btnTurnTest">测一下现在的网络</button>
       <div class="hint" id="turnHint" data-dyn>填了只在直连打不通时用：流量会过这台服务器，但仍然加密。多数人能直连，约两成网络（对称 NAT、公司网、部分手机热点）必须靠它。地址、用户名、密码三个都填才生效；自己架一台 coturn，或者用提供免费额度的 TURN 服务都行。留空就是现在的行为。</div>
@@ -1377,7 +1377,7 @@ function TR(s) {
     ,"地址填了，但 TURN 必须同时有用户名和密码，现在不生效": "Address saved, but TURN needs a username and password too — it is not active yet"
     ,"用户名": "Username"
     ,"密码": "Password"
-    ,"可空": "Optional"
+    ,"可空": "Optional", "必填": "Required"
     ,"测一下现在的网络": "Test this network"
     ,"正在测…（最多 9 秒）": "Testing… (up to 9s)"
     ,"正在收集网络候选，别关掉这一页。": "Gathering candidates — keep this page open."

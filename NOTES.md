@@ -1380,3 +1380,30 @@ if (d.sq <= S.lastSq.get(from + '#' + g)) { S.stat.drop++; return; }
 **验证**：`/tmp/cx.py`——群聊托盘 5 项（相册/拍摄/闪照/视频/录像）、私聊 5 项（图片/闪照/视频/语音/文件）、两边发送键从 `off` 到亮起、加号开合、切英文两边都跟着变、切回中文。`/tmp/cx3.py`——点「相册」托盘收起且 `#fileImg` 被点、多行输入卡在 148px。`/tmp/cx2.py` 单独验群聊托盘 i18n。回归：`_lab/dmfeat.py`（撤回/文件/闪照）、`_lab/dm3.py`（图片/语音/视频送达 + 第三人看不到）、`_lab/dmdl.py`、`_lab/dmmulti2.py`、`_lab/final.py`、`_lab/smoke.py`、`/tmp/dmpv.py` 全过。
 
 **测试脚本要跟着改**：`#dmTray` 的子按钮属性从 `data-dmf` 变成 `data-act`，`_lab/dm3.py` / `dmdl.py` / `dmfeat.py` 里的选择器已同步。
+
+## 修回群聊托盘样式，把私聊输入行对齐群聊（2026-12-16）
+
+**上一版把群聊托盘搞坏了**：`composerTrayPaint` 直接写 `spec.tray.innerHTML`，而群聊的 `spec.tray` 是外层 `#tray`，真正的落点是里面的 `#trayGrid`。整层被替换后 `.tray-grid` 的 `display:grid` 没了，五个格子挤成一行贴左。同时丢了 `<span class="box">` 包裹（54×54 圆角方块），图标裸着。
+
+修法：
+
+- 新增 `spec.trayBox` 参数，渲染目标是格子容器，`spec.tray` 只负责开合。群聊传 `#trayGrid`，私聊传 `#dmTrayGrid`。
+- `.box` 包裹写死在 `composerTrayPaint` 里，去掉 `iconBox` / `actClass` 两个参数——两边格子现在长得完全一样，没必要留开关。
+- 录音态的样式从 `#dmTray button.rec .ic` 改成通用的 `.tray-item.rec .box`（结构变了，图标在 `.box` 里）。
+
+**用户真正要的是反方向**：不是让群聊去迁就私聊，而是私聊向群聊看齐。所以这一轮把私聊输入行整个对齐了：
+
+| | 改前 | 改后（= 群聊） |
+|---|---|---|
+| 输入行底色 | `rgba(255,255,255,.02)` 平涂 | `linear-gradient` + `blur(22px) saturate(1.5)` 磨砂 |
+| padding | `8px 10px 8px` | `6px 10px 4px`（横向带 `--sal/--sar`） |
+| 输入框 | radius 12 / 13.5px / `rgba(255,255,255,.04)` | radius 8 / 15px / `var(--surface2)` |
+| 输入框高度上限 | 110 | 148（JS 侧 `maxHeight` 也改了） |
+| 按钮 | 加号 + 发送键常驻并排，加号是 34px 方块 | 平时只有加号，打字后加号让位给发送键；都是 42px 圆形 `.cbtn` |
+| 托盘 | `justify-content:center` + 72px 宽按钮 + `.ic` 自带 padding | 同一张 `.tray-grid`、同一个 `.tray-item .box` |
+
+DOM 也跟着改成同一套：`.dm-in` 里加 `<div class="cin">` 包住输入框，顺序改成 `输入框 → 发送键 → 加号`（群聊是 `麦克风 → 输入框 → 发送键 → 加号`）；`#dmTray` 里加 `<div class="tray-grid" id="dmTrayGrid">`。
+
+`#dmSend` 初始带 `off`，显示由 `.dm-in.has-text` 控制；`CX_D.onSync` 里 toggle 这个类。`dmRecToggle` 取文案的选择器从 `span` 改成 `span:last-child`（现在第一个 span 是 `.box`）。
+
+**验证**：`/tmp/cx4.py` 逐项比对计算样式——两边格子都是 54×54、五列 grid 列宽一致；输入框都是 radius 8 / 15px / padding 10-12 / 同一个底色；发送键显隐规则一致（空态 `#dmSend` display:none、`#dmPlus` flex，有字反过来）；托盘底色都是 `rgba(18,22,28,.97)`。截图 `_lab/cx_group_tray.png`、`_lab/cx_dm_tray.png` 并排看是同一套形态。回归 `_lab/dmfeat.py`、`_lab/final.py`、`_lab/dmmulti2.py`、`/tmp/cx.py`、`/tmp/dmpv.py` 全过。

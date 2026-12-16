@@ -530,6 +530,9 @@ html.ios #composer.tray-on{padding-bottom:2px}
   display:flex;align-items:center;justify-content:center;transition:transform .12s,background .15s}
 .tray-item .box .ic{width:24px;height:24px;color:var(--txt);stroke-width:1.7}
 .tray-item:active .box{transform:scale(.93);background:var(--surface3)}
+/* 录音中：格子整块变红，群聊私聊共用（私聊的「语音」点了就进这个态） */
+.tray-item.rec .box{background:rgba(224,90,90,.18);border-color:rgba(224,90,90,.3)}
+.tray-item.rec .box .ic{color:#ffb4b4}
 .cbtn{width:42px;height:42px;flex:0 0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--surface2);border:1px solid var(--line);color:var(--txt);transition:transform .12s,background .15s,opacity .2s}
 .cbtn .ic{width:21px;height:21px}
 .cbtn:active{transform:scale(.92);background:var(--surface3)}
@@ -1123,30 +1126,30 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   text-overflow:ellipsis;white-space:nowrap}
 .dm-sw-i .n{flex:0 0 auto;font-style:normal;padding:1px 6px;border-radius:999px;
   background:rgba(45,212,164,.22);color:#b9ffe9;font-size:10.5px}
-#dmPlus{width:34px;height:34px;flex:0 0 auto;display:grid;place-items:center;border-radius:11px;
-  border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);cursor:pointer}
-#dmPlus .ic{width:17px;height:17px;stroke-width:2.2;transition:transform .18s ease}
+/* 私聊的加号就是群聊那个 .cbtn，不再单独定尺寸（原来的 34px 方块配 17px 图标，比群聊小一圈） */
 .dm-in.has-tray #dmPlus .ic{transform:rotate(45deg)}
-/* 私聊托盘：和群聊一套形态，贴在输入行下方，自己吃底部安全区 */
-#dmTray{display:none;justify-content:center;gap:26px;padding:12px 10px calc(10px + env(safe-area-inset-bottom));
-  background:rgba(18,22,28,.97);border-top:1px solid var(--line);
-  animation:trayDown .16s ease}
-#dmTray.on{display:flex}
-.dm-in.has-tray{padding-bottom:8px}
-/* 和群聊托盘的格子长一样：图标装进圆角方块，文字在下面 */
-#dmTray button{flex:0 0 auto;width:72px;display:flex;flex-direction:column;align-items:center;gap:7px;padding:2px 0 0;
-  border:0;background:none;color:var(--dim);font:inherit;font-size:11px;letter-spacing:.3px;cursor:pointer}
-#dmTray button .ic{width:24px;height:24px;stroke-width:1.7;color:var(--txt);box-sizing:content-box;padding:15px;
-  border-radius:16px;background:var(--surface2);border:1px solid var(--line);
-  transition:transform .12s,background .15s}
-#dmTray button:active .ic{transform:scale(.93);background:var(--surface3)}
-#dmTray button.rec .ic{background:rgba(224,90,90,.18);border-color:rgba(224,90,90,.3);color:#ffb4b4}
-.dm-in{display:flex;align-items:flex-end;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));
-  border-top:1px solid var(--line);background:rgba(255,255,255,.02)}
-.dm-in textarea{flex:1;resize:none;max-height:110px;padding:9px 11px;border-radius:12px;
-  border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);
-  font:inherit;font-size:13.5px;line-height:1.4;outline:none}
-.dm-in textarea:focus{border-color:rgba(45,212,164,.5)}
+/* 私聊输入行：视觉和群聊 #composer 完全一致（同一套磨砂底、同一套按钮规则），
+   只有一条不同——私聊没有"正在回复/粘贴待发"这两条前置条，所以 .cin 里只放输入框。 */
+.dm-in{position:relative;flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;
+  padding:6px calc(10px + var(--sar)) calc(4px + env(safe-area-inset-bottom)) calc(10px + var(--sal));
+  background:linear-gradient(0deg,rgba(10,12,16,.66),rgba(10,12,16,.46));
+  backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);
+  border-top:1px solid rgba(255,255,255,.07)}
+/* 输入框：和 #input 同一套尺寸和配色，换行的上限也按 148 算（JS 里 CX_D.maxHeight） */
+.dm-in textarea{flex:1;min-width:0;max-height:150px;resize:none;border-radius:8px;padding:10px 12px;
+  line-height:1.45;background:var(--surface2);border:1px solid var(--line);font:inherit;font-size:15px;
+  color:var(--txt);outline:none}
+.dm-in textarea:focus{border-color:rgba(63,220,184,.45);background:rgba(22,27,34,.96)}
+.dm-in textarea::placeholder{color:var(--dim2)}
+/* 平时只有加号，打了字加号让位给发送键——和群聊 #composer.has-text 同一条规则 */
+.dm-in #dmSend{display:none}
+.dm-in.has-text #dmSend{display:flex}
+.dm-in.has-text #dmPlus{display:none}
+/* 私聊托盘：和群聊 #tray 同一套（同一张 .tray-grid、同一个 .tray-item .box） */
+#dmTray{display:none;flex:0 0 auto;background:rgba(18,22,28,.97);border-top:1px solid var(--line);
+  padding:16px 10px calc(10px + env(safe-area-inset-bottom));animation:trayDown .16s ease}
+#dmTray.on{display:block}
+.dm-in.has-tray{padding-bottom:4px}
 .ginfo{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--dim);text-align:left;
   background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:12px;padding:10px 12px;word-break:break-word}
 .ginfo[hidden]{display:none!important}
@@ -1394,12 +1397,14 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <span class="dm-fp" id="dmFp" hidden></span>
   </div>
   <div data-dyn id="dmList"></div>
-  <div class="dm-in">
+  <div class="dm-in" id="dmIn">
+    <div class="cin">
+      <textarea data-dyn id="dmInput" rows="1" placeholder="私聊…" enterkeyhint="send"></textarea>
+    </div>
+    <button class="cbtn send off" id="dmSend" aria-label="发送"><svg class="ic"><use href="#i-send"/></svg></button>
     <button class="cbtn" id="dmPlus" aria-label="发图片、视频或语音"><svg class="ic"><use href="#i-plus"/></svg></button>
-    <textarea data-dyn id="dmInput" rows="1" placeholder="私聊…" enterkeyhint="send"></textarea>
-    <button class="cbtn send" id="dmSend" aria-label="发送"><svg class="ic"><use href="#i-send"/></svg></button>
   </div>
-  <div id="dmTray" data-dyn></div>
+  <div id="dmTray"><div class="tray-grid" data-dyn id="dmTrayGrid"></div></div>
   <input type="file" id="dmFile" accept="image/*,video/*" hidden>
 </div>
 
@@ -4603,7 +4608,8 @@ function dmSinkProg(uid, fid, r) {
 var dmRec = null, dmRecChunks = [], dmRecStart = 0, dmRecStream = null;
 
 function dmRecToggle(btn) {
-  var label = btn.querySelector('span');
+  /* 格子结构是 <span class="box">图标</span><span>文字</span>，所以文字要取最后一个 */
+  var label = btn.querySelector('span:last-child');
   if (dmRec) {
     try { if (dmRec.state !== 'inactive') dmRec.stop(); } catch (e) {}
     return;
@@ -4661,12 +4667,17 @@ var CX_D = mountComposer({
   send: document.getElementById('dmSend'),
   plus: document.getElementById('dmPlus'),
   tray: document.getElementById('dmTray'),
+  trayBox: document.getElementById('dmTrayGrid'),
   acts: DM_ACTS,
   attr: 'data-act',
   trayMode: 'class',
   maxHeight: 148,
   blurOnOpen: true,
   hasContent: function () { var t = document.getElementById('dmInput'); return !!(t && t.value.trim()); },
+  onSync: function (has) {
+    var inn = document.getElementById('dmIn');
+    if (inn) inn.classList.toggle('has-text', !!has);
+  },
   onTray: function (on) {
     var inn = document.querySelector('#dmPane .dm-in');
     if (inn) inn.classList.toggle('has-tray', on);
@@ -5523,9 +5534,9 @@ var CX_G = mountComposer({
   send: $('#btnSend'),
   plus: $('#btnPlus'),
   tray: $('#tray'),
+  trayBox: $('#trayGrid'),
   acts: ATTACH_ACTS,
   attr: 'data-act',
-  actClass: 'tray-item',
   trayMode: 'hidden',
   maxHeight: 148,
   blurOnOpen: true,

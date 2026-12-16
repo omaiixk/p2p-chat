@@ -33,14 +33,16 @@
 var COMPOSERS;
 
 function composerTrayPaint(cx) {
-  var spec = cx.spec, tray = spec.tray, attr = cx.attr;
-  if (!tray || !spec.acts || !spec.acts.length) return;
-  tray.innerHTML = spec.acts.map(function (a) {
-    var icn = ic(a.icon);
-    if (spec.iconBox) icn = '<span class="box">' + icn + '</span>';
-    return '<button type="button" data-dyn' +
-      (spec.actClass ? ' class="' + spec.actClass + '"' : '') +
-      ' ' + attr + '="' + esc(a.id) + '">' + icn +
+  var spec = cx.spec, attr = cx.attr;
+  /* 渲染目标是"格子的容器"，不是托盘本身：托盘外面那层还要留着管开合和安全区，
+     里面那层 .tray-grid 才是 grid 布局的落点。写错地方，五个格子会挤成一坨。 */
+  var box = spec.trayBox || spec.tray;
+  if (!box || !spec.acts || !spec.acts.length) return;
+  box.innerHTML = spec.acts.map(function (a) {
+    /* 群聊和私聊的格子长得一样：图标装进圆角方块，文字在下面。
+       两边共用 .tray-item / .box 这一套样式，不再各写一份。 */
+    return '<button type="button" class="tray-item" data-dyn ' + attr + '="' + esc(a.id) + '">' +
+      '<span class="box">' + ic(a.icon) + '</span>' +
       '<span>' + esc(TR(a.label)) + '</span></button>';
   }).join('');
 }

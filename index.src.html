@@ -490,12 +490,21 @@ header::before{
 #btnSend{display:none}
 #composer.has-text #btnSend{display:flex}
 #composer.has-text #btnPlus{display:none}
-/* 托盘：从输入框上沿浮出，不是全屏底部抽屉 */
-#tray{flex:0 0 auto;background:rgba(18,22,28,.97);border-top:1px solid var(--line);padding:16px 10px 14px;
-  animation:trayUp .16s ease}
+/* 托盘：微信形态——输入框不动，功能面板从它下面长出来，贴在屏幕底。
+   托盘自己吃底部安全区，所以托盘在场时输入框不再垫一遍，否则两层叠出一道空档。 */
+#tray{flex:0 0 auto;background:rgba(18,22,28,.97);border-top:1px solid var(--line);
+  padding:16px 10px calc(14px + var(--sab));
+  animation:trayDown .16s ease}
 #tray[hidden]{display:none}
-@keyframes trayUp{from{transform:translateY(12px);opacity:.2}to{transform:none;opacity:1}}
-.tray-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 4px;max-width:460px;margin:0 auto;justify-items:center}
+@keyframes trayDown{from{transform:translateY(10px);opacity:.2}to{transform:none;opacity:1}}
+#composer.tray-on{padding-bottom:8px}
+html.ios #composer.tray-on{padding-bottom:6px}
+/* 展开时 + 转成 × */
+.cbtn .ic{transition:transform .18s ease}
+#composer.tray-on #btnPlus .ic{transform:rotate(45deg)}
+/* 五个动作排一行：4 列会剩一个"录像"孤零零挂在第二行，看着像漏了东西。
+   以后加到 6 个，改这里的列数即可，不用动别的。 */
+.tray-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px 4px;max-width:520px;margin:0 auto;justify-items:center}
 .tray-item{display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11px;color:var(--dim);letter-spacing:.3px}
 .tray-item .box{width:54px;height:54px;border-radius:16px;background:var(--surface2);border:1px solid var(--line);
   display:flex;align-items:center;justify-content:center;transition:transform .12s,background .15s}
@@ -714,6 +723,7 @@ img{-webkit-user-drag:none;user-drag:none}
   :root{--col:820px}
   #list{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
   #composer{padding-left:max(12px,calc((100% - var(--col))/2));padding-right:max(12px,calc((100% - var(--col))/2))}
+  #tray{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
   header{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
   #pin{left:max(calc(var(--rail) + 12px),calc(var(--rail) + (100% - var(--rail) - var(--col))/2));
        right:max(12px,calc((100% - var(--rail) - var(--col))/2))}
@@ -984,16 +994,22 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .dm-m .prog i b{display:block;height:100%;width:0;background:currentColor;transition:width .2s}
 #dmPlus{width:34px;height:34px;flex:0 0 auto;display:grid;place-items:center;border-radius:11px;
   border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt);cursor:pointer}
-#dmPlus .ic{width:17px;height:17px;stroke-width:2.2}
-#dmTray{position:absolute;left:10px;right:10px;bottom:calc(56px + env(safe-area-inset-bottom));
-  display:none;gap:8px;padding:9px;border-radius:14px;z-index:2;
-  background:rgba(18,22,28,.97);border:1px solid var(--line);box-shadow:0 12px 30px rgba(0,0,0,.45)}
+#dmPlus .ic{width:17px;height:17px;stroke-width:2.2;transition:transform .18s ease}
+.dm-in.has-tray #dmPlus .ic{transform:rotate(45deg)}
+/* 私聊托盘：和群聊一套形态，贴在输入行下方，自己吃底部安全区 */
+#dmTray{display:none;justify-content:center;gap:26px;padding:12px 10px calc(10px + env(safe-area-inset-bottom));
+  background:rgba(18,22,28,.97);border-top:1px solid var(--line);
+  animation:trayDown .16s ease}
 #dmTray.on{display:flex}
-#dmTray button{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 4px;
-  border:0;border-radius:10px;background:rgba(255,255,255,.05);color:var(--txt);
-  font:inherit;font-size:11px;cursor:pointer}
-#dmTray button .ic{width:19px;height:19px;stroke-width:1.9}
-#dmTray button.rec{background:rgba(224,90,90,.18);color:#ffb4b4}
+.dm-in.has-tray{padding-bottom:8px}
+/* 和群聊托盘的格子长一样：图标装进圆角方块，文字在下面 */
+#dmTray button{flex:0 0 auto;width:72px;display:flex;flex-direction:column;align-items:center;gap:7px;padding:2px 0 0;
+  border:0;background:none;color:var(--dim);font:inherit;font-size:11px;letter-spacing:.3px;cursor:pointer}
+#dmTray button .ic{width:24px;height:24px;stroke-width:1.7;color:var(--txt);box-sizing:content-box;padding:15px;
+  border-radius:16px;background:var(--surface2);border:1px solid var(--line);
+  transition:transform .12s,background .15s}
+#dmTray button:active .ic{transform:scale(.93);background:var(--surface3)}
+#dmTray button.rec .ic{background:rgba(224,90,90,.18);border-color:rgba(224,90,90,.3);color:#ffb4b4}
 .dm-in{display:flex;align-items:flex-end;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line);background:rgba(255,255,255,.02)}
 .dm-in textarea{flex:1;resize:none;max-height:110px;padding:9px 11px;border-radius:12px;
@@ -1199,10 +1215,6 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <button class="end" id="btnRecEnd">结束</button>
   </div>
 
-  <div id="tray" hidden>
-    <div class="tray-grid" data-dyn id="trayGrid"></div>
-  </div>
-
   <div id="dmBar" hidden>
     <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-3 2v-5.5A8 8 0 0 1 12 4h1a8 8 0 0 1 8 8z"/></svg>
     <span data-dyn id="dmBarText"></span>
@@ -1225,6 +1237,10 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <button class="cbtn send off" id="btnSend" aria-label="发送"><svg class="ic"><use href="#i-send"/></svg></button>
     <button class="cbtn" id="btnPlus" aria-label="更多"><svg class="ic"><use href="#i-plus"/></svg></button>
   </div>
+
+  <div id="tray" hidden>
+    <div class="tray-grid" data-dyn id="trayGrid"></div>
+  </div>
 </div>
 
 
@@ -1241,15 +1257,15 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
     <span class="dm-fp" id="dmFp" hidden></span>
   </div>
   <div data-dyn id="dmList"></div>
-  <div id="dmTray">
-    <button type="button" data-dmf="image"><svg class="ic"><use href="#i-image"/></svg><span>图片</span></button>
-    <button type="button" data-dmf="video"><svg class="ic"><use href="#i-video"/></svg><span>视频</span></button>
-    <button type="button" data-dmf="voice"><svg class="ic"><use href="#i-mic"/></svg><span>语音</span></button>
-  </div>
   <div class="dm-in">
     <button class="cbtn" id="dmPlus" aria-label="发图片、视频或语音"><svg class="ic"><use href="#i-plus"/></svg></button>
     <textarea data-dyn id="dmInput" rows="1" placeholder="私聊…" enterkeyhint="send"></textarea>
     <button class="cbtn send" id="dmSend" aria-label="发送"><svg class="ic"><use href="#i-send"/></svg></button>
+  </div>
+  <div id="dmTray">
+    <button type="button" data-dmf="image"><svg class="ic"><use href="#i-image"/></svg><span>图片</span></button>
+    <button type="button" data-dmf="video"><svg class="ic"><use href="#i-video"/></svg><span>视频</span></button>
+    <button type="button" data-dmf="voice"><svg class="ic"><use href="#i-mic"/></svg><span>语音</span></button>
   </div>
   <input type="file" id="dmFile" accept="image/*,video/*" hidden>
 </div>
@@ -4008,13 +4024,23 @@ function dmRecToggle(btn) {
     });
 }
 
+/* 私聊托盘的开关只有这一个口子：开合的同时把输入行的底部安全区交给托盘 */
+function dmTraySet(on) {
+  var t = $('#dmTray');
+  if (!t) return;
+  t.classList.toggle('on', !!on);
+  var inn = document.querySelector('#dmPane .dm-in');
+  if (inn) inn.classList.toggle('has-tray', t.classList.contains('on'));
+}
 (function () {
   var plus = $('#dmPlus'), tray = $('#dmTray'), fileEl = $('#dmFile');
   if (!plus || !tray || !fileEl) return;
   var wantKind = 'image';
   plus.onclick = function (e) {
     e.stopPropagation();
-    tray.classList.toggle('on');
+    var on = !tray.classList.contains('on');
+    dmTraySet(on);
+    if (on) { var ta = $('#dmInput'); if (ta) ta.blur(); }
   };
   tray.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button[data-dmf]') : null;
@@ -4091,7 +4117,7 @@ function dmClose() {
   DM.cur = '';
   dmPaneEl.classList.remove('on');
   dmPaneEl.hidden = true;
-  var tr = $('#dmTray'); if (tr) tr.classList.remove('on');
+  dmTraySet(false);
   dmBadge(false);
 }
 
@@ -4317,7 +4343,7 @@ function dmReset() {
   DM.blobs.clear();
   if (dmPaneEl) { dmPaneEl.classList.remove('on'); dmPaneEl.hidden = true; }
   if (dmBarEl) dmBarEl.hidden = true;
-  var tr = $('#dmTray'); if (tr) tr.classList.remove('on');
+  dmTraySet(false);
   if (dmRec) { try { dmRec.stop(); } catch (e) {} }
 }
 
@@ -4409,6 +4435,8 @@ function syncSend() {
 
 input.addEventListener('input', function () { autosize(); syncSend(); });
 input.addEventListener('focus', function () { openTray(false); });
+/* 点消息区/空白也收起托盘，跟微信一致 */
+if (list) list.addEventListener('pointerdown', function () { openTray(false); });
 $('#list').addEventListener('pointerdown', function () { openTray(false); });
 /* 浮层式的公告条挡在列表上方，往上滑就让它淡出，别一直压着消息 */
 $('#list').addEventListener('scroll', function () {
@@ -4610,6 +4638,8 @@ function openTray(on) {
   var t = $('#tray');
   if (!t) return;
   t.hidden = !on;
+  var c = $('#composer');
+  if (c) c.classList.toggle('tray-on', !!on);
   if (on) { input.blur(); scrollBottom(false); }
 }
 function doAttach(id) {

@@ -1032,7 +1032,8 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 .dm-m.media{padding:4px;overflow:hidden;white-space:normal}
 .dm-m img,.dm-m video{display:block;max-width:min(62vw,260px);max-height:320px;border-radius:11px;
   background:#000;object-fit:cover}
-.dm-m audio{display:block;width:min(62vw,250px);height:34px}
+.dm-m .voice{padding:7px 8px 5px;min-width:0}
+.dm-m.media .voice{max-width:min(62vw,260px)}
 .dm-m .cap{display:block;padding:5px 7px 2px;font-size:11.5px;opacity:.85;word-break:break-all}
 .dm-m.media .t{text-align:right;padding:2px 6px 2px 0}
 .dm-m.media img,.dm-m.media video{max-width:min(64vw,280px)}
@@ -1845,7 +1846,7 @@ var FLASH_TTL = 5;                 // 闪照查看秒数（和 QQ 一致）
 var FLASH_PENDING = 5 * 60 * 1000; // 闪照未打开自动销毁
 /* 撤回不设时效：自己发的消息随时可以收回；对端不在线时暂存，连上就补发 */
 var RECALL_KEEP = 24 * 3600 * 1000;  // 待补发撤回指令的保留时长（仅防内存无限增长）
-var RELAY_FANOUT = 3;              // 遗留：PeerJS 树时代每个中继挂几个下级，现在只用来算人数容量
+var RELAY_FANOUT = 3;              // 遗留：旧树形中继时代每个中继挂几个下级，现在只用来算人数容量
 var TREE_LAYERS = 4;               // 遗留：树最多几层，1 + 3 + 9 + 27 = 40。今天只当"设计容量"显示用
 var TREE_MAX_DEPTH = TREE_LAYERS - 1;
 var TREE_CAP = 1;
@@ -4313,11 +4314,14 @@ function dmPaint(list) {
       } else if (m.kind === 'video') {
         var vd = document.createElement('video');
         vd.src = bl.url; vd.controls = true; vd.playsInline = true; vd.preload = 'metadata';
+        /* 和群聊一样声明内联播放：iOS 否则会抢全屏，x5-* 给安卓微信/QQ 内核 */
+        vd.setAttribute('playsinline', ''); vd.setAttribute('webkit-playsinline', '');
+        vd.setAttribute('x5-playsinline', ''); vd.setAttribute('x5-video-player-type', 'h5');
+        vd.setAttribute('disableRemotePlayback', '');
         d.appendChild(vd);
       } else {
-        var au = document.createElement('audio');
-        au.src = bl.url; au.controls = true; au.preload = 'metadata';
-        d.appendChild(au);
+        /* 语音和群聊共用同一个播放器（波形 + 时长），不再用浏览器原生 audio 控件 */
+        d.appendChild(voicePlayer(bl.url, m.dur || 0));
       }
     } else if (isMedia) {
       /* 没传完，或者本机已经没有这份 blob（私聊媒体不落盘，刷新就没了） */
@@ -4624,7 +4628,7 @@ var REC_D = mountRecorder({
   bar: 'dmRecBar',
   kbps: 24,
   maxSeconds: 60,
-  onDone: function (file, ms) { dmSendMedia('voice', file); }
+  onDone: function (file, ms) { dmSendMedia('voice', file, { dur: ms }); }
 });
 REC_D.bind(document.getElementById('dmMic'));
 document.getElementById('dmRecEnd').onclick = function () { REC_D.stop(); };
@@ -4974,7 +4978,7 @@ function dmSendMedia(kind, file, opts) {
     var name = kind === 'file' ? (file.name || 'file') : '';
     var once = opts.once ? 1 : 0;
     var meta = { id: fid, dir: 'out', ts: Date.now(), kind: kind, fid: fid, mime: mime,
-                 size: blob.size, prog: 0, name: name, once: once };
+                 size: blob.size, prog: 0, name: name, once: once, dur: opts.dur || 0 };
     dmAppend(peer, meta);
     /* 闪照本地不留副本：发出去就算完成，自己那份没有查看入口 */
     if (!once) dmBlobUrl(fid, blob, kind);
@@ -4983,7 +4987,7 @@ function dmSendMedia(kind, file, opts) {
     return dmEnsureKey(peer).then(function (key) {
       if (!key) { toast(TR('还没有对方的密钥，正在交换')); return; }
       routeSend({ t: 'dm-file', to: peer, fid: fid, kind: kind, mime: mime,
-                  size: blob.size, total: total, name: name, once: once });
+                  size: blob.size, total: total, name: name, once: once, dur: opts.dur || 0 });
       return blob.arrayBuffer().then(function (buf) {
         var chain = Promise.resolve();
         for (var seq = 0; seq < total; seq++) {
@@ -5027,7 +5031,7 @@ function dmOnFile(d) {
                       got: 0, total: d.total || 1, gotBytes: 0 });
   dmAppend(d.from, { id: d.fid, dir: 'in', ts: Date.now(), kind: d.kind, fid: d.fid,
                      mime: d.mime, size: d.size, prog: 0,
-                     name: d.name || '', once: d.once || 0 });
+                     name: d.name || '', once: d.once || 0, dur: d.dur || 0 });
 }
 
 function dmOnChunk(d) {

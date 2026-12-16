@@ -36,7 +36,7 @@
  "operatingSystem":"Web, Android, iOS",
  "browserRequirements":"需要支持 WebRTC 的现代浏览器",
  "description":"免注册的网页点对点聊天室：建房间、发链接即可开聊，消息不存服务器，支持图片、视频、语音、闪照与撤回。视频、原图与长语音按需拉取，完整副本短期参与分发，源过慢可中途换源续传。",
- "featureList":["无需注册","消息不落服务器","图片视频语音","闪照阅后即焚","消息撤回","群公告","成员互助中继树","双中心与影子接管","媒体按需拉取","多源询价选源","断点续传与中途换源","本机文字历史","进门简报"],
+ "featureList":["无需注册","消息不落服务器","图片视频语音","闪照阅后即焚","消息撤回","群公告","公共大厅","一对一加密私聊","网状直连与定向单投","媒体按需拉取","多源询价选源","断点续传与中途换源","本机文字历史","进门简报"],
  "offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"}}
 </script>
 <style>
@@ -1130,7 +1130,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
       </div>
     </div>
 
-    <!-- 房间协调、人数、简报和互助转发由程序自动维护，不暴露房主专属设置。 -->
+    <!-- 人数、简报由程序自动维护（拓扑交给 overlay），不暴露房主专属设置。 -->
 
     <div class="sgt">
       <div class="sgt-h"><b>显示</b><i>不动数据</i></div>
@@ -1440,8 +1440,8 @@ var FLASH_TTL = 5;                 // 闪照查看秒数（和 QQ 一致）
 var FLASH_PENDING = 5 * 60 * 1000; // 闪照未打开自动销毁
 /* 撤回不设时效：自己发的消息随时可以收回；对端不在线时暂存，连上就补发 */
 var RECALL_KEEP = 24 * 3600 * 1000;  // 待补发撤回指令的保留时长（仅防内存无限增长）
-var RELAY_FANOUT = 3;              // 互助转发：每个中继节点最多挂几个下级
-var TREE_LAYERS = 4;               // 树最多几层（含房主这一层）：1 + 3 + 9 + 27 = 40 人
+var RELAY_FANOUT = 3;              // 遗留：PeerJS 树时代每个中继挂几个下级，现在只用来算人数容量
+var TREE_LAYERS = 4;               // 遗留：树最多几层，1 + 3 + 9 + 27 = 40。今天只当"设计容量"显示用
 var TREE_MAX_DEPTH = TREE_LAYERS - 1;
 var TREE_CAP = 1;
 for (var _tl = 1, _tn = 1; _tl < TREE_LAYERS; _tl++) { _tn *= RELAY_FANOUT; TREE_CAP += _tn; }
@@ -1801,7 +1801,7 @@ var S = {
   suspects: new Set(),       // 房主视角：静默但没断的成员（不给中继名额）
   max: TREE_CAP,
   brief: 10,                 // 进门简报：给新成员带最近几条（0=不带）
-  relayOn: true,             // 成员互助转发（中继树）总开关
+  relayOn: true,             // 遗留字段：中继树总开关。Trystero 下没有树，这个值不参与路由
   hostId: '',                // 房主真实 peer id（访客用）
   up: null,                  // 数据上行连接（房主为 null；访客为房主或上级成员）
   down: new Map(),           // 数据下行：peerId -> conn（房主=直属下级，访客=下级成员）
@@ -2574,7 +2574,7 @@ function updateHeader() {
   $('#hdInfo').textContent = n + cap + TR(' 人在线 · 昵称 ') + S.myName;
   if (lb) $('#hdCode').title = TR('这是公共大厅，点一下复制网址');
   /* 大厅不设硬门槛：人都进来了再赶出去最讨厌。超出设计上限只提醒一次，
-     说清代价（转发跳数变多、变慢），给一条"自己开一间"的退路。 */
+     说清代价（互连边更多、多跳更远、变慢），给一条"自己开一间"的退路。 */
   if (lb && S.joined && !S.lobbyFullTold && S.max && n > S.max) {
     S.lobbyFullTold = true;
     setTimeout(function () {

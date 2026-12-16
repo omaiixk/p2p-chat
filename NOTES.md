@@ -6,14 +6,14 @@
 
 ## 架构一句话
 
-单文件静态页，Trystero 传数据（WebRTC + 公共 MQTT 信令），人少时全互联、超过 6 个邻居后转多环 overlay，GitHub Pages 托管，没有后端。
+单文件静态页，Trystero 传数据（WebRTC + 公共 MQTT 信令），GitHub Pages 只负责发文件。拓扑是 overlay 维护的 mesh，用 `scale({maxDirectPeers:6})` 裁直连，剩下的对端当虚拟邻居多跳转达——不是树，也没有房主。
 
 | 层 | 做法 |
 |---|---|
 | 源码 | `index.src.html` 唯一，`build.js` 三模式做字符串替换与钩子剥离 |
 | 传输 | Trystero 0.27 / WebRTC DataChannel；帧仍带 `from/g/sq` 做去重，防环交给 overlay |
-| 拓扑 | PeerJS 路径：房主直连前 3 个成员，其余挂到成员下面形成 4 层树；Trystero 路径：由 overlay 维护，`maxDirectPeers=6` |
-| 身份 | 房主固定 `p2pcn-<6位房间号>`（可带 `-r1…-r6` 代次），访客为随机 uuid；Trystero 下改用稳定 `userId` |
+| 拓扑 | 只有一种：overlay 维护的 mesh + `scale({maxDirectPeers:6})` 裁剪。13 人房实测每人直连 5–11 个（哈希环分布），其余是多跳虚拟邻居。PeerJS 那套「房主 + 4 层树 + 核心环 + 影子」已随 `d24211e` 删除 |
+| 身份 | 每个页面一个 Trystero `userId`（随机 uuid，本页重载会变），`peerId` 是连接层的另一套 id；`NET.peerByUser / userByPeer` 负责映射。PeerJS 时代的 `p2pcn-<房号>-rN` 抢注代次已不存在 |
 | 本机存储 | IndexedDB 存消息墓碑（每房间 200 条、只存 kind 不存内容），localStorage 存配置，sessionStorage 存本标签页的昵称（手动填的也在这里，不再跨会话） |
 | 媒体 | 发送前在 Canvas 里压三档（520 / 1024 / 1600），原图只留在发送者本机 |
 
@@ -22,8 +22,8 @@
 下面的按日期记录是当时状态，**大部分是 PeerJS 回退路径时期的实现，那套代码已在 `d24211e` 里整体删除**。留着是为了查当时的取舍，不代表今天跑的代码。当前代码里的关键常量与行为：
 
 - 传输层：只有 Trystero（`@trystero-p2p/mqtt`，公共 MQTT 信令，`vendor/trystero.min.js` 按需加载）。没有 PeerJS、没有 `?net=` 开关、没有自建信令入口。
-- 拓扑：由 overlay 自己维护，`maxDirectPeers=6`（13 人时 3 环 × 13 边 ≈ 39 条边，每人 6 条）。
-- 人数：`TREE_CAP` 仍是 40，但 Trystero 下没人发 `full` 帧，所以 40 是**软上限**——超了不拦，只是变慢，大厅会提示"建议自己开一间"。
+- 拓扑：由 overlay 自己维护，`maxDirectPeers=6`。所谓「每人 6 条」是错的——`getPeers()` 把虚拟邻居也算进去，13 人房实测直连 5–11 个、虚拟邻居 1–7 个（哈希环分布）。数直连要看 `getTopology().routes[*].hops`（1 = 直连）。
+- 人数：`TREE_CAP` 仍是 40（`1+3+9+27` 的树时代公式），只用于顶部 `n/40` 显示与大厅超限提醒；没有任何拒人代码，第 41 个人照样进得来。
 - 大厅：固定房号 `000000`（随机的 100000–999999 撞不上）。没有公告槽位，顶部是一条只读告示；「开私聊」生成新房号 + 广播邀请卡（`msg` 帧的 `inv` 字段）+ 整页重载自动进房（`SS` 的 `p2pcn.autojn`）。
 - 媒体：分块 `CHUNK=15KB`；图片/语音上限 20MB，视频 50MB；`VID_KEEP=3`，完整副本分发资格 3 分钟。
 - 公告：任何已进房成员都能编辑，按「版本 → 时间 → 编辑者 id」裁决；设置面板只剩语言、显示、大厅入口三组。

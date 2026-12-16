@@ -1,6 +1,6 @@
 # P2P 闪聊
 
-基于 Trystero（WebRTC + 公共 MQTT 信令）的纯静态 P2P 聊天室，可直接部署到 GitHub Pages。默认走 Trystero，`?net=peerjs` 或握手超时 12 秒会自动退回原来的 PeerJS 路径。
+基于 Trystero（WebRTC + 公共 MQTT 信令）的纯静态 P2P 聊天室，可直接部署到 GitHub Pages。传输层只走 Trystero，原来的 PeerJS 回退路径已移除。
 
 ## 特性
 
@@ -61,8 +61,7 @@
 
 ```
 index.html              单页应用
-vendor/peerjs.min.js    PeerJS 1.5.4（回退路径用，已内置，不依赖 CDN）
-vendor/trystero.min.js  Trystero 0.27（@trystero-p2p/mqtt 打包，562KB，只在走 Trystero 时按需加载）
+vendor/trystero.min.js  Trystero 0.27（@trystero-p2p/mqtt 打包，562KB，进房时按需加载）
 manifest.webmanifest    安卓可安装配置
 icon-192/512.png        普通图标
 icon-maskable-512.png   安卓自适应图标（安全区内留白）

@@ -1398,6 +1398,7 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
   </div>
   <div data-dyn id="dmList"></div>
   <div class="dm-in" id="dmIn">
+    <button class="cbtn" id="dmMic" aria-label="录音"><svg class="ic"><use href="#i-mic"/></svg></button>
     <div class="cin">
       <textarea data-dyn id="dmInput" rows="1" placeholder="私聊…" enterkeyhint="send"></textarea>
     </div>
@@ -4604,12 +4605,29 @@ function dmSinkProg(uid, fid, r) {
   if (lab) lab.textContent = Math.round(r * 100) + '%';
 }
 
-/* ---------- 私聊媒体入口：一个「+」托盘，图片 / 视频 / 语音 ---------- */
+/* ---------- 私聊媒体入口：一个「+」托盘，图片 / 闪照 / 视频 / 文件 ---------- */
+/* 录音改成和群聊一样的形态：输入框左边一个常驻麦克风键，点了变红，再点一下发出去。
+   原来的「语音」格子还在托盘里，同一条逻辑（两个入口共用）。 */
 var dmRec = null, dmRecChunks = [], dmRecStart = 0, dmRecStream = null;
+var dmRecBtns = [];      /* 有几个入口就登记几个：左键和托盘格子 */
+
+function dmRecBtn(btn) {
+  if (!btn) return;
+  if (dmRecBtns.indexOf(btn) < 0) dmRecBtns.push(btn);
+}
+/* 只有一个地方能改录音态：新增入口时不用再到处找 classList */
+function dmRecState(on) {
+  dmRecBtns.forEach(function (b) {
+    if (!b) return;
+    b.classList.toggle('rec', !!on);
+    /* 托盘格子才有文字标签（<span class="box">图标</span><span>文字</span>），左键没有 */
+    var label = b.querySelector('span:last-child:not(.box)');
+    if (label) label.textContent = TR(on ? '停止' : '语音');
+  });
+}
 
 function dmRecToggle(btn) {
-  /* 格子结构是 <span class="box">图标</span><span>文字</span>，所以文字要取最后一个 */
-  var label = btn.querySelector('span:last-child');
+  dmRecBtn(btn);
   if (dmRec) {
     try { if (dmRec.state !== 'inactive') dmRec.stop(); } catch (e) {}
     return;
@@ -4638,14 +4656,14 @@ function dmRecToggle(btn) {
         var ms = Date.now() - dmRecStart;
         var blob = new Blob(dmRecChunks, { type: type });
         dmRecChunks = []; dmRec = null; dmRecStream = null;
-        btn.classList.remove('rec'); if (label) label.textContent = TR('语音');
+        dmRecState(false);
         if (ms < 600 || blob.size < 800) return toast(TR('录音太短'));
         dmSendMedia('voice', new File([blob], 'voice', { type: type }));
       };
       dmRecStart = Date.now();
       dmRec.start(250);
       buzz(18);
-      btn.classList.add('rec'); if (label) label.textContent = TR('停止');
+      dmRecState(true);
     })
     .catch(function (e) {
       toast(TR('无法获取麦克风') + '：' + (e && e.name === 'NotAllowedError' ? TR('权限被拒绝') : ((e && e.message) || e)));
@@ -4692,6 +4710,9 @@ var CX_D = mountComposer({
 });
 /* 兼容旧调用点（dmOpen / dmClose 里都要把托盘收起来） */
 function dmTraySet(on) { CX_D.trayOpen(on); }
+
+/* 输入框左边那个麦克风：和群聊 #btnMic 同款形态 */
+$('#dmMic').onclick = function (e) { e.stopPropagation(); dmRecToggle(this); };
 
 (function () {
   var fileEl = $('#dmFile');

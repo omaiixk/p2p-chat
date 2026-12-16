@@ -1407,3 +1407,18 @@ DOM 也跟着改成同一套：`.dm-in` 里加 `<div class="cin">` 包住输入�
 `#dmSend` 初始带 `off`，显示由 `.dm-in.has-text` 控制；`CX_D.onSync` 里 toggle 这个类。`dmRecToggle` 取文案的选择器从 `span` 改成 `span:last-child`（现在第一个 span 是 `.box`）。
 
 **验证**：`/tmp/cx4.py` 逐项比对计算样式——两边格子都是 54×54、五列 grid 列宽一致；输入框都是 radius 8 / 15px / padding 10-12 / 同一个底色；发送键显隐规则一致（空态 `#dmSend` display:none、`#dmPlus` flex，有字反过来）；托盘底色都是 `rgba(18,22,28,.97)`。截图 `_lab/cx_group_tray.png`、`_lab/cx_dm_tray.png` 并排看是同一套形态。回归 `_lab/dmfeat.py`、`_lab/final.py`、`_lab/dmmulti2.py`、`/tmp/cx.py`、`/tmp/dmpv.py` 全过。
+
+## 私聊补上输入框左侧麦克风（2026-12-16）
+
+**问题**：群聊输入框左边有个常驻麦克风 `#btnMic`，私聊的录音只在托盘的「语音」格子里。两边同一条消息流程，入口位置却不一样。
+
+**改动**：
+
+- DOM：`.dm-in` 最前面加 `<button class="cbtn" id="dmMic">`，顺序变成 `麦克风 → .cin 输入框 → 发送 → 加号`，和群聊同构。42px 圆形，实测 42×42 / radius 50%。
+- `dmRecToggle` 去掉了对"格子形状"的依赖：原来里面直接 `btn.querySelector('span:last-child')` 改文案，左键根本没有 span。新增 `dmRecBtns[]` 登记表 + `dmRecState(on)` 统一改 `.rec` 和文案（文案只在带 span 的格子上改，左键只变色）。所以现在两个入口会**同步**——从托盘开始录，左键也变红；从左键停，格子恢复"语音"。
+- 录音逻辑本身（mp4/aac 优先、webm 兜底、24kbps、600ms / 800B 最短判定）一行没动。
+- 托盘里的「语音」格子保留着，同一条逻辑两个入口。
+
+**踩坑**：改的时候漏了函数末尾的 `.catch(...)` 和闭合 `}`，产物直接 `Unexpected token ')'`，页面整个起不来。教训：替换函数体时一定要把函数尾部的尾巴一起带上。
+
+**验证**：`/tmp/dmmic.py`——左键 42×42 圆形；点一下变红、再点一下红色消失且发出语音气泡；对方线程收到 `kind:voice prog:1`；托盘格子和左键录音态双向同步。`_lab/dm3.py`（图片/语音/视频送达）、`_lab/final.py`、`/tmp/cx.py` 回归通过。

@@ -604,9 +604,11 @@ html.ios #composer.tray-on{padding-bottom:2px}
 .sheet .sbtn.ghost{background:var(--surface2);color:var(--txt);border:1px solid var(--line);font-weight:500;margin-top:10px}
 
 /* 邀请二维码：白底是给扫码用的，别跟着主题走 */
-.sheet.qr{padding-top:0;align-items:center;text-align:center}
-.sheet.qr::before{content:none}
-.sheet.qr h3{margin:6px 0 16px}
+/* 扫码抽屉只保留自己的居中布局；顶部几何（padding-top、h3 间距）交给
+   .sheet:has(.set-grab) 那条统一规则。原来这里的 h3{margin:6px 0 16px}
+   是给手写把手补间距的，外壳统一后就是多余的 6px，正是导致它和另外三个
+   抽屉标题位置差 6px 的原因。 */
+.sheet.qr{align-items:center;text-align:center}
 .qr-wrap{width:236px;max-width:62vw;margin:0 auto 16px;padding:12px;border-radius:20px;background:#fff;
   line-height:0;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 #qrCanvas{width:100%;height:auto;display:block}
@@ -1456,13 +1458,12 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 <!-- ================= 邀请二维码 ================= -->
 <div class="modal" id="modalQR">
   <div class="sheet qr">
-    <div class="set-grab" id="qrGrab"><i></i></div>
     <h3>扫一下进群</h3>
     <div class="qr-wrap"><canvas id="qrCanvas"></canvas></div>
     <div class="qr-code" id="qrCode">------</div>
     <p class="qr-hint" id="qrHint">让要进群的人用相机扫一下，直接进这个房间</p>
     <button class="sbtn" id="qrCopy">复制链接</button>
-    <button class="sbtn ghost" id="qrClose">关闭</button>
+    <button class="sbtn ghost" id="qrClose" data-close>关闭</button>
   </div>
 </div>
 
@@ -7846,79 +7847,7 @@ function openSettings() {
 $('#btnSet1').onclick = openSettings;
 $('#btnSet2').onclick = openSettings;
 function closeSet() { SHEETS.set.close(); }
-/* ================= 底部抽屉外壳（组件） =================
-   设置 / 连接状态 / 群公告共用这一份：把手、下拽手势、遮罩关闭、开合、安全区、滚动归零。
-   之前是三份——设置一份、公告一份、连接状态干脆没有，每加一个弹窗就复制一遍，
-   改手感要改三处还总漏。现在只改这里。
-   用法：SHEETS.net.open() / .close() / .isOpen()；关闭按钮写 data-close 即可，不必再绑事件。 */
-function sheetOf(id) {
-  var modal = document.getElementById(id);
-  if (!modal) return null;
-  var sh = modal.querySelector('.sheet');
-  var api = {
-    el: modal, sheet: sh,
-    isOpen: function () { return modal.classList.contains('on'); },
-    open: function () {
-      reset();
-      modal.classList.add('on');
-      fitSafe();
-      var sb = sh.querySelector('.set-body');
-      if (sb) sb.scrollTop = 0;   /* 显示之后再归零：display:none 时设了不生效 */
-    },
-    close: function () { reset(); modal.classList.remove('on'); }
-  };
-  function reset() {
-    sh.style.transition = ''; sh.style.animation = '';
-    sh.style.transform = ''; sh.style.opacity = '';
-  }
-  /* 把手由外壳统一补，页面里不用各写一遍 <div class="set-grab"> */
-  var grab = sh.querySelector('.set-grab');
-  if (!grab) {
-    grab = document.createElement('div');
-    grab.className = 'set-grab';
-    grab.innerHTML = '<i></i>';
-    sh.insertBefore(grab, sh.firstChild);
-  }
-  var hd = sh.querySelector('.set-hd') || sh.querySelector('h3');
-  var py = 0, dy = 0, drag = false;
-  function inTop(e) {
-    return e.target === grab || grab.contains(e.target)
-        || (hd && (e.target === hd || hd.contains(e.target)))
-        || e.target === sh;
-  }
-  sh.addEventListener('pointerdown', function (e) {
-    if (!inTop(e)) return;
-    drag = true; py = e.clientY; dy = 0;
-    sh.style.transition = 'none'; sh.style.animation = 'none';
-    try { grab.setPointerCapture(e.pointerId); } catch (_) {}
-  });
-  sh.addEventListener('pointermove', function (e) {
-    if (!drag) return;
-    dy = Math.max(0, e.clientY - py);       /* 只往下跟手，往上不动 */
-    if (dy > 0) {
-      sh.style.transform = 'translateY(' + dy + 'px)';
-      sh.style.opacity = String(Math.max(.55, 1 - dy / 500));
-    }
-  });
-  function done() {
-    if (!drag) return;
-    drag = false;
-    if (dy > 84) api.close(); else reset();
-    dy = 0;
-  }
-  sh.addEventListener('pointerup', done);
-  sh.addEventListener('pointercancel', done);
-  modal.addEventListener('click', function (e) { if (e.target === modal) api.close(); });
-  Array.prototype.forEach.call(modal.querySelectorAll('[data-close]'), function (b) {
-    b.onclick = function () { api.close(); };
-  });
-  return api;
-}
-var SHEETS = {
-  set: sheetOf('modalSet'),
-  net: sheetOf('modalNet'),
-  notice: sheetOf('modalNotice')
-};
+/* @app */
 /* 语言：点一下就切，不刷新、不重建连接，只把界面文案换一遍 */
 $('#langPick').onclick = function (e) {
   var b = e.target.closest('button[data-lang]');
@@ -8256,16 +8185,17 @@ function openQR() {
                                 : TR('链接太长，码画不下，用下面的按钮复制');
   var bt = $('#qrCopy');
   bt.textContent = (navigator.share && window.matchMedia('(pointer:coarse)').matches) ? TR('分享') : TR('复制链接');
-  $('#modalQR').classList.add('on');
+  SHEETS.qr.open();
   QROpen = true;
 }
+/* 只做关闭后的副作用，关弹窗本身交给外壳：按钮、遮罩、下拽三条路径都走
+   SHEETS.qr.close()，这里被 onClose 回调，不会再出现"某条路径没清位图"。 */
 function closeQR() {
-  $('#modalQR').classList.remove('on');
   QROpen = false;
   var cv = $('#qrCanvas');
   cv.width = 0; cv.height = 0;          /* 关掉就把位图丢了，别攥着内存 */
 }
-$('#qrClose').onclick = closeQR;
+if (SHEETS.qr) SHEETS.qr.onClose = closeQR;
 $('#qrCopy').onclick = function () {
   if (!S.code) return;
   var url = inviteURL();
@@ -8278,31 +8208,6 @@ $('#qrCopy').onclick = function () {
     toast(ok ? TR('邀请链接已复制，发出去点开就能进') : TR('复制失败，请手动复制：') + url);
   });
 };
-/* 和公告抽屉同一套下拉收起 */
-(function () {
-  var modal = $('#modalQR'), sh = modal.querySelector('.sheet'), grab = $('#qrGrab');
-  var py = 0, dy = 0, drag = false;
-  grab.addEventListener('pointerdown', function (e) {
-    drag = true; py = e.clientY; dy = 0;
-    sh.style.animation = 'none'; sh.style.transition = 'none';
-    try { grab.setPointerCapture(e.pointerId); } catch (_) {}
-  });
-  grab.addEventListener('pointermove', function (e) {
-    if (!drag) return;
-    dy = Math.max(0, e.clientY - py);
-    if (dy > 0) { sh.style.transform = 'translateY(' + dy + 'px)'; sh.style.opacity = String(Math.max(.55, 1 - dy / 500)); }
-  });
-  function done() {
-    if (!drag) return;
-    drag = false;
-    sh.style.transition = ''; sh.style.animation = ''; sh.style.transform = ''; sh.style.opacity = '';
-    if (dy > 84) closeQR();
-    dy = 0;
-  }
-  grab.addEventListener('pointerup', done);
-  grab.addEventListener('pointercancel', done);
-})();
-
 /* ================= 离开 ================= */
 /* ================= 邀请 / 分享 ================= */
 function inviteURL() {

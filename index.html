@@ -604,9 +604,11 @@ html.ios #composer.tray-on{padding-bottom:2px}
 .sheet .sbtn.ghost{background:var(--surface2);color:var(--txt);border:1px solid var(--line);font-weight:500;margin-top:10px}
 
 /* 邀请二维码：白底是给扫码用的，别跟着主题走 */
-.sheet.qr{padding-top:0;align-items:center;text-align:center}
-.sheet.qr::before{content:none}
-.sheet.qr h3{margin:6px 0 16px}
+/* 扫码抽屉只保留自己的居中布局；顶部几何（padding-top、h3 间距）交给
+   .sheet:has(.set-grab) 那条统一规则。原来这里的 h3{margin:6px 0 16px}
+   是给手写把手补间距的，外壳统一后就是多余的 6px，正是导致它和另外三个
+   抽屉标题位置差 6px 的原因。 */
+.sheet.qr{align-items:center;text-align:center}
 .qr-wrap{width:236px;max-width:62vw;margin:0 auto 16px;padding:12px;border-radius:20px;background:#fff;
   line-height:0;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 #qrCanvas{width:100%;height:auto;display:block}
@@ -1456,13 +1458,12 @@ body.guarded header{padding-top:calc(67px + var(--sat))}   /* 给顶部警示条
 <!-- ================= 邀请二维码 ================= -->
 <div class="modal" id="modalQR">
   <div class="sheet qr">
-    <div class="set-grab" id="qrGrab"><i></i></div>
     <h3>扫一下进群</h3>
     <div class="qr-wrap"><canvas id="qrCanvas"></canvas></div>
     <div class="qr-code" id="qrCode">------</div>
     <p class="qr-hint" id="qrHint">让要进群的人用相机扫一下，直接进这个房间</p>
     <button class="sbtn" id="qrCopy">复制链接</button>
-    <button class="sbtn ghost" id="qrClose">关闭</button>
+    <button class="sbtn ghost" id="qrClose" data-close>关闭</button>
   </div>
 </div>
 
@@ -7846,6 +7847,24 @@ function openSettings() {
 $('#btnSet1').onclick = openSettings;
 $('#btnSet2').onclick = openSettings;
 function closeSet() { SHEETS.set.close(); }
+/* ---- ui/sheet ---- */
+/* @module ui/sheet @deps - */
+
+/* 底部抽屉外壳。设置 / 连接状态 / 群公告共用这一份：把手、下拽手势、
+   遮罩关闭、开合、安全区、滚动归零、以及顶部几何（把手高度、标题间距）。
+
+   为什么单独一个文件：这是全项目第一个拆出去的模块，用来验证"按 UI 切模块"
+   的接线成本。它被 3 个业务模块依赖（SHEETS 被引用约 10 处），而自身对外
+   只要求 $ 和 fitSafe，都还在宿主页面里。
+
+   deps 的语义是"必须比我先执行的模块"，不是"我用了谁的符号"。因为拼接后
+   共享同一个作用域，符号来源不需要也不该声明。一开始写成 deps core/dom 去
+   描述 $ 的来源，构建直接报"找不到模块"——这条边界想清楚了，后面拆别的
+   模块才不会一路错下去。
+
+   本模块 deps 为空：顶层 var SHEETS = {...} 虽然立即求值，但只调 sheetOf()
+   （函数提升）和 DOM（script 在 body 末尾，早已解析完）。 */
+
 /* ================= 底部抽屉外壳（组件） =================
    设置 / 连接状态 / 群公告共用这一份：把手、下拽手势、遮罩关闭、开合、安全区、滚动归零。
    之前是三份——设置一份、公告一份、连接状态干脆没有，每加一个弹窗就复制一遍，
@@ -7865,7 +7884,12 @@ function sheetOf(id) {
       var sb = sh.querySelector('.set-body');
       if (sb) sb.scrollTop = 0;   /* 显示之后再归零：display:none 时设了不生效 */
     },
-    close: function () { reset(); modal.classList.remove('on'); }
+    close: function () {
+      reset();
+      modal.classList.remove('on');
+      /* 关闭后钩子：扫码弹窗要在这里丢掉 canvas 位图，不能由外壳替它决定 */
+      if (typeof api.onClose === 'function') api.onClose();
+    }
   };
   function reset() {
     sh.style.transition = ''; sh.style.animation = '';
@@ -7914,11 +7938,16 @@ function sheetOf(id) {
   });
   return api;
 }
-var SHEETS = {
-  set: sheetOf('modalSet'),
-  net: sheetOf('modalNet'),
-  notice: sheetOf('modalNotice')
-};
+/* 自动发现所有底部抽屉，而不是手工列举。
+   上一版就是手工列了三个，第四个扫码弹窗（modalQR）被漏在外面，还留着一份
+   自己的拖拽实现——"记得注册"是人的责任，人会忘，所以改成扫 DOM。
+   key 取 id 去掉 modal 前缀后全小写：modalSet→set、modalQR→qr。
+   想排除某个弹窗就给它加 data-no-sheet。 */
+var SHEETS = {};
+Array.prototype.forEach.call(document.querySelectorAll('.modal'), function (m) {
+  if (!m.id || m.hasAttribute('data-no-sheet')) return;
+  SHEETS[m.id.replace(/^modal/, '').toLowerCase()] = sheetOf(m.id);
+});
 /* 语言：点一下就切，不刷新、不重建连接，只把界面文案换一遍 */
 $('#langPick').onclick = function (e) {
   var b = e.target.closest('button[data-lang]');
@@ -8256,16 +8285,17 @@ function openQR() {
                                 : TR('链接太长，码画不下，用下面的按钮复制');
   var bt = $('#qrCopy');
   bt.textContent = (navigator.share && window.matchMedia('(pointer:coarse)').matches) ? TR('分享') : TR('复制链接');
-  $('#modalQR').classList.add('on');
+  SHEETS.qr.open();
   QROpen = true;
 }
+/* 只做关闭后的副作用，关弹窗本身交给外壳：按钮、遮罩、下拽三条路径都走
+   SHEETS.qr.close()，这里被 onClose 回调，不会再出现"某条路径没清位图"。 */
 function closeQR() {
-  $('#modalQR').classList.remove('on');
   QROpen = false;
   var cv = $('#qrCanvas');
   cv.width = 0; cv.height = 0;          /* 关掉就把位图丢了，别攥着内存 */
 }
-$('#qrClose').onclick = closeQR;
+if (SHEETS.qr) SHEETS.qr.onClose = closeQR;
 $('#qrCopy').onclick = function () {
   if (!S.code) return;
   var url = inviteURL();
@@ -8278,31 +8308,6 @@ $('#qrCopy').onclick = function () {
     toast(ok ? TR('邀请链接已复制，发出去点开就能进') : TR('复制失败，请手动复制：') + url);
   });
 };
-/* 和公告抽屉同一套下拉收起 */
-(function () {
-  var modal = $('#modalQR'), sh = modal.querySelector('.sheet'), grab = $('#qrGrab');
-  var py = 0, dy = 0, drag = false;
-  grab.addEventListener('pointerdown', function (e) {
-    drag = true; py = e.clientY; dy = 0;
-    sh.style.animation = 'none'; sh.style.transition = 'none';
-    try { grab.setPointerCapture(e.pointerId); } catch (_) {}
-  });
-  grab.addEventListener('pointermove', function (e) {
-    if (!drag) return;
-    dy = Math.max(0, e.clientY - py);
-    if (dy > 0) { sh.style.transform = 'translateY(' + dy + 'px)'; sh.style.opacity = String(Math.max(.55, 1 - dy / 500)); }
-  });
-  function done() {
-    if (!drag) return;
-    drag = false;
-    sh.style.transition = ''; sh.style.animation = ''; sh.style.transform = ''; sh.style.opacity = '';
-    if (dy > 84) closeQR();
-    dy = 0;
-  }
-  grab.addEventListener('pointerup', done);
-  grab.addEventListener('pointercancel', done);
-})();
-
 /* ================= 离开 ================= */
 /* ================= 邀请 / 分享 ================= */
 function inviteURL() {

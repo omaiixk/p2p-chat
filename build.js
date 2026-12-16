@@ -44,11 +44,94 @@ function strip(html, tag) {
   return html.replace(new RegExp('\\/\\* @' + tag + ' [^*]*\\*\\/'), '');
 }
 
+/* ================= 源码模块拼接 =================
+ * src/ 下每个 .js 用文件头的 @module / @deps 声明身份和依赖，构建时按拓扑序
+ * 拼成一段，替换掉 index.src.html 里的 /* @app *\/ 占位。
+ *
+ * 关键取舍：拼出来的代码仍然处在同一个 <script> 作用域里，不包 IIFE、不改名、
+ * 不压缩。这样业务调用点一行都不用动，产物行为和拆分前逐行等价——代价是没有
+ * 真正的模块隔离，靠命名前缀和 @deps 声明来维持秩序。
+ *
+ * 为什么不引 esbuild：这个项目到现在是零依赖（没有 package.json），
+ * 一个 37 万字符、不需要 tree shaking、也不压缩的产物，不值得为此引入构建链。
+ */
+function collectModules() {
+  const dir = path.join(ROOT, 'src');
+  if (!fs.existsSync(dir)) return new Map();
+
+  const mods = new Map();
+  (function walk(d) {
+    for (const f of fs.readdirSync(d)) {
+      const p = path.join(d, f);
+      if (fs.statSync(p).isDirectory()) { walk(p); continue; }
+      if (!f.endsWith('.js')) continue;
+
+      const code = fs.readFileSync(p, 'utf8');
+      const rel = path.relative(ROOT, p);
+      /* 只认文件头第一条声明，且整条写在一行：@module 名字 [@deps a,b,-]
+         放开到全文匹配会把正文里提到的 @deps 也当成声明（真的踩过）。 */
+      const m = /^\s*\/\*\s*@module\s+([\w/-]+)(?:\s+@deps\s+([^*\n]*))?\*\//.exec(code);
+      if (!m) throw new Error(`${rel} 缺少 @module 声明（须在文件最开头，单行）`);
+      const name = m[1];
+      if (mods.has(name)) throw new Error(`模块重名：${name}（${rel} 与 ${mods.get(name).file}）`);
+
+      /* deps 只允许模块名字符，写成 "-" 表示无依赖 */
+      const deps = (m[2] || '').split(',').map((x) => x.trim())
+        .filter((x) => x && x !== '-' && /^[\w/-]+$/.test(x));
+      mods.set(name, { code, deps, file: rel });
+    }
+  })(dir);
+
+  return mods;
+}
+
+function assembleSrc() {
+  const mods = collectModules();
+  if (!mods.size) return '';
+
+  /* 入口是 boot；boot 不存在时按字母序全量拼接，至少不会漏模块 */
+  const entry = mods.has('boot') ? 'boot' : [...mods.keys()].sort()[0];
+  const out = [];
+  const seen = new Set();
+  const stack = new Set();
+
+  /* 写成具名函数表达式再持有引用：直接 (function emit(){...})(entry) 的话
+     emit 只在自身内部可见，后面补扫未引用模块时拿不到（踩过）。 */
+  const emit = function emit(name) {
+    if (seen.has(name)) return;
+    if (stack.has(name)) throw new Error('模块循环依赖：' + [...stack, name].join(' → '));
+    const m = mods.get(name);
+    if (!m) throw new Error(`找不到被依赖的模块：${name}`);
+    stack.add(name);
+    m.deps.forEach(emit);
+    stack.delete(name);
+    seen.add(name);
+    out.push(`/* ---- ${name} ---- */\n` + m.code.trim());
+  };
+  emit(entry);
+
+  /* 没被入口引用到的模块也拼上，避免"写了但没生效"这种最难查的问题 */
+  [...mods.keys()].sort().forEach(emit);
+
+  return out.join('\n\n');
+}
+
+/* 内联进 <script> 前必须转义闭合标签，否则 JS 里一个 </script 字符串就能把页面截断 */
+function safeInline(js) {
+  return js.replace(/<\/(script)/gi, '<\\/$1');
+}
+
 function build(mode) {
   let html = fs.readFileSync(SRC, 'utf8');
   if (!/@devtools/.test(html) || !/@devguard/.test(html)) {
     throw new Error('index.src.html 里的注入点被改坏了，找不到 @devtools / @devguard');
   }
+
+  /* 先把 src/ 的模块拼回占位处，再走后面的钩子替换 */
+  if (!html.includes('/* @app */')) {
+    throw new Error('index.src.html 里找不到 /* @app */ 占位');
+  }
+  html = html.replace('/* @app */', () => safeInline(assembleSrc()));
 
   if (mode === 'prod') {
     html = strip(html, 'devtools');

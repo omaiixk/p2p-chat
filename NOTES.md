@@ -1099,3 +1099,94 @@ TURN 不是"帮打洞"，是"打不通就替你转发"。所以它一定得有�
 现在带把手外壳的顶部节奏只定义一次：`.sheet:has(.set-grab){padding-top:0}`、把手 `height:22px;margin:0`、标题 `margin:0 0 16px`，拖拽过渡也并到这条规则里。各弹窗不再单独特判。
 
 验证 `_lab/sheetgeo.py` 直接量几何：三个弹窗的横条距面板顶都是 10px、横条高 4px、标题距横条底 9px、标题下间距 16px、字号 16px、圆角 24px，逐项相同；`_lab/sheets.py` 功能回归重跑通过。
+
+## 组件化开发：第一块试水（src/ui/sheet.js）
+
+### 结论先说
+
+拆分可行，而且**成本几乎为零**。`src/ui/sheet.js` 抽出后：
+
+- **业务调用点改 0 处**：`SHEETS.set/net/notice` 全部照旧，`openSettings`、`openNetPanel`、`openNoticeEditor` 一行没动
+- **依赖声明 0 个**
+- **产物差异 18 行，全是新增注释，代码逐行等价**（`diff` 只有 `7848a7849,7866`，没有任何 `<` 行）
+
+### 为什么这么便宜
+
+**整个 JS 早就包在一个 IIFE 里**（`index.src.html:1521` 的 `(function(){ 'use strict';`）。所以拆文件前后，代码都处在同一个闭包作用域里，`$`、`S`、`fitSafe` 照常可见——不需要传参、不需要导出、不需要改调用点。
+
+这一点很重要：如果当初是按 ES Module 拆，`import/export` 会逼着把每一个跨模块符号显式声明一遍，成本高出一个量级。而这个项目本来就没有全局污染，天然适合"物理拆文件、逻辑同作用域"。
+
+### 构建怎么做的
+
+`build.js` 新增三件事，约 70 行：
+
+1. `collectModules()` 扫 `src/**/*.js`，读文件头 **单行** 声明 `/* @module 名字 @deps a,b */`
+2. `assembleSrc()` 按 `@deps` 拓扑排序拼接；**循环依赖直接构建失败**，不留到运行时变成 `undefined`；没被入口引用到的模块也会补拼，避免"写了不生效"
+3. `safeInline()` 把 `</script` 转义，防止内联时截断页面
+
+`index.src.html` 里那个位置只留一行 `/* @app */`，其余原样。
+
+### 试水过程踩到的三个坑（都记下来，后面拆别的会重演）
+
+**① `@deps` 的语义一开始就写错了。**
+我先写成 `@deps core/dom` 想表达"我用到了 `$` 和 `fitSafe`"，构建直接报「找不到被依赖的模块：core/dom」。
+正确语义是「**必须比我先执行的模块**」，不是「我用了谁的符号」——同作用域下符号来源不需要声明。想清楚这条，后面才不会一路错下去。
+
+**② 解析器把说明文字里的 `@deps` 当成声明。**
+正则 `@deps\s+([^*\n]+)` 会一路吃到正文，最后报「找不到被依赖的模块：的语义】只声明…」。
+改为：只认文件**最开头第一条**单行声明，`deps` 限定 `[\w/-]` 且逗号分隔，`-` 表示无依赖。
+
+**③ 具名函数表达式在外面不可见。**
+`(function emit(name){...})(entry)` 之后又写 `[...mods].forEach(emit)`，`emit` 只在自身内部可见，直接 `ReferenceError`。改成 `const emit = function emit(name){...}` 持有引用。
+
+### 怎么验的
+
+- `_lab/sheets.py`：三个抽屉的打开、把手唯一、遮罩关、拖拽关、轻拖回弹、`data-close` 按钮，全过
+- `_lab/sheetgeo.py`：横条距顶 10px、高 4px、标题距横条底 9px 等六项几何，三个弹窗逐项相同
+- `_lab/smoke.py`：进房、发消息、三个抽屉、`typeof window.SHEETS === 'undefined'`（作用域没泄漏）、无页面报错
+- `diff` 对比拆分前后生产产物：仅 18 行新增注释
+
+### 下一步（未做，等确认）
+
+按同样方式继续拆，优先级建议：
+
+1. `ui/sheet.js` ✅ 已完成
+2. `features/call.js`（约 250 行，边界清楚，纯新增功能）
+3. `features/album-editor.js`（多图编辑会话）
+4. 网络层最后动，它牵连路由、交接、私聊和媒体传输
+
+每拆一块都跑对应的 `_lab/` 脚本 + `diff` 产物，确认等价再继续。
+
+### 抽屉自动发现：把漏掉的第四个收进来
+
+拆完 `ui/sheet.js` 之后复查发现：项目里其实有 **4 个**底部抽屉，`#modalQR`（扫码进群）从来没接进 `SHEETS`——它手写了自己的 `<div class="set-grab" id="qrGrab">`、自己一份拖拽实现、自己 `classList.add('on')`。之前几轮说"三个弹窗共用"都漏了它。
+
+**根因不是粗心，是设计**：`sheetOf` 只能被动接收已经存在的 DOM，所以每加一个抽屉都得有人记得多写一行注册。这是"人的责任"，迟早会忘。
+
+改成自动发现：
+
+```js
+var SHEETS = {};
+Array.prototype.forEach.call(document.querySelectorAll('.modal'), function (m) {
+  if (!m.id || m.hasAttribute('data-no-sheet')) return;
+  SHEETS[m.id.replace(/^modal/, '').toLowerCase()] = sheetOf(m.id);
+});
+```
+
+- key 取 id 去掉 `modal` 前缀后全小写：`modalSet→set`、`modalQR→qr`，现有三处调用零改动
+- 想排除某个弹窗就加 `data-no-sheet`
+- 新增抽屉不改任何注册代码，自动获得把手、手势、遮罩、`data-close`
+
+配套改动：
+
+- `close()` 支持 `api.onClose` 钩子。扫码弹窗关掉要丢 canvas 位图，这属于它的私事，外壳不替它决定。`closeQR()` 改成只做副作用，赋给 `SHEETS.qr.onClose`，于是**按钮、遮罩、下拽三条路径都会清位图**，不会再出现"某条路径没清"
+- 删掉 `#qrGrab` 手写把手、整段重复拖拽、`$('#qrClose').onclick`，按钮改 `data-close`
+- `.sheet.qr h3{margin:6px 0 16px}` 里那 6px 是给手写把手补间距的历史补偿，外壳统一几何后就是多余特判，删掉
+
+### 结果
+
+四个抽屉几何完全一致：把手距顶 10px、高 4px、标题距把手底 9px（之前扫码是 15px，差的就是那 6px）。
+
+验证 `_lab/sheets4.py`：四个抽屉各自的打开、把手唯一、遮罩关、拖拽关、轻拖回弹、几何；扫码关闭后 canvas 从 533×533 归零；`_lab/final.py`：双端进房、收消息、四抽屉、私聊面板、通话按钮、无页面报错。
+
+产物对比：新增 44 行、删除 39 行，删掉的全是重复实现和手工注册，没有意外删除。

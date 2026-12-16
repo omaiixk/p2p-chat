@@ -176,6 +176,18 @@ h1{font-size:23px;margin:0 0 7px;letter-spacing:-.01em;font-weight:700}
 /* 用 absolute 而不是 fixed：Safari 的取样器只认 fixed / sticky，
    绝对定位会被它跳过——这样状态栏后面才是页面本身，而不是被刷成一块实色。 */
 #app{position:absolute;left:0;right:0;top:0;height:var(--vh);z-index:1;display:none;flex-direction:column;padding-left:var(--rail)}
+/* 底部工具区保持正常 flex 文档流，只在视觉上加位移。
+   不改 position 是关键：一旦改成 absolute，它们就不再撑开列表，就得再写一套
+   "JS 量高 → 回写列表 padding"的同步逻辑，那是新的一类抖动源。
+   translate3d 走合成层，不触发重排；键盘期页面上唯一在动的就是这几个元素的变换。 */
+#composer,#tray,#recBar,#dmBar{
+  transform:translate3d(0,calc(-1 * var(--kb)),0)}
+/* 桌面端没有键盘，--kb 恒 0，这条变换是恒等的，零成本 */
+
+/* 键盘抬起后底部条会盖住列表下沿，给列表补上等高的下内边距，最后一条才滚得出来。
+   这条是安全的：padding 只改滚动范围，不改 #list 自身的 top/height，顶栏不参与重排。 */
+#list{padding-bottom:calc(14px + var(--kb))}
+html.ios #list{padding-bottom:calc(18px + var(--kb))}
 #app.on{display:flex}
 /* 桌面左侧图标栏：ins 网页版在窄桌面就是 icon-only 的一条竖栏。
    移动端整块隐藏（--rail 为 0，连 #app 的 padding 都是 0）。
@@ -199,7 +211,10 @@ h1{font-size:23px;margin:0 0 7px;letter-spacing:-.01em;font-weight:700}
     font-size:13px;font-weight:600;color:#fff;background:hsl(170 42% 34%);letter-spacing:0;
     box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);flex:0 0 auto;user-select:none}
 }
-:root{--hh:calc(54px + var(--sat))}   /* 顶栏高度，进页面后由 JS 量准，给列表留出下钻的距离 */
+:root{--hh:calc(54px + var(--sat))}
+/* 键盘遮住的高度：只有底部工具区跟着它平移，壳和顶栏不动。
+   transform 而不是 bottom/top 改动，避免触发重排——GPU 合成层位移最稳。 */
+:root{--kb:0px}   /* 顶栏高度，进页面后由 JS 量准，给列表留出下钻的距离 */
 header{
   position:absolute;top:0;left:var(--rail);right:0;z-index:6;
   display:flex;align-items:center;gap:6px;
@@ -2127,38 +2142,53 @@ function buzz(p) {
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
 
 /* ================= 视口（键盘 / 地址栏） ================= */
-/* 这条链路上唯一的原则：壳永远钉在 (0,0)，只有高度在变。
-   之前会拿 --vvt 把整个 #app 往下推，用来"补偿"iOS 键盘弹起时浏览器自己滚的那一段。
-   代价很具体：整页位移把 header 也带走（顶栏乱动）；推多了浏览器又往回滚，
-   一推一拉就是键盘弹出时的抖动。现在把"浏览器的滚动"当场归零，而不是补偿它。 */
-var lastH = 0, lastTop = 0, lastHH = 0, lastPinH = 0, lastIntroH = 0, vvRaf = 0;
+/* 原则：键盘期只有底部那一条在动，而且动的是 transform，不是布局。
+   第一版 --vvt 整页位移 → 顶栏被带走；
+   第二版逐帧改 --vh → 壳高度每帧变 → header/list/composer 每帧重排 → 顶栏照抖；
+   这一版：壳锁死 layout viewport 高度，底部工具区保持正常 flex 文档流（不占位改成
+   absolute 会引入一整套"JS 量高回写 padding"的同步逻辑，又是一类抖动源），
+   只在视觉上加 translate3d。顶栏和消息列表的盒模型在键盘开合中一个像素都不动。
+
+   还有一条专门针对 iOS 26 的防护：该系统键盘收起后 visualViewport.offsetTop 可能不归零
+   （Apple 开发者论坛有复现报告），所以"键盘是否开着"不看 offsetTop，看真实焦点。
+   没有输入焦点时 --kb 一律强制为 0。 */
+var lastH = 0, lastTop = 0, lastHH = 0, lastPinH = 0, lastIntroH = 0, lastKb = 0, lastKbSeen = 0, vvRaf = 0;
 
 function applyViewport() {
   var vv = window.visualViewport;
   var locked = document.body.classList.contains('lock');
   var maxH = window.innerHeight || 0;
-  /* 真实可见高度 = vv.height - offsetTop：键盘顶起时 offsetTop > 0，那段区域
-     已经被滚出屏幕了，壳还那么高就会被顶出去一截。
-     键盘动画是连续几百毫秒的，这条必须逐帧跟着，不能设 6px 容差——
-     容差会让壳每 6px 才缩一次，视觉上就是一顿一顿地跳。
-     纯滚动引起的 offsetTop 浮动不混进来：下面会把窗口滚动归零。 */
-  var h = Math.round((vv && vv.height) || window.innerHeight || 0);
-  if (locked && vv && vv.offsetTop) h -= Math.round(vv.offsetTop);
-  if (maxH && h > maxH) h = maxH;
-  if (h < 240) return;           // 键盘动画的中间态，丢掉，避免高度瞬间塌陷
-  if (h !== lastH) {
-    lastH = h;
-    rootEl.style.setProperty('--vh', h + 'px');
+  /* 壳始终铺满整个屏幕（layout viewport），键盘不让壳变矮。
+     首页例外：它是正常文档流，跟着 iOS 原生滚动走。 */
+  var h = maxH || Math.round((vv && vv.height) || 0);
+  if (h < 240) return;
+  if (h !== lastH) { lastH = h; rootEl.style.setProperty('--vh', h + 'px'); }
+
+  /* 底部被遮住多少 = 屏幕高 - (可视高 + 可视偏移)。
+     键盘没开时这个值≈0（地址栏那点差异也一并吃掉）；
+     键盘开时就是键盘高度 + iOS 自己滚出去的那一点。 */
+  var kb = 0;
+  /* typingNow() 是唯一的"键盘在场"判据。offsetTop 不可信：iOS 26 收起键盘后它可能卡住不归零，
+     直接拿它算会让底部条残留一个错值，之后每次滚动都在错值附近反复横跳。 */
+  if (locked && vv && typingNow()) {
+    var visH = Math.round(vv.height || h);
+    var offT = Math.round(vv.offsetTop || 0);
+    kb = h - visH - offT;
+    if (kb < 0) kb = 0;
+    if (kb > h - 200) kb = h - 200;   // 键盘动画中间态别算出离谱值
+    if (kb > 0) lastKbSeen = kb;      // 记住高度，给下一次聚焦做预抬
   }
-  /* 锁死壳不允许页面滚动。键盘/回弹把窗口滚出去的那一点，这里当帧归零。
-     这不是"和浏览器抢滚动"：旧代码在 scroll 事件里按，双方一推一拉；
-     这里跟 applyViewport 同一个 rAF 里改高度 + 归零，浏览器下一帧按新几何计算，
-     不会再滚回来。 */
+  /* 没有键盘时忽略 2px 以内的地址栏毛刺 */
+  if (kb < 3) kb = 0;
+  if (kb !== lastKb) {
+    lastKb = kb;
+    rootEl.style.setProperty('--kb', kb + 'px');
+  }
+
+  /* 锁死壳：键盘/回弹把窗口滚出去的那一点当帧归零。
+     高度不变、只有底部平移，归零不会再引发重排链。 */
   if (locked && (window.pageYOffset || document.documentElement.scrollTop)) resetScroll();
-  /* 键盘弹起时 iOS 会自己把页面滚一段（offsetTop > 0），让输入框露出来。
-     以前我们在 scroll 里立刻 scrollTo(0,0) 把它按回去，浏览器又滚回来，
-     一推一拉就是用户看到的"页面被强行压下来、一直抖"。
-     现在不按了：界面整体下移同样的距离，贴在可视视口上。 */
+
   var pinEl = document.querySelector('#pin');
   if (pinEl) {
     var ph = pinEl.hidden ? 0 : pinEl.offsetHeight;
@@ -2174,8 +2204,7 @@ function applyViewport() {
     var hh = Math.round(hd.getBoundingClientRect().height);
     if (hh > 0 && hh !== lastHH) { lastHH = hh; rootEl.style.setProperty('--hh', hh + 'px'); }
   }
-  /* 恒为 0：位移已废弃。变量留着是因为 --vvt 还被 .modal 的 top 引用着，
-     改一个变量比到处翻浮层样式安全。 */
+  /* 恒为 0：位移已废弃。变量留着是因为 --vvt 还被 .modal 的 top 引用着。 */
   if (lastTop !== 0) { lastTop = 0; rootEl.style.setProperty('--vvt', '0px'); }
 }
 /* 内容比可视区高时切成"从顶部排"：居中/贴底都会把上半截裁到屏幕外，
@@ -4440,8 +4469,27 @@ function syncSend() {
   $('#composer').classList.toggle('has-text', has || w);
 }
 
-input.addEventListener('input', function () { autosize(); syncSend(); });
+input.addEventListener('input', function () { autosize(); syncSend(); syncVH(); });
 input.addEventListener('focus', function () { openTray(false); });
+
+/* 干掉 Safari 的"聚焦前可见性滚动"——那才是键盘期抖动的大头。
+   注意：预抬 transform 挡不住它。Safari 判断"输入框是否被键盘挡住"看的是布局位置，
+   根本不看 transform 后的视觉位置，所以只能在事件层拦：
+   mousedown 阶段 preventDefault（阻止默认聚焦与随之而来的滚动），
+   再用 focus({preventScroll:true}) 自己聚焦。
+   代价要说清楚：输入框未聚焦时的这一下点击不再负责定位光标（框里已有文字时，
+   想点到某个字中间需要再点一下）。已聚焦时完全放行，不影响正常选字。 */
+input.addEventListener('mousedown', function (e) {
+  if (!IS_IOS) return;
+  if (document.activeElement === input) return;   /* 已聚焦：正常点选，不干预 */
+  e.preventDefault();
+  /* 预抬到上次记住的键盘高度：即便不为了挡滚动，也能消掉"先贴着底、再跳起来"的那一下 */
+  if (lastKbSeen > 0) {
+    lastKb = lastKbSeen;
+    rootEl.style.setProperty('--kb', lastKbSeen + 'px');
+  }
+  try { input.focus({ preventScroll: true }); } catch (x) { input.focus(); }
+});
 /* 点消息区/空白也收起托盘，跟微信一致 */
 if (list) list.addEventListener('pointerdown', function () { openTray(false); });
 $('#list').addEventListener('pointerdown', function () { openTray(false); });
@@ -4647,7 +4695,9 @@ function openTray(on) {
   t.hidden = !on;
   var c = $('#composer');
   if (c) c.classList.toggle('tray-on', !!on);
-  if (on) { input.blur(); scrollBottom(false); }
+  if (on) { input.blur(); }
+  syncVH();                       /* 托盘高度变了，列表的 padding 要跟着改 */
+  if (on) scrollBottom(true);
 }
 function doAttach(id) {
   var a = null;

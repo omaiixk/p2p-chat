@@ -14,6 +14,9 @@ var CALL = {
   blurOn: true, blurMine: false, blurPeer: false,
   blurTrack: null, blurStop: null, blurPause: null, blurResume: null, blurSrcEl: null,
   pushed: null,          /* 真正交给 Trystero 的流，可能含 canvas 轨；removeStream 要用它 */
+  /* 设备降级标记：noCam 时整通电话只有声音，noMic 时只有画面。
+     两者都来自"音视频分开请求"，任一设备坏掉不该让整通电话打不出去 */
+  noCam: false, noMic: false, camSeen: 0, camNames: [],
   timer: null, tick: null
 };
 var callPaneEl = $('#callPane'), callRemoteEl = $('#callRemote'), callLocalEl = $('#callLocal'),
@@ -44,7 +47,7 @@ function callPaintBtns() {
   callBtnText(callMuteBtn, CALL.muted ? '已静音' : '静音');
   callCamBtn.classList.toggle('off', CALL.camOff);
   callBtnIcon(callCamBtn, CALL.camOff ? '#i-video-off' : '#i-video');
-  callBtnText(callCamBtn, CALL.camOff ? '已关闭' : '摄像头');
+  callBtnText(callCamBtn, CALL.noCam ? '无摄像头' : (CALL.camOff ? '已关闭' : '摄像头'));
   /* 打码按钮：糊着的时候是"看清"，点过还没等到对方就写"等对方"，
      已经清晰了就是"模糊"（按一下重新糊上） */
   callBlurBtn.classList.toggle('off', !CALL.blurOn);
@@ -81,10 +84,11 @@ function callUI() {
   callCamBtn.hidden = !active;
   /* 摄像头关着的时候画面本来就是黑的，打码这件事没有意义，按钮一起收掉 */
   callBlurBtn.hidden = !(active && !CALL.camOff);
-  callFlipBtn.hidden = !active;
+  callFlipBtn.hidden = !active || CALL.noCam;
   callHangTxt.textContent = TR(active ? '挂断' : ringing ? '拒绝' : '取消');
-  callStateEl.textContent = active ? TR('通话中') :
-    ringing ? TR('邀请你视频通话') : TR('正在呼叫，等对方接听…');
+  callStateEl.textContent = active
+    ? TR(CALL.noCam ? '语音通话中 · 没有可用摄像头' : '通话中')
+    : ringing ? TR('邀请你视频通话') : TR('正在呼叫，等对方接听…');
   /* 只有真的拿到对方画面才撤掉等待层，否则一直显示状态，不留黑屏 */
   callWaitEl.hidden = active && CALL.gotRemote;
   callTimeEl.hidden = !active;
@@ -146,6 +150,11 @@ function callMediaHint(e) {
     return '这台设备上没找到摄像头或麦克风';
   }
   if (n === 'NotReadableError' || n === 'TrackStartError' || n === 'AbortError') {
+    /* 装过直播伴侣 / OBS / Voicemeeter 的机器上，枚举出一堆虚拟摄像头是常态，
+       它们没在推流时一律打不开，而它们又常常排在设备列表前面。 */
+    if (CALL.camSeen > 1) {
+      return '摄像头可能被直播伴侣、OBS 或其他视频通话占着，关掉它们再试';
+    }
     return '摄像头/麦克风正被别的程序占用，关掉相机或其他视频通话再试';
   }
   if (n === 'OverconstrainedError') return '摄像头不支持需要的分辨率';
@@ -176,24 +185,83 @@ function callFail(where, e) {
 }
 
 /* 呼叫/接听各自拿一次设备。iOS 要求 getUserMedia 在用户手势里发起，
-   所以接听按钮直接调；主叫在点通话按钮时就先开好本地预览，再发邀请。 */
+   所以接听按钮直接调；主叫在点通话按钮时就先开好本地预览，再发邀请。
+
+   刻意**不用**一次 getUserMedia({video, audio})：那是个原子操作，麦克风和摄像头
+   任一坏掉整个请求就 reject，而且报出来的原因常常指错——音频设备的问题也会被说成
+   "Could not start video source"。装过 Voicemeeter、直播伴侣、OBS 的机器上特别常见
+   （它们注册一堆虚拟声卡/虚拟摄像头，默认设备很可能正好是打不开的那个）。
+   所以拆开：先视频、再音频，各自失败各自兜。 */
+function callVideoTry(constraint) {
+  return navigator.mediaDevices.getUserMedia({ video: constraint, audio: false });
+}
+
+/* 桌面端常有好几个 videoinput，排在前面的可能是虚拟摄像头（Webcast Idol 之类），
+   而虚拟摄像头在宿主程序没推流时一律 NotReadableError。按默认试一次不行，就把枚举
+   出来的设备挨个试——默认那个坏掉不等于全都不行。
+   iOS 不这么做：只有一个摄像头，换 deviceId 反而容易触发重协商。 */
+function callVideo() {
+  var base = IS_IOS
+    ? { facingMode: { ideal: CALL.facing } }
+    : { facingMode: { ideal: CALL.facing }, width: { ideal: 640 }, height: { ideal: 360 } };
+  return callVideoTry(base).catch(function (e0) {
+    var denied = e0 && (e0.name === 'NotAllowedError' || e0.name === 'PermissionDeniedError');
+    if (denied || IS_IOS || !navigator.mediaDevices.enumerateDevices) throw e0;
+    return navigator.mediaDevices.enumerateDevices().then(function (list) {
+      var cams = list.filter(function (d) { return d.kind === 'videoinput' && d.deviceId; });
+      CALL.camSeen = cams.length;
+      CALL.camNames = cams.map(function (d, i) { return d.label || ('摄像头 ' + (i + 1)); });
+      if (!cams.length) throw e0;
+      var i = 0;
+      function next() {
+        if (i >= cams.length) throw e0;
+        var d = cams[i++];
+        return callVideoTry({ deviceId: { exact: d.deviceId } }).catch(function (e1) {
+          if (e1 && (e1.name === 'NotAllowedError' || e1.name === 'PermissionDeniedError')) throw e1;
+          return next();
+        });
+      }
+      return next();
+    });
+  });
+}
+
+function callAudioTry() {
+  return navigator.mediaDevices.getUserMedia({
+    audio: IS_IOS ? true : { echoCancellation: true, noiseSuppression: true }
+  });
+}
+
 function callMedia() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     var err = new Error('unsupported');
     err.name = 'UnsupportedContext';
     return Promise.reject(err);
   }
-  /* iOS Safari 对复合约束更挑：分辨率一写死，某些机型会直接 AbortError/OverconstrainedError。
-     手机上只锁前后摄像头，其余交给系统默认；桌面端保留分辨率偏好。 */
-  var videoConstraint = IS_IOS
-    ? { facingMode: { ideal: CALL.facing } }
-    : { facingMode: { ideal: CALL.facing }, width: { ideal: 640 }, height: { ideal: 360 } };
   /* 先把音频会话切到"可录音"：如果是 playback 残留（播过语音、或旧版本全局钉死过），
      下面这行会直接抛 InvalidStateError，重试多少次都一样 */
   if (typeof audioSessionType === 'function') audioSessionType('play-and-record');
-  return navigator.mediaDevices.getUserMedia({
-    video: videoConstraint,
-    audio: IS_IOS ? true : { echoCancellation: true, noiseSuppression: true }
+  CALL.noCam = false; CALL.noMic = false; CALL.camSeen = 0; CALL.camNames = [];
+  return callVideo().then(function (vs) {
+    return callAudioTry().catch(function (e) {
+      /* 麦克风打不开不该拖垮整通电话：对方说话我还是看得见 */
+      CALL.noMic = true;
+      console.warn('[call] 拿不到麦克风，按只看画面继续', e && e.name);
+      return null;
+    }).then(function (as) {
+      var tracks = vs.getVideoTracks().slice();
+      var src = (as && as.getAudioTracks().length) ? as : vs;
+      src.getAudioTracks().forEach(function (t) { tracks.push(t); });
+      return new MediaStream(tracks);
+    });
+  }, function (ve) {
+    /* 摄像头全军覆没：只要还有麦克风就退成语音通话，别把人挡在门外 */
+    return callAudioTry().then(function (as) {
+      CALL.noCam = true;
+      CALL.camOff = true;
+      console.warn('[call] 没有可用摄像头，降级为语音通话', ve && ve.name, CALL.camNames);
+      return as;
+    }, function () { throw ve; });
   });
 }
 
@@ -471,7 +539,7 @@ function callAccept() {
 }
 
 function callEnd(note, notify) {
-  var uid = CALL.uid, had = CALL.st, role = CALL.role,
+  var uid = CALL.uid, had = CALL.st, role = CALL.role, noCam = CALL.noCam,
       dur = CALL.since ? Math.floor((Date.now() - CALL.since) / 1000) : 0;
   if (notify && uid) callSig(uid, { a: 'hangup' });
   clearTimeout(CALL.timer); clearInterval(CALL.tick);
@@ -489,6 +557,7 @@ function callEnd(note, notify) {
   CALL.st = 'idle'; CALL.uid = ''; CALL.role = ''; CALL.since = 0; CALL.gotRemote = false;
   CALL.muted = false; CALL.camOff = false; CALL.accepting = false; CALL.flipping = false;
   CALL.peerMuted = false; CALL.peerCamOff = false;
+  CALL.noCam = false; CALL.noMic = false; CALL.camSeen = 0; CALL.camNames = [];
   /* 麦克风用完就还回 auto，别让 play-and-record 一直挂着（状态栏会有麦克风指示） */
   if (typeof audioSessionType === 'function') audioSessionType('auto');
   callUI();
@@ -496,7 +565,7 @@ function callEnd(note, notify) {
   /* 通话记录留在私聊线程里，只在本机，不存视频 */
   if (had === 'active' && dur > 0 && uid) {
     dmAppend(uid, { dir: role === 'caller' ? 'out' : 'in', ts: Date.now(),
-      text: TR('视频通话') + ' · ' + Math.floor(dur / 60) + ':' + ('0' + (dur % 60)).slice(-2) });
+      text: TR(noCam ? '语音通话' : '视频通话') + ' · ' + Math.floor(dur / 60) + ':' + ('0' + (dur % 60)).slice(-2) });
   }
   if (note) toast(note);
 }
@@ -627,7 +696,13 @@ function callSetCam(off) {
   callSig(CALL.uid, { a: 'media', mute: CALL.muted, cam: !CALL.camOff });
 }
 callMuteBtn.onclick = function () { callSetMute(!CALL.muted); };
-callCamBtn.onclick = function () { callSetCam(!CALL.camOff); };
+callCamBtn.onclick = function () {
+  /* 一个摄像头都没打开成功时不装作有：点了也只是黑一块，直接说清楚 */
+  if (CALL.noCam) {
+    return toast(TR('没有检测到可用的摄像头。接好摄像头、关掉直播伴侣或会议软件后再拨一次'));
+  }
+  callSetCam(!CALL.camOff);
+};
 callBlurBtn.onclick = function () { callBlurToggle(); };
 /* 提示层整块可点：对着糊画面的人不会先去找底下那排按钮 */
 callBlurTipEl.onclick = function () { callBlurToggle(); };
@@ -894,6 +969,29 @@ function callDiagOpen() {
       }).then(function () { return wait(450); })
       .then(function () {
         return probe(r, '④ facingMode:ideal user', { video: { facingMode: { ideal: 'user' } } });
+      }).then(function () { return wait(450); })
+      .then(function () {
+        /* ⑤ 逐个摄像头单独试。桌面端常有虚拟摄像头（直播伴侣 / OBS / Voicemeeter 那一套）
+           排在设备列表前面，它们没在推流时一律 NotReadableError；④ 用默认约束失败
+           不代表全都不行。这一步直接告诉用户哪个能开、哪个不能。 */
+        if (!navigator.mediaDevices.enumerateDevices) {
+          r('⑤ 逐个摄像头', '这个浏览器不能枚举设备', null);
+          return;
+        }
+        return navigator.mediaDevices.enumerateDevices().then(function (list) {
+          var cams = list.filter(function (d) { return d.kind === 'videoinput'; });
+          if (!cams.length) { r('⑤ 逐个摄像头', '一个都没枚举到', 'bad'); return; }
+          var i = 0;
+          function next() {
+            if (i >= cams.length) return;
+            var d = cams[i++];
+            var name = d.label || ('摄像头 #' + i);
+            return probe(r, '⑤ ' + name, { video: { deviceId: { exact: d.deviceId } } })
+              .then(function () { return wait(320); })
+              .then(next);
+          }
+          return next();
+        });
       });
 
     var perm = document.createElement('div');

@@ -26,8 +26,6 @@ if (DEV_TOOLS) {
     window.__callTo = function (uid) { dmOpen(uid); callBindRoom(); callStart(); };
     window.__callAnswer = function () { callBindRoom(); callAccept(); };
     window.__callHang = function () { callEnd('', true); };
-    Object.defineProperty(window, '__watch', { get: function () { return WATCH; } });   /* 一起看：E2E 要能直接喂一个 File */
-    window.__watchStart = function (f) { watchStart(f); };
     window.__probe = function () { return { ready: true, href: location.href }; };
     window.__turn = { read: turnRead, servers: turnServers, probe: netProbe };   /* TURN 设置项：E2E 要能读到落盘后的样子 */
     window.__t = { push: pushVideoTo,
@@ -147,7 +145,6 @@ const CSS_ORDER = [
   'css/adapt',     // 移动端细化 / 桌面断点 / 长按菜单
   'ui/editor',     // 裁剪 + 马赛克编辑器
   'ui/call',       // 一对一通话
-  'ui/watch',      // 一起看：同步播放
 ];
 
 function collectCss() {

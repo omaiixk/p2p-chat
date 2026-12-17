@@ -16,7 +16,6 @@ var callPaneEl = $('#callPane'), callRemoteEl = $('#callRemote'), callLocalEl = 
     callWhoEl = $('#callWho'), callAvatarEl = $('#callAvatar'),
     callMuteBtn = $('#callMute'), callCamBtn = $('#callCam'), callFlipBtn = $('#callFlip'),
     callAcceptBtn = $('#callAccept'), callHangTxt = $('#callHangTxt'),
-    callWatchEl = $('#callWatch'),
     callSelfOffEl = $('#callSelfOff'), callRemoteOffEl = $('#callRemoteOff'),
     callRemAvEl = $('#callRemAv'), callPeerFlagEl = $('#callPeerFlag');
 
@@ -69,9 +68,6 @@ function callUI() {
   callMuteBtn.hidden = !active;
   callCamBtn.hidden = !active;
   callFlipBtn.hidden = !active;
-  /* 一起看的入口只在通话中露头；已经在看的时候收起来，别挡画面 */
-  var watching = (typeof WATCH !== 'undefined') && WATCH.on;
-  callWatchEl.hidden = !active || watching;
   callHangTxt.textContent = TR(active ? '挂断' : ringing ? '拒绝' : '取消');
   callStateEl.textContent = active ? TR('通话中') :
     ringing ? TR('邀请你视频通话') : TR('正在呼叫，等对方接听…');
@@ -299,8 +295,6 @@ function callAccept() {
 function callEnd(note, notify) {
   var uid = CALL.uid, had = CALL.st, role = CALL.role,
       dur = CALL.since ? Math.floor((Date.now() - CALL.since) / 1000) : 0;
-  /* 通话一断，一起看那层也就没有依附的地方了（声音、信令都在这条线上） */
-  if (typeof watchEnd === 'function') watchEnd();
   if (notify && uid) callSig(uid, { a: 'hangup' });
   clearTimeout(CALL.timer); clearInterval(CALL.tick);
   CALL.timer = null; CALL.tick = null;
@@ -341,8 +335,6 @@ function callOnSig(d, tries) {
     var sig;
     try { sig = JSON.parse(pt.text || '{}'); } catch (e) { return; }
     var from = d.from, a = sig.a;
-    /* 一起看的状态走同一条加密私聊通道，不参与通话状态机，先分流出去 */
-    if (a === 'watch') { watchOnSig(from, sig); return; }
     if (a === 'invite') {
       if (CALL.st !== 'idle') { callSig(from, { a: 'busy' }); return; }
       CALL.st = 'ringing'; CALL.uid = from; CALL.role = 'callee'; CALL.gotRemote = false;

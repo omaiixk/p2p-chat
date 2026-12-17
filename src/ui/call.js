@@ -493,3 +493,156 @@ function setFail(el, msg) {
   ph.classList.add('err');
   ph.innerHTML = '<span>' + esc(msg) + '</span>';
 }
+/* ================= 通话/媒体自检（地址后加 ?diag 打开） =================
+   iOS 上"打不开摄像头和麦克风"有四层门禁：安全上下文、用户激活窗口、系统权限、
+   设备/音频会话独占。任何一层不通，用户看到的都是同一句失败提示，没法区分。
+   这个面板把每层状态摊开，再分别单独要一次视频、音频、合并约束——一起要失败时，
+   分开要能立刻看出到底是摄像头、麦克风，还是两者同时抢不到。
+   只在 ?diag 下挂载，正常访问不受影响。 */
+function callDiagOpen() {
+  if (!document.body || document.getElementById('diagPane')) return;
+
+  var standalone = (navigator.standalone === true) ||
+    !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  var framed = (function () { try { return window.top !== window.self; } catch (e) { return true; } })();
+  var hasMD = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+  var wrap = document.createElement('div');
+  wrap.id = 'diagPane';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#08090c;color:#e8eaef;' +
+    'font:13px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;' +
+    'overflow:auto;-webkit-overflow-scrolling:touch;padding:16px 14px 48px;box-sizing:border-box;';
+
+  var head = document.createElement('div');
+  head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:12px';
+  var title = document.createElement('b');
+  title.style.cssText = 'font-size:16px';
+  title.textContent = '通话与麦克风自检';
+  var closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.textContent = '关闭';
+  closeBtn.style.cssText = 'background:#1b1e26;color:#c9cedb;border:0;border-radius:8px;padding:7px 14px;font-size:13px';
+  closeBtn.onclick = function () { wrap.remove(); };
+  head.appendChild(title);
+  head.appendChild(closeBtn);
+  wrap.appendChild(head);
+
+  function mkRow(parent) {
+    var d = document.createElement('div');
+    d.style.cssText = 'display:flex;gap:10px;padding:7px 0;border-bottom:1px solid #171a21';
+    var a = document.createElement('span');
+    a.style.cssText = 'flex:0 0 40%;color:#8b93a6';
+    var b = document.createElement('span');
+    b.style.cssText = 'flex:1;word-break:break-all;min-width:0';
+    d.appendChild(a); d.appendChild(b);
+    parent.appendChild(d);
+    return function (k, v, tone) {
+      a.textContent = k;
+      b.textContent = v;
+      b.style.color = tone === 'bad' ? '#ff6b6b' : tone === 'good' ? '#4ade80' : '#e8eaef';
+    };
+  }
+
+  var env = document.createElement('div');
+  wrap.appendChild(env);
+  var envRow = mkRow(env);
+  envRow('页面协议', location.protocol, location.protocol === 'https:' ? 'good' : 'bad');
+  envRow('安全上下文', String(window.isSecureContext), window.isSecureContext ? 'good' : 'bad');
+  envRow('mediaDevices', navigator.mediaDevices ? '存在' : '不存在', navigator.mediaDevices ? 'good' : 'bad');
+  envRow('getUserMedia', hasMD ? '存在' : '不存在', hasMD ? 'good' : 'bad');
+  envRow('独立 PWA 模式', standalone ? '是，从主屏幕图标启动' : '否，浏览器标签页', standalone ? 'bad' : null);
+  envRow('被嵌在 iframe 里', framed ? '是' : '否', framed ? 'bad' : null);
+  envRow('MediaRecorder', window.MediaRecorder ? '存在' : '不存在', window.MediaRecorder ? 'good' : null);
+  envRow('UA', navigator.userAgent);
+
+  var go = document.createElement('button');
+  go.type = 'button';
+  go.textContent = '开始逐项测试（会请求真实权限）';
+  go.style.cssText = 'margin:16px 0 4px;width:100%;padding:13px;border:0;border-radius:10px;' +
+    'background:#3b6cf6;color:#fff;font-size:14px;font-weight:600;-webkit-appearance:none';
+  wrap.appendChild(go);
+
+  var out = document.createElement('div');
+  wrap.appendChild(out);
+  document.body.appendChild(wrap);
+
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function desc(st) {
+    return st.getTracks().map(function (t) {
+      return t.kind + (t.label ? '(' + t.label + ')' : '(无名称)');
+    }).join(', ');
+  }
+  function probe(rowFn, label, constraints) {
+    return navigator.mediaDevices.getUserMedia(constraints).then(function (st) {
+      var d = desc(st);
+      st.getTracks().forEach(function (t) { t.stop(); });
+      rowFn(label, '成功 · ' + d, 'good');
+      return true;
+    }).catch(function (e) {
+      rowFn(label, '失败 · ' + (e.name || '?') + (e.message ? ' · ' + e.message : ''), 'bad');
+      return false;
+    });
+  }
+
+  go.onclick = function () {
+    if (!hasMD) { go.disabled = true; go.style.opacity = '.5'; return; }
+    go.disabled = true; go.style.opacity = '.5';
+    out.innerHTML = '';
+    var r = mkRow(out);
+    r('测试顺序', '视频 → 音频 → 合并 → 朝向约束，每步间隔 450ms', null);
+
+    var chain = Promise.resolve();
+    chain = chain.then(function () {
+      return probe(r, '① video:true', { video: true });
+    }).then(function () { return wait(450); })
+      .then(function () {
+        return probe(r, '② audio:true', { audio: true });
+      }).then(function () { return wait(450); })
+      .then(function () {
+        return probe(r, '③ {video,audio} 合并', { video: true, audio: true });
+      }).then(function () { return wait(450); })
+      .then(function () {
+        return probe(r, '④ facingMode:ideal user', { video: { facingMode: { ideal: 'user' } } });
+      });
+
+    var perm = document.createElement('div');
+    var permRow = mkRow(perm);
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'camera' }).then(function (p) {
+        permRow('permissions(camera)', p.state, p.state === 'granted' ? 'good' : 'bad');
+      }).catch(function (e) {
+        permRow('permissions(camera)', '不支持查询 · ' + (e.name || e.message), null);
+      });
+    } else {
+      permRow('permissions', '接口不存在', null);
+    }
+
+    var dev = document.createElement('div');
+    var devRow = mkRow(dev);
+    navigator.mediaDevices.enumerateDevices().then(function (ds) {
+      devRow('设备枚举', ds.length ? ds.map(function (d) {
+        return d.kind + (d.label ? ':' + d.label : '');
+      }).join(' / ') : '空列表', ds.length ? null : 'bad');
+    }).catch(function (e) {
+      devRow('设备枚举', '失败 · ' + (e.name || e.message), 'bad');
+    });
+
+    chain.then(function () {
+      out.appendChild(perm);
+      out.appendChild(dev);
+      var tip = document.createElement('div');
+      tip.style.cssText = 'margin-top:14px;color:#8b93a6;line-height:1.7';
+      tip.textContent = '如果①成功、③失败：摄像头和麦克风不能同时要，属于音频会话冲突。'
+        + '如果①②都失败且没有权限弹窗：系统已经把权限记成拒绝了，去设置里改。'
+        + '如果全是 InvalidStateError：页面还没从后台恢复，等两秒再点一次。';
+      out.appendChild(tip);
+      go.disabled = false;
+      go.style.opacity = '1';
+    });
+  };
+}
+
+if (/[?&]diag\b/.test(location.search)) {
+  if (document.body) callDiagOpen();
+  else document.addEventListener('DOMContentLoaded', callDiagOpen);
+}

@@ -1527,3 +1527,23 @@ src/ui/editor.js    458 行  裁剪 + 马赛克，单张与相册共用
 **验证**：`node build.js` 后 `git diff index.html` 为空——产物逐字节不变。功能回归 `/tmp/three.py`：编辑器打开有马赛克工具、点完成发出图片；预览器打开有图、Esc 能关；通话 `calling → ringing → active` 且拿到远端流、挂断回 `idle` 且面板关闭；全程无 pageerror。`_lab/final.py` 四组弹窗 + 私聊面板 + 通话按钮全过。
 
 **现在的模块清单**：`@app` 拼 4 个（sheet / composer / recorder / bubble），`@include` 钉 3 个（call / preview / editor）。剩下 `index.src.html` 7100 行里主要是：状态与传输层（前端骨架）、群消息与分发、私聊通道（约 1100 行，最大一块）、发送队列与图片压缩、本机历史与简报、设置与二维码。私聊那块最大，但它和群消息共用 `routeSend` / `renderMsg`，抽出去得先切干净依赖，单独一轮。
+
+## 渲染节收敛成 src/ui/rows.js（2026-12-17）
+
+**动机**：元素工厂散在五个地方——`src/ui/bubble.js` 里 `bubbleImg/Video/Voice/File`，`index.src.html` 的 2730 行段里 `sysMsg/avatarFor/chatMessageRow/bubble/renderText`，3227 行 `dmProgNode`，4931 行 `videoBubble`，4969 行 `voiceLazyBubble`，5569 行 `flashBubbleHTML`。改一次气泡结构要在 7000 行里翻五处。
+
+**做法**：把 2730 行那一段（`/* ================= 渲染 ================= */` 到私聊通道之前，144 行）整段钉成 `src/ui/rows.js`，源码留 `/* @include ui/rows */`。用 `@include` 而不是 `@app`，是因为这段里有 `var list = $('#list')`、`var histNames = new Map()` 这些立即求值的顶层赋值，挪到 `@app`（6472 行）会晚到位，`list` 在那之前就被用了。
+
+**为什么不继续往下切**：这 144 行里混着三样东西——元素工厂（`chatMessageRow` / `avatarFor` / `bubble`）、身份判定（`isMine` / `isHostFrom` / `termOf`）、以及群聊渲染状态（`lastOwner` / `lastTs` / `histNames` / `SYS_ONCE`）。硬按"纯元素"切会把这些共享状态撕成两半，`bubble()` 依赖 `lastOwner` 做连发合并、`chatMessageRow` 依赖 `SHOW_HOST_BADGE`，拆开只会多出一层转发壳。所以整段当一个"消息行渲染"单元，切到这里为止。
+
+**验证**：`git diff index.html` 为空（逐字节等价）。`_lab/final.py` 四组弹窗 + 私聊面板 + 通话按钮全过、零 pageerror；`_lab/dm3.py` 私聊图片/语音/视频三路送达全过。
+
+**元素级组件化的边界（这次盘点出来的）**：
+
+| 类型 | 例子 | 做法 |
+|---|---|---|
+| 有逻辑、多处复用、容易漏属性 | 媒体节点、消息行、头像、进度条 | 返回 DOM 的工厂函数（`bubbleImg` / `chatMessageRow` / `avatarFor`） |
+| 一次性静态结构 | 设置面板、弹窗内容、二维码页 | 直接写 HTML，不抽工厂 |
+| 纯装饰元素 | `.cbtn` 按钮、`.htag` 房主标、`.av` 头像壳 | CSS 类就是契约，手写 `<button class="cbtn">` 即可 |
+
+`bubbleImg` 的价值就在第一类：`loading` / `decoding` / `playsinline` / `x5-*` 这些属性容易漏——私聊那一份当时就漏了 `decoding`，群聊漏了 `async`，抽成一份之后两个 bug 一起没了。

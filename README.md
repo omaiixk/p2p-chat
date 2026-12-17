@@ -117,6 +117,7 @@ src/ui/call.css       一对一通话
 src/ui/sheet.js       底部抽屉外壳：设置 / 连接状态 / 群公告共用
 src/ui/composer.js    输入行 + 附件托盘：群聊和私聊共用（自动高度、发送键亮暗、托盘开合与渲染）
 src/ui/recorder.js    录音：麦克风键、计时条、60 秒上限、码率、提示文案两边共用
+src/ui/rows.js        消息行与气泡族：行结构、头像、气泡壳、系统消息、文本渲染
 src/ui/bubble.js      气泡里的媒体节点：图片 / 视频 / 语音 / 文件卡
 src/ui/preview.js     图片查看器：左右翻页、双击缩放、原图按需拉取
 src/ui/editor.js      图片编辑：裁剪 + 马赛克，单张和相册共用

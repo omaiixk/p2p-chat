@@ -1,0 +1,108 @@
+/* @module css/base @deps - */
+:root{
+  /* 色板对齐 Instagram 深色模式：纯黑底、灰阶靠层次拉开、线条用 #262626 那一级（≈白 13%），
+     文字三级 f5f5f5 / a8a8a8 / 737373。之前的 #08090c 偏蓝、线条只有 7.5%，
+     在黑底上几乎看不见层级，整体一片糊。 */
+  --bg:#000;
+  --surface:#0a0a0a;
+  --surface2:#1a1a1a;
+  --surface3:#242424;
+  --line:rgba(255,255,255,.13);
+  --line2:rgba(255,255,255,.24);
+  --txt:#f5f5f5;
+  --dim:#a8a8a8;
+  --dim2:#737373;
+  --acc:#34d3b0;
+  --acc-dim:#1d9b83;
+  --acc-ink:#04140f;
+  --danger:#e2644f;
+  --tint-top:rgba(20,58,50,.30);
+  /* 群聊与私聊共用同一张背景：顶部环境光 + 底部极淡青绿晕染。 */
+  --chat-bg:
+    linear-gradient(180deg,var(--tint-top) 0,rgba(18,52,46,.19) 56px,rgba(8,26,23,.07) 200px,rgba(0,0,0,0) 340px),
+    radial-gradient(95% 26% at 50% 100%,rgba(52,211,176,.035),rgba(0,0,0,0) 72%),
+    var(--bg);
+  --rail:0px;                /* 桌面左侧图标栏宽度，移动端为 0 */
+  --vh:100vh;
+  --vvt:0px;
+  --sat:env(safe-area-inset-top,0px);
+  --sab:env(safe-area-inset-bottom,0px);
+  --sal:env(safe-area-inset-left,0px);
+  --sar:env(safe-area-inset-right,0px);
+
+  /* 气泡设计令牌：群聊 .msg .body 与私聊 .dm-m 共用这一份。
+     以前两套数值（群聊 15px/9px 13px、私聊 13.5px/8px 11px，底色一个是纯色
+     一个是渐变），改一处另一边不动，看着像两个产品。现在只改这里。 */
+  --bub-bg-out:#127a68;                    /* 自己发的：一块纯色，不渐变不描边 */
+  --bub-bg-in:var(--surface2);              /* 别人发的 */
+  --bub-line:var(--line);
+  --bub-pad:9px 13px;
+  --bub-font:15px;
+  --bub-line-height:1.5;
+  --bub-shadow:0 1px 2px rgba(0,0,0,.28);
+  --bub-radius:16px;
+  --bub-r-out:18px 18px 6px 18px;           /* 圆角缺口朝自己那一侧 */
+  --bub-r-in:16px 16px 16px 5px;
+}
+@supports (height:100dvh){:root{--vh:100dvh}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+input[type=checkbox],input[type=radio]{accent-color:var(--acc)}   /* 系统蓝勾太跳，跟主题色走 */
+/* 布局分两种形态：
+   首页 = 一张普通可滚页面（min-height:100%，内容多就往下长，键盘弹起交给 iOS 原生滚），
+   聊天 = 锁死的满屏壳（body.lock），键盘只改壳的高度。
+   这是移动端聊天页的常规分工：落地页跟着文档滚，应用壳自己管视口。 */
+html,body{
+  margin:0;padding:0;width:100%;height:100%;overscroll-behavior:none;
+  background:var(--bg);
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;
+  touch-action:manipulation;              /* 干掉双击缩放与 300ms 点击延迟 */
+  -webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none;             /* iOS 长按不再弹系统菜单 */
+}
+input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+/* 画布铺满整屏（viewport-fit=cover 下也包括刘海和下巴），顶部带一层环境光。
+   顶栏做成磨砂后，状态栏区域透出来的就是这层被虚化的光，而不是一条黑边。 */
+html{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;background:var(--bg)}
+/* 光晕画在 body 上：body 是铺满视口的那一层，画在 html 上会被它整个盖掉
+   （上一版状态栏发黑就是这个原因——html 的渐变根本没露出来）。
+   圆心压在屏幕顶边，所以状态栏那一条是整个页面最亮的地方。 */
+body{
+  overflow:visible;position:relative;height:auto;
+  /* Safari 展开底部工具栏时仍会合成工具栏后面的页面像素。
+     body 不能只高 100%，否则滚上去后背景提前结束，露出 html 的黑色。
+     首页正常文档向下多铺 160px；聊天锁壳在下面恢复 100%。 */
+  min-height:calc(100vh + 160px);min-height:calc(100dvh + 160px);
+}
+/* 进房之后整页锁死：这时唯一的滚动是消息列表，页面本身一点都不动 */
+body.lock{position:relative;height:100%;min-height:100%;overflow:hidden}
+/* 锁壳时连 html 也不许滚：双保险，进一步压低 iOS 橡皮筋的触发面。
+   首页（无 .lock）保持 auto，那张页面需要正常滚动。 */
+html:has(body.lock){overflow:hidden;height:100%}
+/* iOS 地址栏收起不做"给页面 1px 滚动"那套：页面一旦可滚，
+   Safari 的原生滚动就会和固定壳互相拉扯（表现为内容被裁一半、下面一大片空）。
+   保持整页不可滚，界面自己贴住可视视口。 */
+body{
+  color:var(--txt);
+  /* 顶部环境光改成低不透明度并提前淡出，避免一大段实心绿色压在页面上。 */
+  background:var(--chat-bg);
+  font:15px/1.55 system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+/* 透明 Liquid Glass 的关键：顶部/底部不要放任何全宽 fixed/sticky 背景层，
+   manifest 里也不能有 theme_color。Safari / iOS 的规矩是——
+   边缘一旦有合格的着色层（或手上有 theme_color），它就直接涂一块实色；
+   什么都没有时，它才把真实页面像素合成到状态栏和工具栏后面。
+   后者才是"滚动时透出消息"的动态玻璃，前者只是一块颜色。
+   所以这里刻意什么都不放，玻璃由 header 自己的 backdrop-filter 出。 */
+button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+input,textarea{font-family:inherit;font-size:16px;color:var(--txt);background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:11px 14px;outline:none;width:100%;transition:border-color .18s,background .18s}
+input:focus,textarea:focus{border-color:rgba(52,211,176,.42);background:#191e26}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.11);border-radius:3px}
+::-webkit-scrollbar-track{background:transparent}
+
+/* 图标 */
+.ic{width:20px;height:20px;flex:0 0 auto;display:block;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.ic-fill{fill:currentColor;stroke:none}
+
+

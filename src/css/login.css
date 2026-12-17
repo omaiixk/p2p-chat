@@ -1,0 +1,43 @@
+/* @module css/login @deps - */
+/* ============ 入口 ============ */
+/* 首页比屏幕多一点高度（+56px），这样任何一次上滑都能让 Safari 把底部地址栏收成最窄。
+   这里敢留这点余量，是因为首页是普通文档流：多出来的部分只是被滚掉，不会有东西被裁。 */
+#gate{position:relative;z-index:2;display:flex;min-height:calc(100vh + 56px);min-height:calc(100dvh + 56px);padding:26px;padding-top:calc(26px + var(--sat));padding-bottom:calc(26px + var(--sab))}
+/* margin:auto 而不是父级 align/justify center：键盘把可视区压矮、内容超出时，
+   居中会让顶部被裁在屏幕外且滚不回去；auto 边距在这种情况下归零，能正常滚到顶 */
+.gwrap{width:100%;max-width:350px;text-align:center;margin:auto}
+/* 空间不够时（键盘顶上来、横屏、小屏）改从顶部开始排。
+   iOS Safari 的 flex 居中在溢出时会把顶部挤到负坐标，且那道滚动区滚不回去，
+   图标就永远露不出来——所以不靠居中算法自己"变聪明"，直接换排版。 */
+#gate.tight{align-items:flex-start}
+#gate.tight .gwrap{margin:0 auto}
+.logo{
+  width:70px;height:70px;margin:0 auto 20px;border-radius:23px;
+  background:linear-gradient(150deg,#4ee0bd,#178a74);
+  display:flex;align-items:center;justify-content:center;
+  /* 原来那圈 40px 的大发光是"消费级 App"的味道，ins / ohoo 这类界面几乎不用外发光，
+     只靠一层内高光把体积做出来。这里把发光压到几乎看不见。 */
+  box-shadow:0 10px 26px rgba(52,211,176,.12),inset 0 1px 0 rgba(255,255,255,.34);
+}
+h1{font-size:23px;margin:0 0 7px;letter-spacing:-.01em;font-weight:700}
+.sub{color:var(--dim);font-size:13px;margin:0 0 26px;letter-spacing:.1px}
+.gwrap input{margin-bottom:11px;text-align:center;height:50px;border-radius:15px;
+  background:rgba(255,255,255,.03);border-color:var(--line)}
+/* 首页输入框跟着卡片走同一套"几乎透明 + 一条细线"，别用面板里那种实心灰底，
+   否则一屏里出现两种材质，观感会散。 */
+.gwrap input:focus{background:rgba(255,255,255,.055);border-color:rgba(52,211,176,.42)}
+.nickrow{position:relative;margin-bottom:11px}
+.nickrow input{margin-bottom:0;padding-right:46px;padding-left:46px}
+.nickrow input.swap{animation:nickSwap .26s cubic-bezier(.22,1,.36,1)}
+@keyframes nickSwap{from{opacity:.15;transform:translateY(5px)}to{opacity:1;transform:none}}
+.dice{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:38px;border:0;
+  border-radius:11px;background:rgba(255,255,255,.045);color:var(--dim);display:flex;align-items:center;justify-content:center;
+  transition:background .15s,color .15s,transform .25s}
+.dice .ic{width:19px;height:19px}
+.dice:active{background:rgba(255,255,255,.07);color:var(--acc);transform:translateY(-50%) rotate(-18deg)}
+.link{display:block;width:100%;color:var(--dim2);font-size:12.5px;padding:11px;transition:color .15s}
+.link:active{color:var(--txt)}
+.link[hidden]{display:none}
+#gate.invite .sub{color:var(--acc);margin-bottom:22px}
+.tip{min-height:18px;color:var(--danger);font-size:12.5px;margin:12px 0 0;line-height:1.5}
+.tip.info{color:var(--dim)}

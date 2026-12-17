@@ -1,0 +1,93 @@
+/* @module css/msg @deps - */
+/* 气泡基础壳：群聊和私聊都挂 .chat-bubble，圆角、内边距、字号、行高、阴影
+   只保留这一份；方向性颜色仍由 .msg.other/.msg.me 与 .dm-m.in/.dm-m.out 决定。 */
+.chat-bubble{
+  border-radius:var(--bub-radius);padding:var(--bub-pad);word-break:break-word;white-space:pre-wrap;
+  max-width:100%;font-size:var(--bub-font);line-height:var(--bub-line-height);
+  box-shadow:var(--bub-shadow);
+}
+.msg.other .body{background:var(--bub-bg-in);border:1px solid var(--bub-line);border-radius:var(--bub-r-in);color:var(--txt)}
+/* 原来是自己消息用青色渐变 + 描边，在黑底上像一块发光的贴纸。
+   ins 的对话里自己的消息就是一块纯色（那边是蓝），这里换成本色系的纯青绿，不渐变不描边。 */
+.msg.me .body{background:var(--bub-bg-out);border:0;border-radius:var(--bub-r-out);color:#eafff8}
+/* 媒体壳：两边都只留 4px 内边距，内容自己撑满。
+   透明底 / 去描边只对群聊的 .pad0——私聊媒体（含文件卡）本来就在气泡底色里，
+   去掉会给文件卡留一张浮在背景上的裸卡片。 */
+.msg .body.pad0{padding:4px;background:transparent;border:0;box-shadow:none}
+
+/* 连发消息合并 */
+.msg.grp{margin-top:3px}
+.msg.grp .meta{display:none}
+.msg.grp .av{visibility:hidden}
+
+/* 传输进度 */
+.ph{display:flex;flex-direction:column;gap:8px;min-width:152px;font-size:13px;color:var(--dim);padding:1px 1px 2px}
+.ph .row{display:flex;align-items:center;gap:8px}
+.ph .row .ic{width:16px;height:16px;opacity:.7}
+.ph b{margin-left:auto;color:var(--acc);font-variant-numeric:tabular-nums;font-size:12.5px;font-weight:600}
+.ph .track{display:block;height:3px;border-radius:2px;background:rgba(255,255,255,.09);overflow:hidden}
+.ph .track u{display:block;height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--acc-dim),var(--acc));transition:width .2s ease}
+.ph.err{color:var(--danger)}
+.ph.err .track{display:none}
+.ph.err b{display:none}
+
+/* 媒体 */
+.pic{display:block;max-width:100%;max-height:calc(var(--vh) * .44);border-radius:13px;object-fit:contain;background:#05070a}
+.vid{display:block;max-width:100%;max-height:calc(var(--vh) * .44);border-radius:13px;background:#05070a}
+.vph{position:relative;display:block;width:min(58vw,272px);aspect-ratio:16/9;background:#0a0c10;border-radius:13px;overflow:hidden}
+.vcover{width:100%;height:100%;object-fit:cover;display:block}
+.vnone{background:linear-gradient(135deg,#171a21,#262b36)}
+.vplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;border:0;background:rgba(0,0,0,.52);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.vplay .ic{width:20px;height:20px;margin-left:2px;fill:#fff}
+.vdur{position:absolute;right:6px;bottom:6px;font-size:11px;line-height:1;color:#fff;background:rgba(0,0,0,.62);padding:4px 5px;border-radius:5px;font-variant-numeric:tabular-nums}
+.vtip{position:absolute;left:0;right:0;bottom:0;padding:5px 8px;font-size:11px;color:#fff;background:rgba(0,0,0,.5);text-align:center}
+.vtip:empty{display:none}
+
+/* 多图格子（相册） */
+.album{display:grid;gap:3px;width:min(238px,62vw);border-radius:14px;overflow:hidden}
+.album .cell{position:relative;overflow:hidden;background:#0a0e13;aspect-ratio:1}
+.album .cell img{display:block;width:100%;height:100%;object-fit:cover}
+.album.n2{grid-template-columns:1fr 1fr}
+.album.n3{grid-template-columns:1.55fr 1fr;grid-template-rows:1fr 1fr;aspect-ratio:3/2}
+.album.n3 .cell{aspect-ratio:auto}
+.album.n3 .cell:first-child{grid-row:span 2}
+.album.n4{grid-template-columns:1fr 1fr}
+/* 5–9 张：12 列栅格 + 每格跨列，行内永远等分，不留空位。
+   排布 5=[2|3] 6=[3|3] 7=[3|4] 8=[4|4] 9=[3|3|3] */
+.album.n5,.album.n6,.album.n7,.album.n8,.album.n9{grid-template-columns:repeat(12,1fr)}
+.album.n5,.album.n6,.album.n7{grid-template-rows:repeat(2,1fr);aspect-ratio:3/2}
+.album.n8{grid-template-rows:repeat(2,1fr);aspect-ratio:2/1}
+.album.n9{grid-template-rows:repeat(3,1fr);aspect-ratio:1}
+.album.n5 .cell,.album.n6 .cell,.album.n7 .cell,.album.n8 .cell,.album.n9 .cell{aspect-ratio:auto}
+.album .cell.loading::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,rgba(255,255,255,.03),rgba(255,255,255,.13),rgba(255,255,255,.03));background-size:200% 100%;animation:shim 1.3s linear infinite}
+@keyframes shim{from{background-position:200% 0}to{background-position:-100% 0}}
+.album .pct{position:absolute;left:0;right:0;bottom:5px;text-align:center;font-size:10.5px;font-weight:600;color:#d8f6ee;text-shadow:0 1px 4px rgba(0,0,0,.85);pointer-events:none;font-variant-numeric:tabular-nums}
+.album .cell.err{display:flex;align-items:center;justify-content:center;background:rgba(226,100,79,.10)}
+.album .cell.err .pct{position:static;color:var(--danger);font-size:11px}
+
+/* 语音 */
+.voice{display:flex;align-items:center;gap:11px;min-width:158px;padding:1px 0}
+.voice .vbtn{width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.13);display:flex;align-items:center;justify-content:center;flex:0 0 auto;transition:background .15s}
+.voice .vbtn .ic{width:13px;height:13px}
+.voice .vbtn:active{background:rgba(255,255,255,.24)}
+.voice .wave{flex:1;height:22px;display:flex;align-items:center;gap:2.5px}
+.voice .wave i{flex:1;background:currentColor;opacity:.38;border-radius:2px;height:30%}
+.voice.playing .wave i{opacity:.9;animation:wv .9s ease-in-out infinite alternate}
+.voice .wave i:nth-child(2n){height:64%}
+.voice .wave i:nth-child(3n){height:94%}
+.voice .wave i:nth-child(5n){height:44%}
+@keyframes wv{from{transform:scaleY(.52)}to{transform:scaleY(1.12)}}
+.voice .vdur{position:static;font-size:12px;color:inherit;opacity:.62;
+  font-variant-numeric:tabular-nums;flex:0 0 auto}
+/* 绿气泡（自己发的）波形用深一档，白字上别糊成一片 */
+.dm-m.me .voice .vbtn,.msg.mine .voice .vbtn{background:rgba(0,0,0,.16)}
+
+/* 闪照方形占位气泡：群聊和私聊共用（私聊的文案更长，会折成两行，所以居中） */
+.flashcard{width:124px;height:124px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;
+  background:linear-gradient(155deg,#333b46,#222932);border:1px solid rgba(255,255,255,.075);
+  color:#dfe6f0;font-size:13px;letter-spacing:.5px;text-align:center;transition:transform .12s,background .15s}
+.flashcard .ic{width:23px;height:23px;opacity:.72}
+.flashcard:active{transform:scale(.965);background:linear-gradient(155deg,#3a4450,#252d37)}
+.flashcard.done{background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.05);color:var(--dim2);font-size:12px}
+.flashcard.done .ic{opacity:.42}
+.msg .body.fb{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}

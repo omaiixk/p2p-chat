@@ -1,0 +1,84 @@
+/* @module ui/sheet @deps - */
+/* ============ 弹层 ============ */
+.modal{position:fixed;inset:0;background:rgba(3,5,8,.66);display:none;align-items:flex-end;justify-content:center;z-index:60;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.modal.on{display:flex;animation:fadeIn .16s ease}
+/* 面板比可视区还高时（键盘顶上来最常见）贴底会把头部和把手挤出屏幕，
+   且浮层本身不滚，那段就永远够不着。tight 时改为顶部对齐并让浮层可滚。 */
+.modal.tight{align-items:flex-start;overflow-y:auto}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.modal .hint{font-size:12px;line-height:1.5;color:var(--dim);background:var(--surface2);
+  border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:2px 0 12px;word-break:break-word}
+.sheet{
+  width:100%;max-width:520px;background:var(--surface);
+  border-radius:24px 24px 0 0;border-top:1px solid var(--line2);
+  padding:16px 18px calc(18px + var(--sab));
+  max-height:calc(var(--vh) * .88);overflow-y:auto;
+  box-shadow:0 -24px 60px rgba(0,0,0,.5);
+  animation:slideUp .22s cubic-bezier(.22,1,.36,1);
+}
+@keyframes slideUp{from{transform:translateY(22px);opacity:.6}to{transform:translateY(0);opacity:1}}
+.sheet::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.16);margin:-4px auto 16px}
+/* 公告抽屉：横条换成能拽的把手，和设置面板同一套手感 */
+.sheet.nt::before{content:none}
+/* 带拖拽手柄（.set-grab）的面板，不要再画 ::before 那条——否则顶部两条横条叠在一起。
+   连接状态弹窗就是这个情况。 */
+.sheet:has(.set-grab)::before{content:none}
+/* ===== 外壳统一节奏：带把手的抽屉，顶部几何必须一致 =====
+   组件只能保证"结构一样"，不能保证"位置一样"——之前三个弹窗各自覆盖
+   padding-top / 把手 margin / 标题间距，横条于是上下错位。
+   现在这些值只在带把手的外壳上定义一次，各弹窗（.set / .nt）不再单独特判。 */
+.sheet:has(.set-grab){padding-top:0;transition:transform .18s ease,opacity .18s ease}
+.sheet:has(.set-grab) .set-grab{height:22px;margin:0}
+.sheet:has(.set-grab) h3{margin:0 0 16px}
+/* 设置面板：头尾钉住，只有中间滚；上下滑把手可以把整张收起 */
+.sheet.set{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.sheet.set::before{content:none}
+.set-grab{flex:0 0 auto;height:22px;display:flex;align-items:center;justify-content:center;
+  touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.set-grab i{width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.16);display:block}
+.set-hd{flex:0 0 auto;padding:0 18px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.set-hd h3{margin:0 0 16px}
+.set-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 18px 4px;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.set-ft{flex:0 0 auto;padding:10px 18px calc(10px + var(--sab));border-top:1px solid var(--line);background:var(--surface)}
+.sheet.set .set-ft .sbtn{margin-top:0}
+.sheet.set .set-ft .sbtn+.sbtn{margin-top:10px}
+.sheet h3{margin:0 0 18px;font-size:16px;font-weight:650}
+.sheet label{display:block;font-size:12.5px;color:var(--dim);margin-bottom:13px}
+.sheet label input,.sheet label textarea{margin-top:7px}
+.sheet code{background:var(--surface2);padding:1px 5px;border-radius:4px;font-size:11.5px;color:var(--acc)}
+.sheet .row{display:flex;gap:10px}
+.sheet .row>label{flex:1;min-width:0}
+.sheet .row.chk{display:flex;align-items:center;gap:10px;color:var(--txt);font-size:13.5px;margin-bottom:16px}
+.sheet .row.chk input{width:auto;height:auto;margin:0;transform:scale(1.15);flex:0 0 auto}
+.sheet .sbtn{width:100%;height:48px;border-radius:14px;background:#eef1f4;color:#0b0d11;font-weight:700;margin-top:6px;transition:transform .12s}
+.sheet .sbtn:active{transform:scale(.98);background:#dfe4e9}
+.sheet .sbtn.ghost{background:var(--surface2);color:var(--txt);border:1px solid var(--line);font-weight:500;margin-top:10px}
+
+/* 邀请二维码：白底是给扫码用的，别跟着主题走 */
+/* 扫码抽屉只保留自己的居中布局；顶部几何（padding-top、h3 间距）交给
+   .sheet:has(.set-grab) 那条统一规则。原来这里的 h3{margin:6px 0 16px}
+   是给手写把手补间距的，外壳统一后就是多余的 6px，正是导致它和另外三个
+   抽屉标题位置差 6px 的原因。 */
+.sheet.qr{align-items:center;text-align:center}
+.qr-wrap{width:236px;max-width:62vw;margin:0 auto 16px;padding:12px;border-radius:20px;background:#fff;
+  line-height:0;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+#qrCanvas{width:100%;height:auto;display:block}
+#qrCanvas[hidden]{display:none}
+.qr-code{margin:14px 0 6px;font-size:25px;font-weight:750;letter-spacing:5px;
+  font-variant-numeric:tabular-nums;color:var(--txt);padding-left:5px}
+.qr-hint{margin:0 6px 16px;font-size:12px;line-height:1.6;color:var(--dim)}
+
+
+/* ============ 闪照 ============ */
+#flashLayer{position:fixed;inset:0;background:#000;display:none;z-index:80;align-items:center;justify-content:center;flex-direction:column;transition:filter .18s;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
+#flashLayer.on{display:flex}
+#flashLayer.hide{filter:blur(30px) brightness(.18)}
+#flashCanvas{max-width:100%;max-height:calc(var(--vh) * .82);display:block;opacity:0;transition:opacity .06s}
+#flashLayer.show #flashCanvas{opacity:1}
+#flashHold{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#7b8493;font-size:13px;letter-spacing:.6px;pointer-events:none}
+#flashHold .ic{width:30px;height:30px;opacity:.55}
+#flashLayer.show #flashHold{display:none}
+#flashHint{position:absolute;bottom:calc(30px + var(--sab));color:#8b93a1;font-size:12px;z-index:2;letter-spacing:.3px;opacity:0;transition:opacity .1s}
+#flashLayer.show #flashHint{opacity:1}

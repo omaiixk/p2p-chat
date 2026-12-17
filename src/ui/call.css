@@ -1,0 +1,100 @@
+/* @module ui/call @deps - */
+/* ================= 一对一通话 =================
+   全屏浮层，盖在私聊之上。对方画面铺满，自己小窗固定右上（不做拖拽，避免和手势守卫打架）。 */
+#callPane{position:fixed;inset:0;z-index:80;display:none;flex-direction:column;background:#000;
+  padding-top:var(--sat);padding-bottom:var(--sab)}
+#callPane.on{display:flex}
+#callRemote{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+#callWait{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:14px;background:radial-gradient(80% 60% at 50% 35%,rgba(52,211,176,.10),rgba(0,0,0,0) 70%),#05070a}
+#callWait[hidden]{display:none}
+#callAvatar{width:88px;height:88px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:30px;font-weight:600;color:#fff;background:hsl(170 42% 32%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+#callWho{font-size:19px;font-weight:600;letter-spacing:.4px}
+#callState{font-size:13px;color:var(--dim)}
+#callErr{max-width:min(320px,82vw);font-size:11.5px;line-height:1.5;color:#ff9b8e;text-align:center;word-break:break-word}
+#callTime{font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+#callLocal{position:absolute;right:14px;top:calc(var(--sat) + 18px);width:104px;height:150px;object-fit:cover;
+  border-radius:14px;background:#111;z-index:3;box-shadow:0 6px 24px rgba(0,0,0,.5);border:1px solid var(--line)}
+#callLocal[hidden]{display:none}
+#callCtrl{position:absolute;left:0;right:0;bottom:calc(26px + var(--sab));z-index:4;
+  display:flex;align-items:center;justify-content:center;gap:26px}
+#callCtrl button{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--txt)}
+/* 必须跟在上面那条之后：它的特异性高过 UA 的 [hidden]，不加这条的话
+   "接听/静音/翻转"在该隐藏时照样占位显示，通话中多出一颗按钮。 */
+#callPane [hidden]{display:none!important}
+#callTop{position:absolute;left:0;right:0;top:0;z-index:2;display:flex;flex-direction:column;align-items:center;
+  gap:4px;padding:calc(var(--sat) + 16px) 20px 34px;color:#fff;text-align:center;
+  background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,0));pointer-events:none}
+#callTop b{font-size:15px;font-weight:600;letter-spacing:.3px}
+#callTop span{font-size:12.5px;color:rgba(255,255,255,.75);font-variant-numeric:tabular-nums}
+#callCtrl .cb{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.13);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid rgba(255,255,255,.16);transition:transform .12s,background .15s}
+#callCtrl .cb:active{transform:scale(.93)}
+#callCtrl .cb .ic{width:24px;height:24px}
+#callCtrl button.off .cb{background:var(--acc);color:var(--acc-ink)}
+#callCtrl .end .cb{background:#e2483d;border:0;color:#fff}
+#callHang .cb .ic{transform:rotate(45deg)}
+#callCtrl .accept .cb{background:#34d399;border:0;color:#04140f}
+#callCtrl[hidden]{display:none}
+.dm-call{width:34px;height:34px;flex:0 0 auto;border-radius:11px;display:grid;place-items:center;
+  border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--txt)}
+.dm-call .ic{width:18px;height:18px;stroke-width:1.9}
+.dm-call:active{background:var(--surface3)}
+/* 切换角标：只在"还有别人在跟我聊"的时候出现 */
+.dm-swap{position:relative}
+.dm-swap .dm-cnt{position:absolute;top:-3px;right:-3px;min-width:15px;height:15px;padding:0 4px;
+  border-radius:999px;background:#2dbf98;color:#04231b;font-size:9.5px;font-weight:700;
+  font-style:normal;line-height:15px;text-align:center;box-shadow:0 0 0 2px var(--bg,#0a0c0f)}
+/* 会话列表：底部抽屉，盖在私聊面板之上 */
+#dmSwitch{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;justify-content:flex-end}
+#dmSwitch[hidden]{display:none}
+.dm-sw-mask{position:absolute;inset:0;background:rgba(0,0,0,.5)}
+.dm-sw-box{position:relative;max-height:62vh;display:flex;flex-direction:column;
+  background:var(--surface,#12161b);border-radius:16px 16px 0 0;
+  border-top:1px solid var(--line);padding-bottom:max(env(safe-area-inset-bottom),8px);
+  animation:dmSwUp .18s ease-out}
+@keyframes dmSwUp{from{transform:translateY(14px);opacity:.6}to{transform:none;opacity:1}}
+.dm-sw-box::before{content:"";display:block;width:36px;height:4px;margin:8px auto 0;
+  border-radius:999px;background:rgba(255,255,255,.16)}
+.dm-sw-hd{padding:10px 16px 4px;font-size:11.5px;color:var(--dim2);letter-spacing:.3px}
+#dmSwList{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 8px 10px}
+.dm-sw-i{display:flex;align-items:center;gap:9px;width:100%;padding:10px;border:0;border-radius:11px;
+  background:none;color:var(--txt);font-size:13.5px;text-align:left;cursor:pointer;font-family:inherit}
+.dm-sw-i:active{background:rgba(255,255,255,.06)}
+.dm-sw-i.on{background:rgba(45,212,164,.1)}
+.dm-sw-i .st{width:6px;height:6px;border-radius:50%;flex:0 0 auto;background:#5b6673}
+.dm-sw-i .st.on{background:#2dbf98}
+.dm-sw-i .nm{flex:0 0 auto;font-weight:600;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dm-sw-i .pv{flex:1;min-width:0;color:var(--dim2);font-size:11.5px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.dm-sw-i .n{flex:0 0 auto;font-style:normal;padding:1px 6px;border-radius:999px;
+  background:rgba(45,212,164,.22);color:#b9ffe9;font-size:10.5px}
+/* 私聊输入行复用 #composer 的共用外壳；这里只保留“发送 / + 互斥”的私有状态。 */
+.dm-in #dmSend{display:none}
+.dm-in.has-text #dmSend{display:flex}
+.dm-in.has-text #dmPlus{display:none}
+.ginfo{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--dim);text-align:left;
+  background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:12px;padding:10px 12px;word-break:break-word}
+.ginfo[hidden]{display:none!important}
+.gback{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:9px 9px 9px 13px;
+  border-radius:12px;border:1px solid rgba(45,212,164,.28);background:rgba(45,212,164,.07);text-align:left}
+.gback[hidden]{display:none!important}
+.gback .gbl{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.gback .gbl b{font-size:13px;font-weight:600;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gback .gbl b span{font-variant-numeric:tabular-nums;letter-spacing:.06em;color:var(--acc)}
+/* 主界面和浮层要压着键盘上沿，所以贴着"可视视口"走；
+   首页例外——它是一整张满屏页面，键盘弹起时让 iOS 自己把页面顶上去（原生手感，也不会卡在半截）。 */
+#app,.modal,#dmPane{top:var(--vvt);bottom:auto;height:var(--vh)}
+.gback .gbl i{font-style:normal;font-size:11.5px;color:var(--dim2)}
+.gback #btnRejoin{flex:none;height:32px;padding:0 13px;border-radius:9px;border:0;
+  background:var(--acc);color:var(--acc-ink);font-size:12.5px;font-weight:600;font-family:inherit}
+.gback #btnRejoin:active{transform:scale(.97)}
+.gback .gbx{flex:none;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:8px;
+  background:transparent;color:var(--dim2)}
+.gback .gbx .ic{width:13px;height:13px}
+.ghostbtn{width:100%;height:42px;border-radius:12px;border:1px solid var(--line);
+  background:var(--surface2);color:var(--txt);font-size:13.5px;font-family:inherit;font-weight:500;
+  transition:transform .12s,background .15s;margin-bottom:10px}
+.ghostbtn:active{transform:scale(.985);background:var(--surface3)}

@@ -1,0 +1,89 @@
+/* @module css/adapt @deps - */
+/* ============ 移动端细化 ============ */
+/* 系统长按菜单、文本选中、图片拖拽一律关掉，长按交互全部自定义 */
+html,body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+input,textarea{-webkit-user-select:text;user-select:text}
+img{-webkit-user-drag:none;user-drag:none}
+.pic,.vid{max-height:min(44vh,340px)}
+
+/* 小屏（iPhone SE / 窄安卓） */
+@media (max-width:375px){
+  .chat-bubble{font-size:14.5px;padding:8px 12px}
+  .msg .stack{max-width:calc(100% - 42px)}
+  .msg .av{width:28px;height:28px;font-size:12px}
+  .cbtn{width:39px;height:39px}
+  .cbtn .ic{width:19px;height:19px}
+  .voice{min-width:140px}
+}
+/* 横屏矮屏 */
+@media (orientation:landscape) and (max-height:520px){
+  .pic,.vid{max-height:calc(var(--vh) * .62)}
+  #gate{padding-top:calc(14px + var(--sat));padding-bottom:calc(14px + var(--sab))}
+  .logo{width:52px;height:52px;border-radius:17px;margin-bottom:12px}
+  h1{font-size:20px}
+  .sub{margin-bottom:16px}
+  #flashTop{padding-top:calc(6px + var(--sat))}
+}
+/* ============ 桌面（≥900px） ============
+   之前整站只有移动端断点，1440 的屏幕上就是把 350px 的一条竖列摆在正中，四周一大片空。
+   这里补一套桌面尺度：首页仍是居中窄列（和 ohoo 那种"一句话 + 一个按钮"的落地页同一个思路，
+   窄列本身不拉宽，否则一屏全是字反而没重点），只把字号、留白、卡片高度按桌面放大；
+   聊天页把消息列收进 820px，避免一行文字横跨整个屏幕。 */
+@media (min-width:900px){
+  #gate{padding:44px 40px}
+  .gwrap{max-width:400px}
+  .logo{width:82px;height:82px;border-radius:26px;margin-bottom:24px}
+  .logo svg{width:42px;height:42px}
+  h1{font-size:31px;margin-bottom:9px}
+  .sub{font-size:14.5px;margin-bottom:32px}
+  .gwrap input{height:52px;border-radius:15px}
+  .modes{gap:12px;margin-top:4px}
+  .mode{padding:15px 17px;border-radius:18px;gap:14px}
+  .mode .mi{width:42px;height:42px;border-radius:13px}
+  .mode .mt b{font-size:15.5px}
+  .mode .mt i{font-size:12px}
+  .link{font-size:12.5px}
+  .go{height:54px;font-size:16px}
+}
+@media (min-width:1000px){
+  :root{--col:820px}
+  /* 群聊与私聊共用同一套桌面列宽规则，避免私聊在宽屏突然铺满。 */
+  #list,#dmList{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
+  #composer,.dm-in{padding-left:max(12px,calc((100% - var(--col))/2));padding-right:max(12px,calc((100% - var(--col))/2))}
+  #tray,#dmTray{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
+  header,.dm-hd{padding-left:max(14px,calc((100% - var(--col))/2));padding-right:max(14px,calc((100% - var(--col))/2))}
+  #pin{left:max(calc(var(--rail) + 12px),calc(var(--rail) + (100% - var(--rail) - var(--col))/2));
+       right:max(12px,calc((100% - var(--rail) - var(--col))/2))}
+}
+@media (min-width:1100px){
+  :root{--rail:76px}
+  /* 桌面这几个动作已经在左栏里了，顶栏只留"这是哪个房间 + 连得怎么样"，
+     和 ins 会话头部一样：左边标题，右边最多一两个动作。 */
+  header .hbtn{display:none}
+}
+/* iOS */
+html.ios header{padding-top:calc(8px + var(--sat))}
+html.ios #composer{padding-bottom:calc(2px + var(--sab))}
+html.ios #list{padding-bottom:18px}
+/* Android */
+html.android .cbtn:active,html.android .hbtn:active{background:var(--surface3)}
+
+/* ============ 长按气泡菜单（对齐 IM 习惯，替代底部抽屉） ============ */
+#menuMask{position:fixed;inset:0;z-index:70;display:none}
+#menuMask.on{display:block}
+#menu{
+  position:fixed;z-index:71;display:none;padding:5px;min-width:126px;
+  background:#242b35;border:1px solid rgba(255,255,255,.1);border-radius:14px;
+  box-shadow:0 18px 44px rgba(0,0,0,.58),0 2px 8px rgba(0,0,0,.4);
+  transform-origin:var(--ox,50%) var(--oy,100%);
+}
+#menu.on{display:block;animation:menuIn .13s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes menuIn{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:scale(1)}}
+#menu button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 13px;border-radius:10px;font-size:14.5px;color:var(--txt);white-space:nowrap}
+#menu button:active{background:rgba(255,255,255,.08)}
+#menu button.danger{color:var(--danger)}
+#menu button[disabled]{opacity:.4;pointer-events:none}
+#menu .ic{width:17px;height:17px;opacity:.9}
+#menu .arrow{position:absolute;width:11px;height:11px;background:#242b35;transform:rotate(45deg);left:var(--ax,50%);margin-left:-6px}
+#menu:not(.below) .arrow{bottom:-6px;border-right:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
+#menu.below .arrow{top:-6px;border-left:1px solid rgba(255,255,255,.1);border-top:1px solid rgba(255,255,255,.1)}

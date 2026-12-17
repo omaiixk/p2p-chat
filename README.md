@@ -100,13 +100,29 @@ node build.js --probe  # → _probe/index.html 线上 E2E，带 noindex
 | `index.dev.html` | 有（localhost / `?devtools=1`） | 跳过 | 本地开发、自动化 |
 | `_probe/index.html` | 同上 | 跳过 | 线上跑 E2E，测完删 |
 
-`src/` 下是已经拆出来的模块，构建时按文件头 `@module` / `@deps` 声明的依赖顺序拼到源码的 `@app` 占位处，拼完仍处在同一个 `<script>` 作用域里，业务调用点一行都不用改：
+`src/` 下是已经拆出来的模块，构建时拼回 `index.src.html` 的两个占位处——`@style`（样式）和 `@app`（脚本）。拼完仍处在同一个 `<script>` 作用域里，业务调用点一行都不用改。
 
 ```
-src/ui/sheet.js      底部抽屉外壳：设置 / 连接状态 / 群公告共用
-src/ui/composer.js   输入行 + 附件托盘：群聊和私聊共用（自动高度、发送键亮暗、托盘开合与渲染）
-src/ui/recorder.js   录音：麦克风键、计时条、60 秒上限、码率、提示文案两边共用
+src/css/base.css      变量 / reset / 字体 / 滚动条 / 图标
+src/css/login.css     首页：进房、建房、邀请
+src/css/shell.css     房间壳、磨砂顶栏、公告、简报、列表
+src/css/msg.css       消息气泡、媒体壳、宫格、语音、闪照
+src/css/adapt.css     移动端细化 / 桌面断点 / 长按菜单
+src/ui/composer.css   输入行 + 附件托盘
+src/ui/sheet.css      抽屉外壳、设置项、弹层遮罩
+src/ui/preview.css    图片查看器
+src/ui/editor.css     裁剪 + 马赛克编辑器
+src/ui/call.css       一对一通话
+
+src/ui/sheet.js       底部抽屉外壳：设置 / 连接状态 / 群公告共用
+src/ui/composer.js    输入行 + 附件托盘：群聊和私聊共用（自动高度、发送键亮暗、托盘开合与渲染）
+src/ui/recorder.js    录音：麦克风键、计时条、60 秒上限、码率、提示文案两边共用
+src/ui/bubble.js      气泡里的媒体节点：图片 / 视频 / 语音 / 文件卡
 ```
+
+**JS 模块**按 `@module` / `@deps` 做拓扑排序。注意模块被拼在源码中段，宿主里更早的调用点已经执行过了，所以模块顶层**不能有立即求值的容器变量**（`var X = []` 这种），必须顶层只声明、首次用到时惰性初始化——这条踩过两次。
+
+**CSS 模块**共用同一套 `@module` 头，但**不走依赖排序**：层叠顺序就是语义，重排等于改样式。顺序写死在 `build.js` 的 `CSS_ORDER` 里，少一个多一个都直接报错。加组件时把新的 css 模块名插到它该在的位置，改完 `node build.js && git diff index.html` 自查——样式拆分阶段要求产物逐字节不变。
 
 发布构建会**断言**产物里不含 `__p2p` / `__guard` / `DEV_TOOLS`，漏一处就退出非零，`push.sh` 也会先跑这一步再推。`index.dev.html` 和 `_probe/` 都在 `.gitignore` 里，不会进仓库。
 

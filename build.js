@@ -116,6 +116,63 @@ function assembleSrc() {
   return out.join('\n\n');
 }
 
+/* ================= 样式表模块拼接 =================
+ * src/ 下的 .css 和 .js 共用同一套 @module 文件头，但**不走依赖拓扑**：
+ * CSS 的层叠顺序就是语义，重排等于改样式。所以顺序写死在 CSS_ORDER 里，
+ * 少一个、多一个都直接报错，不靠人记。
+ *
+ * 顺序 = index.src.html 里 <style> 原来的书写顺序（按界面自上而下）。
+ * 新增组件时：在 src 下写 xxx.css，再把模块名插进 CSS_ORDER 的合适位置。
+ *
+ * 硬约束：拼接结果必须和拆分前逐字节相同（@module 头行会被剥掉），
+ * 否则等于偷偷改了样式。改完用 `node build.js && git diff index.html` 自查。
+ */
+const CSS_ORDER = [
+  'css/base',      // 变量 / reset / 字体 / 滚动条 / 图标
+  'css/login',     // 首页：进房、建房、邀请
+  'css/shell',     // 房间壳、磨砂顶栏、公告、简报、列表
+  'css/msg',       // 消息气泡、媒体壳、宫格、语音、闪照
+  'ui/composer',   // 输入行 + 附件托盘
+  'ui/sheet',      // 抽屉外壳、设置项、弹层遮罩
+  'ui/preview',    // 图片查看器
+  'css/adapt',     // 移动端细化 / 桌面断点 / 长按菜单
+  'ui/editor',     // 裁剪 + 马赛克编辑器
+  'ui/call',       // 一对一通话
+];
+
+function collectCss() {
+  const dir = path.join(ROOT, 'src');
+  if (!fs.existsSync(dir)) return new Map();
+  const mods = new Map();
+  (function walk(d) {
+    for (const f of fs.readdirSync(d)) {
+      const p = path.join(d, f);
+      if (fs.statSync(p).isDirectory()) { walk(p); continue; }
+      if (!f.endsWith('.css')) continue;
+      const code = fs.readFileSync(p, 'utf8');
+      const rel = path.relative(ROOT, p);
+      /* 头部声明连同它后面那一个换行一起剥掉，产物里不留构建痕迹 */
+      const m = /^\s*\/\*\s*@module\s+([\w/-]+)(?:\s+@deps\s+([^*\n]*))?\*\/\r?\n?/.exec(code);
+      if (!m) throw new Error(`${rel} 缺少 @module 声明（须在文件最开头，单行）`);
+      const name = m[1];
+      if (mods.has(name)) throw new Error(`CSS 模块重名：${name}（${rel} 与 ${mods.get(name).file}）`);
+      mods.set(name, { code: code.slice(m[0].length), file: rel });
+    }
+  })(dir);
+  return mods;
+}
+
+function assembleCss() {
+  const mods = collectCss();
+  if (!mods.size) return '';
+  const unknown = [...mods.keys()].filter((k) => !CSS_ORDER.includes(k));
+  if (unknown.length) throw new Error('CSS 模块没写进 CSS_ORDER：' + unknown.join(', '));
+  const absent = CSS_ORDER.filter((k) => !mods.has(k));
+  if (absent.length) throw new Error('CSS_ORDER 里的模块找不到文件：' + absent.join(', '));
+  /* 不 trim、不重排：每段之间补回原来的那一个换行 */
+  return CSS_ORDER.map((k) => mods.get(k).code).join('\n');
+}
+
 /* 内联进 <script> 前必须转义闭合标签，否则 JS 里一个 </script 字符串就能把页面截断 */
 function safeInline(js) {
   return js.replace(/<\/(script)/gi, '<\\/$1');
@@ -132,6 +189,11 @@ function build(mode) {
     throw new Error('index.src.html 里找不到 /* @app */ 占位');
   }
   html = html.replace('/* @app */', () => safeInline(assembleSrc()));
+
+  if (!html.includes('/* @style */')) {
+    throw new Error('index.src.html 里找不到 /* @style */ 占位');
+  }
+  html = html.replace('/* @style */', () => assembleCss());
 
   if (mode === 'prod') {
     html = strip(html, 'devtools');

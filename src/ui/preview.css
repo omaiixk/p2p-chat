@@ -1,0 +1,71 @@
+/* @module ui/preview @deps - */
+/* ============ 预览 ============ */
+#preview{position:fixed;inset:0;background:#000;display:none;z-index:70;align-items:center;justify-content:center;overflow:hidden}
+#preview.on{display:flex}
+.pv-stage{position:relative;width:100%;height:100%;overflow:hidden;touch-action:none}
+/* 一整条横向轨道，一张一屏；跟手时直接推 transform，松手才上过渡 */
+.pv-track{position:absolute;inset:0;display:flex;height:100%;will-change:transform}
+.pv-track.anim{transition:transform .32s cubic-bezier(.22,.7,.3,1)}
+.pv-slide{position:relative;flex:0 0 100%;width:100%;height:100%;overflow:hidden}
+/* 每页两层：底层常显，上层只在换清晰度时淡入 */
+.pv-slide img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
+  will-change:transform;transform-origin:50% 50%;-webkit-user-drag:none;user-select:none;
+  -webkit-user-select:none;-webkit-touch-callout:none}
+.pv-slide img.pv-ghost{z-index:2;opacity:0;transition:opacity .28s ease;pointer-events:none}
+.pv-slide img.pv-ghost.on{opacity:1}
+#preview .cl{position:absolute;top:calc(14px + var(--sat));right:calc(16px + var(--sar));width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center;z-index:6}
+#pvTip{position:absolute;left:50%;bottom:calc(34px + var(--sab));transform:translateX(-50%);
+  font-size:12px;line-height:1;color:#dfe6ef;background:rgba(255,255,255,.12);backdrop-filter:blur(8px);
+  padding:8px 14px;border-radius:999px;opacity:0;transition:opacity .18s;pointer-events:none;white-space:nowrap;z-index:6}
+#pvTip.on{opacity:1}
+#pvTip.bad{color:#ffc9c9;background:rgba(255,90,90,.16)}
+/* 预览底部：中清看够了，想看真·原图时按这个 */
+#pvFull{position:absolute;left:50%;bottom:calc(74px + var(--sab));transform:translateX(-50%);
+  padding:10px 20px;border-radius:999px;font-size:13px;color:#fff;
+  background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.24);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .12s;z-index:6}
+#pvFull:active{transform:translateX(-50%) scale(.95)}
+/* 消息里的图换清晰档时轻轻化一下，避免"啪"地换一张 */
+@keyframes hdIn{from{opacity:.35}to{opacity:1}}
+.hd-in{animation:hdIn .34s ease}
+#pvFull[hidden]{display:none}
+/* 预览里的左右切换：相册有第二张才出现 */
+.pv-nav{position:absolute;top:50%;width:54px;height:92px;margin-top:-46px;border:0;padding:0;
+  background:none;display:flex;align-items:center;justify-content:center;z-index:6;color:#fff;
+  /* 双层投影：白箭头压在亮色照片上也能看清，又不用加一个圆底 */
+  filter:drop-shadow(0 0 1px rgba(0,0,0,.85)) drop-shadow(0 0 7px rgba(0,0,0,.55));
+  transition:opacity .18s,transform .18s;-webkit-tap-highlight-color:transparent}
+.pv-nav::before{content:"";width:11px;height:11px;border-left:2px solid rgba(255,255,255,.92);
+  border-bottom:2px solid rgba(255,255,255,.92);border-radius:1px}
+.pv-nav.prev{left:7px}
+.pv-nav.next{right:7px}
+.pv-nav.prev::before{transform:rotate(45deg);margin-left:5px}
+.pv-nav.next::before{transform:rotate(-135deg);margin-right:5px}
+.pv-nav:active{opacity:.55}
+.pv-nav[hidden]{display:none}
+/* 手指一动就把箭头和计数让开，松手再回来 */
+#preview.drag .pv-nav,#preview.drag #pvCount{opacity:0}
+#pvCount{transition:opacity .16s}
+#pvCount{position:absolute;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);
+  font-size:12px;letter-spacing:.6px;color:rgba(255,255,255,.82);z-index:6;pointer-events:none;
+  text-shadow:0 1px 4px rgba(0,0,0,.6);font-variant-numeric:tabular-nums}
+/* 简报里的媒体占位：只说明"这里有过一个"，刻意做得点不开 */
+.msg.ph-only{cursor:default}
+.msg.ph-only .body .ghost{width:148px;height:92px;border:1px dashed rgba(255,255,255,.2);border-radius:13px;
+  background:rgba(255,255,255,.025);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:3px;color:var(--dim2);font-size:11px;letter-spacing:.2px;-webkit-user-select:none;user-select:none}
+.msg.ph-only .body .ghost b{font-size:12.5px;font-weight:600;color:#93a0b1}
+.pic-wrap{position:relative;display:inline-block;line-height:0}
+.album .cell{position:relative}
+/* 本机回填的历史：一眼能看出"这不是刚发生的事" */
+#list .msg.hist{opacity:.72}
+#list .hist-tip{margin:10px 0 14px;padding-bottom:12px;border-bottom:1px dashed rgba(255,255,255,.12);line-height:1.5}
+
+#toast{
+  position:fixed;left:50%;bottom:92px;transform:translate(-50%,12px) scale(.97);
+  background:rgba(31,36,45,.97);border:1px solid var(--line2);color:var(--txt);
+  padding:11px 19px;border-radius:13px;font-size:13.5px;opacity:0;pointer-events:none;
+  transition:opacity .2s,transform .2s;z-index:99;max-width:88vw;text-align:center;
+  box-shadow:0 10px 30px rgba(0,0,0,.4);
+}
+#toast.on{opacity:1;transform:translate(-50%,0) scale(1)}

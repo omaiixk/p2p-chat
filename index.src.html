@@ -305,6 +305,12 @@
   </div>
   <!-- 对方闭麦：只挂一个角标，别盖住画面 -->
   <div id="callPeerFlag" hidden><svg class="ic"><use href="#i-mic-off"/></svg><span>对方已静音</span></div>
+  <!-- 默认打码：发出去的本来就是糊的，不是本地盖一层。两边都点"看清"才换成原始画面。
+       这一层可点，等于按控制栏那颗按钮——对着糊画面找按钮的人不会先想到底下那排。 -->
+  <div id="callBlurTip" hidden role="button" tabindex="0">
+    <svg class="ic"><use href="#i-mosaic"/></svg>
+    <span data-dyn>画面已模糊 · 点一下看清</span>
+  </div>
   <div id="callWait">
     <div id="callAvatar">·</div>
     <b data-dyn id="callWho">对方</b>
@@ -319,6 +325,7 @@
   <div id="callCtrl">
     <button type="button" id="callMute" hidden><span class="cb"><svg class="ic"><use href="#i-mic"/></svg></span><span data-dyn>静音</span></button>
     <button type="button" id="callCam" hidden><span class="cb"><svg class="ic"><use href="#i-video"/></svg></span><span data-dyn>摄像头</span></button>
+    <button type="button" id="callBlur" hidden><span class="cb"><svg class="ic"><use href="#i-mosaic"/></svg></span><span data-dyn>看清</span></button>
     <button type="button" class="end" id="callHang"><span class="cb"><svg class="ic"><use href="#i-plus"/></svg></span><span data-dyn id="callHangTxt">取消</span></button>
     <button type="button" class="accept" id="callAccept" hidden><span class="cb"><svg class="ic"><use href="#i-video"/></svg></span><span data-dyn>接听</span></button>
     <button type="button" id="callFlip" hidden><span class="cb"><svg class="ic"><use href="#i-refresh"/></svg></span><span data-dyn>翻转</span></button>
@@ -613,6 +620,11 @@ function TR(s) {
     ,"摄像头已关闭": "Camera off"
     ,"先打开摄像头再翻转": "Turn the camera on before flipping"
     ,"未知原因": "unknown reason"
+    ,"看清": "Clear"
+    ,"模糊": "Blur"
+    ,"等对方": "Waiting"
+    ,"画面已模糊 · 点一下看清": "Blurred — tap to see clearly"
+    ,"等对方也点看清": "Waiting for them to agree"
     
   };
   for (var k in add) if (L.en[k] === undefined) L.en[k] = add[k];

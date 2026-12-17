@@ -26,6 +26,7 @@ if (DEV_TOOLS) {
     window.__callTo = function (uid) { dmOpen(uid); callBindRoom(); callStart(); };
     window.__callAnswer = function () { callBindRoom(); callAccept(); };
     window.__callHang = function () { callEnd('', true); };
+    window.__blurToggle = function () { callBlurToggle(); };   /* 打码：点一次=我要看清，两边都点才换轨 */
     window.__probe = function () { return { ready: true, href: location.href }; };
     window.__turn = { read: turnRead, servers: turnServers, probe: netProbe };   /* TURN 设置项：E2E 要能读到落盘后的样子 */
     window.__t = { push: pushVideoTo,

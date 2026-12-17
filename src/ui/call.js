@@ -9,14 +9,20 @@ var CALL = {
   uid: '', role: '', stream: null,
   muted: false, camOff: false, facing: 'user', since: 0, gotRemote: false, flipping: false,
   peerMuted: false, peerCamOff: false,   /* 对方报过来的状态，只用来画 UI */
+  /* 默认打码：blurOn 是"我这一路发出去的是糊的"；blurMine / blurPeer 是两边各自的"我要看清"意向，
+     两个都点了才真的换轨。任何一方撤回，画面立刻回到糊。 */
+  blurOn: true, blurMine: false, blurPeer: false,
+  blurTrack: null, blurStop: null, blurPause: null, blurResume: null, blurSrcEl: null,
+  pushed: null,          /* 真正交给 Trystero 的流，可能含 canvas 轨；removeStream 要用它 */
   timer: null, tick: null
 };
 var callPaneEl = $('#callPane'), callRemoteEl = $('#callRemote'), callLocalEl = $('#callLocal'),
     callWaitEl = $('#callWait'), callStateEl = $('#callState'), callErrEl = $('#callErr'), callTimeEl = $('#callTime'),
     callWhoEl = $('#callWho'), callAvatarEl = $('#callAvatar'),
-    callMuteBtn = $('#callMute'), callCamBtn = $('#callCam'), callFlipBtn = $('#callFlip'),
+    callMuteBtn = $('#callMute'), callCamBtn = $('#callCam'), callBlurBtn = $('#callBlur'), callFlipBtn = $('#callFlip'),
     callAcceptBtn = $('#callAccept'), callHangTxt = $('#callHangTxt'),
     callSelfOffEl = $('#callSelfOff'), callRemoteOffEl = $('#callRemoteOff'),
+    callBlurTipEl = $('#callBlurTip'),
     callRemAvEl = $('#callRemAv'), callPeerFlagEl = $('#callPeerFlag');
 
 /* 按钮的图标和字跟着状态走，别在 onclick 里各写一份——挂断后忘了复位，
@@ -39,6 +45,11 @@ function callPaintBtns() {
   callCamBtn.classList.toggle('off', CALL.camOff);
   callBtnIcon(callCamBtn, CALL.camOff ? '#i-video-off' : '#i-video');
   callBtnText(callCamBtn, CALL.camOff ? '已关闭' : '摄像头');
+  /* 打码按钮：糊着的时候是"看清"，点过还没等到对方就写"等对方"，
+     已经清晰了就是"模糊"（按一下重新糊上） */
+  callBlurBtn.classList.toggle('off', !CALL.blurOn);
+  callBtnIcon(callBlurBtn, CALL.blurOn ? '#i-mosaic' : '#i-video');
+  callBtnText(callBlurBtn, !CALL.blurOn ? '模糊' : (CALL.blurMine ? '等对方' : '看清'));
 }
 
 function callName(uid) {
@@ -55,6 +66,7 @@ function callUI() {
   callSelfOffEl.hidden = true;
   callRemoteOffEl.hidden = true;
   callPeerFlagEl.hidden = true;
+  callBlurTipEl.hidden = true;
   if (!on) {
     callErrEl.hidden = true;
     callErrEl.textContent = '';
@@ -67,6 +79,8 @@ function callUI() {
   callAcceptBtn.hidden = !ringing;
   callMuteBtn.hidden = !active;
   callCamBtn.hidden = !active;
+  /* 摄像头关着的时候画面本来就是黑的，打码这件事没有意义，按钮一起收掉 */
+  callBlurBtn.hidden = !(active && !CALL.camOff);
   callFlipBtn.hidden = !active;
   callHangTxt.textContent = TR(active ? '挂断' : ringing ? '拒绝' : '取消');
   callStateEl.textContent = active ? TR('通话中') :
@@ -74,6 +88,13 @@ function callUI() {
   /* 只有真的拿到对方画面才撤掉等待层，否则一直显示状态，不留黑屏 */
   callWaitEl.hidden = active && CALL.gotRemote;
   callTimeEl.hidden = !active;
+  /* 打码提示只盖真正的画面：得等到对方画面、得还糊着、摄像头得开着 */
+  var blurTip = active && CALL.gotRemote && CALL.blurOn && !CALL.camOff;
+  callBlurTipEl.hidden = !blurTip;
+  if (blurTip) {
+    var bspan = callBlurTipEl.querySelector('span');
+    if (bspan) bspan.textContent = TR(CALL.blurMine ? '等对方也点看清' : '画面已模糊 · 点一下看清');
+  }
   /* 自己关了摄像头：小窗换成牌子，别留一块证明不了任何事的黑 */
   callLocalEl.hidden = !CALL.stream || CALL.camOff;
   callSelfOffEl.hidden = !(CALL.stream && CALL.camOff);
@@ -205,13 +226,170 @@ function callMediaRetry() {
   return attempt();
 }
 
+/* ================= 默认打码 =================
+   要点：糊的是"发出去的那条流"，不是本地盖一层 CSS——盖 CSS 对方拿到的还是原画。
+   所以必须在编码前换掉画面：隐藏 video + canvas 重新出帧，再把这条 canvas 轨推给对方。
+   不用 ctx.filter='blur()'：Safari 的 CanvasRenderingContext2D.filter 长期不支持，
+   写了也是静默失效、画出来照样清楚。用"缩到很小再放大"的马赛克，纯 drawImage 缩放，
+   全平台一致。两边都点"看清"才 replaceTrack 换回摄像头原轨，清晰态零额外开销。 */
+var BLUR_BLOCK = 18;   /* 每格约 1/18 画面宽：640 宽下 35px 一格，认得出轮廓、认不出细节 */
+var BLUR_FPS = 12;     /* 糊的画面不需要 30 帧，手机上是实打实的电费和温度 */
+
+function callBlurMake() {
+  if (!CALL.stream) return null;
+  if (CALL.blurTrack) return CALL.blurTrack;
+  var src = CALL.stream.getVideoTracks()[0];
+  if (!src) return null;
+  var set = {};
+  try { set = src.getSettings ? src.getSettings() : {}; } catch (e) {}
+  var W = Math.round(set.width || 480), H = Math.round(set.height || 360);
+  /* 画布尽量跟源同尺寸：replaceTrack 换到尺寸不同的轨道，Safari 可能重协商甚至黑一帧。
+     上限压到 720p——手机前置一般也就这个数，再大只是多烧 GPU。 */
+  if (W > 1280) { H = Math.round(H * 1280 / W); W = 1280; }
+  if (H > 720) { W = Math.round(W * 720 / H); H = 720; }
+  W = Math.max(160, W); H = Math.max(120, H);
+
+  var v = document.createElement('video');
+  v.muted = true; v.autoplay = true; v.playsInline = true;
+  v.setAttribute('playsinline', '');
+  v.setAttribute('webkit-playsinline', '');
+  v.srcObject = new MediaStream([src]);
+
+  var c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  var ctx = c.getContext('2d');
+  var sw = Math.max(8, Math.round(W / BLUR_BLOCK)), sh = Math.max(8, Math.round(H / BLUR_BLOCK));
+  var small = document.createElement('canvas');
+  small.width = sw; small.height = sh;
+  var sctx = small.getContext('2d');
+  sctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingEnabled = false;   /* 放大时保持块状，别糊成一片 */
+
+  var raf = 0, dead = false, last = 0;
+  function draw() {
+    if (v.readyState < 2 || !v.videoWidth || !v.videoHeight) return;
+    /* cover 裁切：主画面和小窗都是 object-fit:cover，这里跟着来，避免拉伸 */
+    var vw = v.videoWidth, vh = v.videoHeight;
+    var ratio = Math.max(W / vw, H / vh);
+    var dw = vw * ratio, dh = vh * ratio;
+    sctx.drawImage(v, 0, 0, vw, vh, 0, 0, sw, sh);
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(small, 0, 0, sw, sh, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  }
+  function loop(ts) {
+    if (dead) return;
+    raf = requestAnimationFrame(loop);
+    if (ts - last < 1000 / BLUR_FPS - 2) return;
+    last = ts;
+    draw();
+  }
+  var track;
+  try { track = c.captureStream(BLUR_FPS).getVideoTracks()[0]; }
+  catch (e) { console.warn('[call] captureStream 失败', e && e.message); return null; }
+  if (!track) return null;
+
+  var play = v.play();
+  if (play && play.catch) play.catch(function (e) { console.warn('[call] 打码源播放被拦', e && e.name); });
+  raf = requestAnimationFrame(loop);
+
+  CALL.blurSrcEl = v;
+  CALL.blurTrack = track;
+  CALL.blurPause = function () { if (raf) { cancelAnimationFrame(raf); raf = 0; } };
+  CALL.blurResume = function () { if (!dead && !raf) raf = requestAnimationFrame(loop); };
+  CALL.blurStop = function () {
+    dead = true;
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    try { v.pause(); v.srcObject = null; } catch (e) {}
+  };
+  return track;
+}
+
+/* 只管资源，不动 blurOn / blurMine / blurPeer——翻转摄像头要把旧源扔掉，但状态得留着 */
+function callBlurDispose() {
+  if (CALL.blurStop) { try { CALL.blurStop(); } catch (e) {} }
+  if (CALL.blurTrack) { try { CALL.blurTrack.stop(); } catch (e) {} }
+  CALL.blurStop = null; CALL.blurTrack = null; CALL.blurSrcEl = null;
+  CALL.blurPause = null; CALL.blurResume = null;
+}
+
+/* 实际推出去的流：糊着就换成 canvas 轨，音频原样带上 */
+function callOutStream() {
+  if (!CALL.blurOn) return CALL.stream;
+  var bt = callBlurMake();
+  if (!bt) return CALL.stream;   /* 建不出来就退化成清晰，宁可没打码也别黑屏 */
+  var tracks = [bt];
+  CALL.stream.getAudioTracks().forEach(function (t) { tracks.push(t); });
+  return new MediaStream(tracks);
+}
+
+/* 本地小窗跟着走：自己看到的就是对方看到的，免得"我这儿明明很清楚"的错觉 */
+function callLocalPaint() {
+  if (!CALL.stream) { callLocalEl.srcObject = null; return; }
+  if (CALL.blurOn && CALL.blurTrack) {
+    var cur = callLocalEl.srcObject;
+    if (!cur || cur.getVideoTracks()[0] !== CALL.blurTrack) {
+      callLocalEl.srcObject = new MediaStream([CALL.blurTrack]);
+    }
+  } else if (callLocalEl.srcObject !== CALL.stream) {
+    callLocalEl.srcObject = CALL.stream;
+  }
+}
+
 function callPush() {
   if (!CALL.stream || !CALL.uid || !S.room || !S.room.addStream) return Promise.resolve(false);
+  var out = callOutStream();
+  CALL.pushed = out;
+  callLocalPaint();
   try {
-    return Promise.resolve(S.room.addStream(CALL.stream, [CALL.uid]))
+    return Promise.resolve(S.room.addStream(out, [CALL.uid]))
       .then(function () { return true; })
       .catch(function (e) { console.warn('[call] 推流失败', e && e.message); return false; });
   } catch (e) { console.warn('[call] 推流异常', e && e.message); return Promise.resolve(false); }
+}
+
+/* 双方都点"看清"才换轨。换的是 sender 上的轨道：不重协商、不加第二路，
+   带宽始终只有一路视频。 */
+function callBlurApply() {
+  if (CALL.st !== 'active' || !CALL.uid || !CALL.stream) return;
+  var cam = CALL.stream.getVideoTracks()[0];
+  if (!cam) return;
+  var nextBlur = !(CALL.blurMine && CALL.blurPeer);
+  if (nextBlur === CALL.blurOn) return;
+  if (!S.room || !S.room.replaceTrack) return;   /* 没这个口子就保持现状，别把画面搞没 */
+  var from, to;
+  if (nextBlur) {
+    var bt = callBlurMake();
+    if (!bt) return;
+    from = cam; to = bt;
+  } else {
+    if (!CALL.blurTrack) { CALL.blurOn = false; callLocalPaint(); callUI(); return; }
+    from = CALL.blurTrack; to = cam;
+  }
+  try {
+    var r = S.room.replaceTrack(from, to, { target: [CALL.uid] });
+    if (r && r.catch) r.catch(function (e) { console.warn('[call] 换轨失败', e && e.message); });
+  } catch (e) { console.warn('[call] 换轨异常', e && e.message); return; }
+  CALL.blurOn = nextBlur;
+  /* 清晰态把逐帧循环停掉、模糊态再叫起来——这是这个功能省电的关键 */
+  if (nextBlur) { if (CALL.blurResume) CALL.blurResume(); }
+  else { if (CALL.blurPause) CALL.blurPause(); }
+  callLocalPaint();
+  callUI();
+}
+
+function callBlurToggle() {
+  if (CALL.st !== 'active' || CALL.camOff) return;
+  if (CALL.blurOn) {
+    /* 糊着：第一次是"我要看清"，再点一次撤回请求，免得按了没反应让人以为坏了 */
+    CALL.blurMine = !CALL.blurMine;
+  } else {
+    /* 已经清晰：按一下是"重新糊上"，同时作废对方的同意 */
+    CALL.blurMine = false;
+    CALL.blurPeer = false;
+  }
+  callSig(CALL.uid, { a: 'blur', clear: CALL.blurMine });
+  callBlurApply();
+  callUI();
 }
 
 function callActive() {
@@ -299,10 +477,14 @@ function callEnd(note, notify) {
   clearTimeout(CALL.timer); clearInterval(CALL.tick);
   CALL.timer = null; CALL.tick = null;
   if (CALL.stream) {
-    try { if (S.room && S.room.removeStream && uid) S.room.removeStream(CALL.stream, [uid]); } catch (e) {}
+    try { if (S.room && S.room.removeStream && uid) S.room.removeStream(CALL.pushed || CALL.stream, [uid]); } catch (e) {}
     try { CALL.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
   }
   CALL.stream = null;
+  CALL.pushed = null;
+  /* 打码源是挂在摄像头轨上的：通话结束了它也得一起停，否则 rAF 会一直跑 */
+  callBlurDispose();
+  CALL.blurOn = true; CALL.blurMine = false; CALL.blurPeer = false;
   callLocalEl.srcObject = null; callRemoteEl.srcObject = null;
   CALL.st = 'idle'; CALL.uid = ''; CALL.role = ''; CALL.since = 0; CALL.gotRemote = false;
   CALL.muted = false; CALL.camOff = false; CALL.accepting = false; CALL.flipping = false;
@@ -364,6 +546,12 @@ function callOnSig(d, tries) {
       CALL.peerMuted = !!sig.mute;
       CALL.peerCamOff = !sig.cam;
       if (CALL.st === 'active') callUI();
+    } else if (a === 'blur') {
+      /* 对方的"我要看清"意向。只是记下来，真正换轨要等我自己也点了 */
+      if (CALL.uid !== from) return;
+      CALL.blurPeer = !!sig.clear;
+      callBlurApply();
+      callUI();
     } else if (a === 'busy') {
       if (CALL.uid !== from) return;
       callEnd(TR('对方正在通话中'), false);
@@ -432,11 +620,20 @@ function callSetCam(off) {
   if (!vt.length) return;
   CALL.camOff = !!off;
   vt.forEach(function (t) { t.enabled = !CALL.camOff; });
+  /* 摄像头关着时画面本来就是黑的，打码那段没必要继续逐帧画；打开时如果还该糊，再叫起来 */
+  if (CALL.camOff) { if (CALL.blurPause) CALL.blurPause(); }
+  else if (CALL.blurOn) { if (CALL.blurResume) CALL.blurResume(); }
   callUI();
   callSig(CALL.uid, { a: 'media', mute: CALL.muted, cam: !CALL.camOff });
 }
 callMuteBtn.onclick = function () { callSetMute(!CALL.muted); };
 callCamBtn.onclick = function () { callSetCam(!CALL.camOff); };
+callBlurBtn.onclick = function () { callBlurToggle(); };
+/* 提示层整块可点：对着糊画面的人不会先去找底下那排按钮 */
+callBlurTipEl.onclick = function () { callBlurToggle(); };
+callBlurTipEl.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); callBlurToggle(); }
+});
 callFlipBtn.onclick = function () {
   if (!CALL.stream || CALL.flipping) return;
   /* 摄像头关着还去翻转，会真把硬件点亮一次（取流就开机），既费电又违背"我关了" */
@@ -448,7 +645,10 @@ callFlipBtn.onclick = function () {
      再要新摄像头。反过来"先取后停"在 iPhone 上要么拿到同一个摄像头（看起来翻转没反应），
      要么直接抛 NotReadableError / InvalidStateError。 */
   try { old.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-  if (S.room && S.room.removeStream) { try { S.room.removeStream(old, [CALL.uid]); } catch (e) {} }
+  if (S.room && S.room.removeStream) { try { S.room.removeStream(CALL.pushed || old, [CALL.uid]); } catch (e) {} }
+  CALL.pushed = null;
+  /* 打码源是挂在旧摄像头轨上的，交还句柄前先把它一起扔掉，不然 canvas 还在画最后一帧 */
+  callBlurDispose();
   CALL.stream = null;
   callLocalEl.srcObject = null;
   /* 停完立刻要，系统还没把句柄放回来；等一个心跳再取，比硬撞一次快 */

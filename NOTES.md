@@ -1743,3 +1743,86 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } ca
 3. **需求收敛后判断不值得维护**。与其留一个只对小文件可用、却挂着「一起看」名头的入口，不如彻底拿掉，把视频消息发好。
 
 保留的部分：`dmSendMedia` 分块传输通道、`DM.blobs`、视频气泡播放器都不受影响，发视频照旧。`VIDEO_MAX` 50MB 上限维持原样，作为普通视频消息的上限。
+
+## 通话默认打码：发出去的流本身就是糊的
+
+需求是「1v1 视频默认糊一点，两边都点看清才给正常画面」。关键在**不能只在本地盖一层 CSS**——那只是自己看着糊，对面收到的是原始画面，抓一下流就全看见了。所以必须让**送进编码器的像素就是糊的**。
+
+### 方案：糊态推 canvas 轨，清晰态换回摄像头原轨
+
+一开始的假设是「Trystero 不暴露 sender，只能一直推 canvas 轨」，那意味着清晰态也要每帧 `drawImage` 一遍，白白烧 CPU。翻 `vendor/trystero.min.js` 发现它公开了 `replaceTrack`：
+
+```js
+replaceTrack: ($, ye, xe = {}) => Q.replaceTrack($, ye, xe.target)
+// 内部 getSenders().find(s => s.track === oldTrack) 后 sender.replaceTrack(newTrack)
+```
+
+所以真正的最优解是**两条轨按需切换**：
+
+- 糊态：`canvas.captureStream(12)` 产出的轨（12fps 够用，糊的画面不需要 30 帧，省电也省码率）
+- 清晰态：摄像头原始轨，零额外开销，画质帧率一个不掉
+
+两者互斥，一个 `RTCRtpSender` 只有一条轨，`replaceTrack` 是换不是加，**不会同时传两路**。
+
+### 为什么是马赛克而不是 blur
+
+`ctx.filter = 'blur(12px)'` 在 Safari 上长期不支持，而且是**静默失效**——不报错，画面照样清楚。这种失败最危险，测试环境全绿、用户手机上一眼穿。
+
+改成纯 `drawImage` 的马赛克：先缩到 1/18，再放大回来，`imageSmoothingEnabled = false`。全平台行为一致，不依赖任何滤镜能力。
+
+```js
+sm.width = Math.max(2, Math.round(w / BLUR_BLOCK));
+sm.drawImage(src, 0, 0, sm.width, sm.height);   // 缩小
+big.imageSmoothingEnabled = false;
+big.drawImage(sm, 0, 0, w, h);                  // 放大，最近邻
+```
+
+canvas 尺寸跟随摄像头 `getSettings()` 的宽高（上限 1280×720），目的是让换轨前后尺寸一致，减少 Safari 触发重协商的概率。
+
+### 双向同意的状态机
+
+三个变量，语义分开：
+
+| 字段 | 含义 |
+|---|---|
+| `blurOn` | 我这一路当前**正在发**糊的还是清晰的 |
+| `blurMine` | 我点了「看清」（我的意向） |
+| `blurPeer` | 对方点了「看清」（从信令收到） |
+
+`nextBlur = !(blurMine && blurPeer)`——只要有一边没点，就保持糊。任一一方撤回，立刻回糊，不需要对方确认。
+
+信令走已有的加密通道：`{a:'blur', clear:bool}`，只记录意向，**真正换轨要等本地也点了**。这样单方面点「看清」不会让对端突然看到清晰画面。
+
+按钮文案跟着走："看清" → 点了 → "等对方" → 对方也点了 → "模糊"（点它回糊）。
+
+### 踩到的两个坑
+
+1. **必须在 `addStream()` resolve 之后才能 `replaceTrack`**。Trystero 内部有个 `syncing-initial` 判断，早期的 `replaceTrack` 会被静默跳过——不报错，就是没生效，表现为"点了看清，对面还是糊的"。修法是换轨动作全部排在推送完成之后，且换轨本身包在 `Promise.resolve()` 链上。
+
+2. **`removeStream` 必须用实际推出去的那条流**。现在推的是 `callOutStream()` 现拼的 `new MediaStream([blurTrack, ...audioTracks])`，它和 `CALL.stream` 不是同一个对象。挂断时用原流去 `removeStream` 删不掉，对端会一直挂着一条假轨道。所以加了 `CALL.pushed` 记住实际交给 Trystero 的那个对象，`callEnd` 和翻转里的 remove 都用它。
+
+### 和已有功能的关系
+
+- **关摄像头**：打码按钮和提示层一起隐藏（摄像头都关了，没什么可糊的），渲染循环 `callBlurPause()` 停掉省电；开回来且 `blurOn` 为真时 `callBlurResume()`。
+- **翻转摄像头**：旧 canvas 挂在旧轨道上，必须先 `callBlurDispose()` 扔掉，翻转后 `callPush()` 按当前 `blurOn` 重建。糊态翻转后仍然是糊的。
+- **本地小窗**：`callLocalPaint()` 让本地预览跟着糊/清晰走。否则自己看到清晰、对面看到糊，用户会以为没生效。
+
+### 验证
+
+`_lab/blur.py`（双端，摄像头输入换成 mandelbrot 分形视频，因为 Chromium 默认的纯绿 fake device 在清晰态也几乎没有细节，指标区分不开）。
+
+画面判据用的是**细节量**（相邻像素差值 > 40 的比例，`edge`）：马赛克把细节抹平，清晰画面细节多。
+
+| 场景 | 结果 |
+|---|---|
+| 接通 | 两端都推 canvas 轨、只有一路视频、edge 停在基线 0.139、提示层亮、按钮"看清" |
+| A 单方面点 | A 记下 `mine=true` 且按钮变"等对方"；B 收到 `peer=true` 但画面细节量不变（没偷偷变清） |
+| 双方都点 | 两端 `blurOn=false`，edge 0.139 → 0.213，提示层撤掉，按钮"模糊"，仍只有一路视频 |
+| A 点模糊 | 两端回 true，edge 掉回 0.042，意向清零 |
+| 关摄像头 | 按钮与提示层隐藏；开回来恢复 |
+| 糊态翻转 | `blurOn` 保持 true，canvas 轨换新 id，对端仍是糊的 |
+| 挂断 | 回 idle，`blurTrack`/`pushed` 释放，`blurOn` 复位 true |
+
+27/27 通过，无 pageerror。`_lab/blur_diag.py` 从底层确认发送端 sender 的轨道确实变了：糊态 label 是 canvas 的 base64 串、`640×360@12fps`；清晰态变成 `fake_device_0`。截图 `_lab/shots/blur-remote.png` 与 `clear-remote.png` 肉眼对比：前者整屏马赛克块，后者边缘锐利。
+
+**仍未验证**：iPhone Safari 真机上的换轨。Safari 换到尺寸不同的轨道可能触发重协商、黑一两秒；canvas 尺寸已经尽量对齐摄像头，但没有实测。iOS 上 12fps 逐帧渲染的发热也没测。

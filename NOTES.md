@@ -1591,3 +1591,15 @@ src/ui/editor.js    458 行  裁剪 + 马赛克，单张与相册共用
 - 群聊麦克风的 `canStart` 加通话拦截：`CALL.st !== 'idle'` 时直接提示「通话中不能录语音，先挂断」，不去做无谓的取流。
 
 **验证**（`_lab/rec_retry.py`）：第 1 次冲突 → 300ms 重试成功、正常进入录音态；一直冲突 → 不进录音态、提示换成新文案、取流正好 3 次；零 pageerror。`_lab/final.py` 全过。
+
+## 切换摄像头必须先交还句柄（2026-12-17）
+
+**怎么发现的**：对着"iOS 取媒体四层门禁"的通用清单自查，发现 `callFlipBtn` 原来是**先取新流、后停旧流**。iOS 的摄像头是独占的 capture session 句柄，这个顺序在 iPhone 上要么拿到同一个摄像头（看起来"翻转没反应"），要么直接抛 `NotReadableError` / `InvalidStateError` —— 后者和接听那个报错**同名**，很容易被混成同一个问题去查。
+
+**改法**：先 `stop()` 旧 track、`removeStream`、`srcObject = null` 把句柄交回去，等 120ms 再 `callMediaRetry()`；拿不到新流且通话还活着时直接 `callEnd`，别留一个"有声无画面"的通话。加 `CALL.flipping` 防连点，`callEnd` 里一并复位。
+
+**验证**（`_lab/call_flip.py`）：翻转后 track id 变了、本地预览有画面、第二次翻转时旧 track 的 `readyState === 'ended'`、通话保持 `active`、零 pageerror。`final.py` 与 `call_retry.py` 三场景全过。
+
+**另外核对了清单里说对的部分（本项目早已具备，不用改）**：`#callRemote` / `#callLocal` 都带 `playsinline webkit-playsinline autoplay`，本地预览 `muted`；`bubble.js` 动态创建的 video 补了 `playsinline/webkit-playsinline/x5-playsinline`；`callEnd` 与录音 `onstop` 都 stop 了 track。
+
+**顺带记一个容易误判的设计**：`visibilitychange` 里 `document.hidden` 会主动 `callEnd`（隐私 + 省电）。所以"切到别的 App 再切回来"时通话已经结束、"对方不在线"多半是真的——这不是 bug，但会让人以为是。

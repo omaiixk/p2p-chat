@@ -5161,7 +5161,7 @@ function dmOnDm(d, tries) {
 var CALL = {
   st: 'idle',            /* idle | calling | ringing | active */
   uid: '', role: '', stream: null,
-  muted: false, facing: 'user', since: 0, gotRemote: false,
+  muted: false, facing: 'user', since: 0, gotRemote: false, flipping: false,
   timer: null, tick: null
 };
 var callPaneEl = $('#callPane'), callRemoteEl = $('#callRemote'), callLocalEl = $('#callLocal'),
@@ -5408,7 +5408,7 @@ function callEnd(note, notify) {
   CALL.stream = null;
   callLocalEl.srcObject = null; callRemoteEl.srcObject = null;
   CALL.st = 'idle'; CALL.uid = ''; CALL.role = ''; CALL.since = 0; CALL.gotRemote = false;
-  CALL.muted = false; CALL.accepting = false;
+  CALL.muted = false; CALL.accepting = false; CALL.flipping = false;
   callMuteBtn.classList.remove('off');
   callUI();
   callPaneEl.classList.remove('on');
@@ -5517,19 +5517,34 @@ callMuteBtn.onclick = function () {
   callMuteBtn.querySelector('span[data-dyn]').textContent = TR(CALL.muted ? '已静音' : '静音');
 };
 callFlipBtn.onclick = function () {
-  if (!CALL.stream) return;
+  if (!CALL.stream || CALL.flipping) return;
   CALL.facing = CALL.facing === 'user' ? 'environment' : 'user';
   var old = CALL.stream;
-  callMediaRetry().then(function (st) {
-    CALL.stream = st;
-    callLocalEl.srcObject = st;
-    callLocalEl.style.transform = CALL.facing === 'user' ? 'scaleX(-1)' : '';
-    try { old.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-    /* 换流而不是 replaceTrack：Trystero 的 replaceTrack 要逐条连接找 sender，
-       换流走它自己的 removeStream/addStream 更稳，代价是对方闪一下重新加载。 */
-    if (S.room && S.room.removeStream) { try { S.room.removeStream(old, [CALL.uid]); } catch (e) {} }
-    return callPush();
-  }).catch(function () { toast(TR('切换摄像头失败')); });
+  CALL.flipping = true;
+  /* iOS 的摄像头是独占句柄：只允许一个 capture session。必须先停旧流、把句柄交回去，
+     再要新摄像头。反过来"先取后停"在 iPhone 上要么拿到同一个摄像头（看起来翻转没反应），
+     要么直接抛 NotReadableError / InvalidStateError。 */
+  try { old.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+  if (S.room && S.room.removeStream) { try { S.room.removeStream(old, [CALL.uid]); } catch (e) {} }
+  CALL.stream = null;
+  callLocalEl.srcObject = null;
+  /* 停完立刻要，系统还没把句柄放回来；等一个心跳再取，比硬撞一次快 */
+  setTimeout(function () {
+    if (CALL.st === 'idle') { CALL.flipping = false; return; }
+    callMediaRetry().then(function (st) {
+      CALL.flipping = false;
+      if (CALL.st === 'idle') { try { st.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
+      CALL.stream = st;
+      callLocalEl.srcObject = st;
+      callLocalEl.style.transform = CALL.facing === 'user' ? 'scaleX(-1)' : '';
+      return callPush();
+    }).catch(function () {
+      CALL.flipping = false;
+      /* 旧流已经停了、新流没拿到，这时通话是"有声无画面"，不如直接结束 */
+      toast(TR('切换摄像头失败'));
+      if (CALL.st !== 'idle' && !CALL.stream) callEnd('', true);
+    });
+  }, 120);
 };
 
 /* 切后台自动挂断：页面不可见时摄像头还开着既是隐私问题也费电 */

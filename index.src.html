@@ -323,6 +323,24 @@
     <button type="button" class="accept" id="callAccept" hidden><span class="cb"><svg class="ic"><use href="#i-video"/></svg></span><span data-dyn>接听</span></button>
     <button type="button" id="callFlip" hidden><span class="cb"><svg class="ic"><use href="#i-refresh"/></svg></span><span data-dyn>翻转</span></button>
   </div>
+  <button type="button" id="callWatch" hidden><svg class="ic"><use href="#i-play"/></svg><span data-dyn>一起看</span></button>
+</div>
+
+<!-- ================= 一起看：同步播放 ================= -->
+<div id="watchPane" hidden>
+  <video id="watchV" playsinline webkit-playsinline></video>
+  <div id="watchTop">
+    <b data-dyn id="watchName">视频</b>
+    <button type="button" id="watchClose"><svg class="ic"><use href="#i-x"/></svg></button>
+  </div>
+  <div id="watchTip" hidden></div>
+  <div id="watchGate" hidden><span>点一下开始一起看</span></div>
+  <div id="watchBar">
+    <button type="button" id="watchPlay"><svg class="ic"><use href="#i-play"/></svg></button>
+    <span id="watchCur">0:00</span>
+    <input type="range" id="watchSeek" min="0" max="1000" step="1" value="0" aria-label="进度">
+    <span id="watchDur">0:00</span>
+  </div>
 </div>
 
 <!-- ================= 消息长按气泡菜单 ================= -->
@@ -612,6 +630,16 @@ function TR(s) {
     ,"对方已静音": "They are muted"
     ,"摄像头已关闭": "Camera off"
     ,"先打开摄像头再翻转": "Turn the camera on before flipping"
+    ,"一起看": "Watch together"
+    ,"点一下开始一起看": "Tap to start watching together"
+    ,"正在把视频传过去…": "Sending the video over…"
+    ,"等对方接收完…": "Waiting for them to finish receiving…"
+    ,"正在接收视频…": "Receiving the video…"
+    ,"正在接收视频 ": "Receiving "
+    ,"网络有点慢，正在缓冲…": "Your network is slow — buffering…"
+    ,"对方正在缓冲，稍等一下": "They are buffering — one moment"
+    ,"视频没传过来，对方可能离线了": "The video never arrived — they may be offline"
+    ,"接通之后再一起看": "Start the call first, then watch together"
     ,"未知原因": "unknown reason"
     
   };
@@ -3730,7 +3758,12 @@ function dmBlobUrl(fid, blob, kind) {
   DM.blobs.set(fid, { url: URL.createObjectURL(blob), kind: kind || '' });
   /* 不掉盘就意味着要靠内存活着：超过 20 份就丢最老的，同时释放 URL */
   while (DM.blobs.size > 20) {
-    var k = DM.blobs.keys().next().value;
+    var k = null;
+    DM.blobs.forEach(function (v, key) {
+      /* 正在一起看的那份不能丢：URL 一 revoke，播放器当场断掉 */
+      if (!k && !(typeof WATCH !== 'undefined' && WATCH.fid && key === WATCH.fid)) k = key;
+    });
+    if (!k) break;
     var v = DM.blobs.get(k);
     if (v && v.url) URL.revokeObjectURL(v.url);
     DM.blobs.delete(k);
@@ -3762,7 +3795,8 @@ function dmSendMedia(kind, file, opts) {
   var cap = kind === 'video' ? 50 * 1024 * 1024 : 20 * 1024 * 1024;
   if (file.size > cap) return toast(TR(kind === 'video' ? '视频超过 50MB，发不了' : '超过 20MB，发不了'));
 
-  var fid = 'dm' + uid();
+  /* 一起看要两边用同一个 fid 找同一份数据，所以允许调用方指定 */
+  var fid = (opts && opts.fid) || ('dm' + uid());
   /* 闪照不压缩到底：它只在屏幕上按一次，压得太狠会糊得没法看 */
   var prep = kind === 'image' ? dmPrepImage(file) : Promise.resolve(file);
   prep.then(function (blob) {
@@ -3904,6 +3938,7 @@ function dmOnDm(d, tries) {
 }
 
 /* @include ui/call */
+/* @include ui/watch */
 
 /* ================= 发送文本 ================= */
 var input = $('#input');

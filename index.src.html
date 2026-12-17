@@ -555,6 +555,7 @@ function TR(s) {
     "正在重新连接…": "Reconnecting…",
     "连接已断，正在重连…": "Connection lost, reconnecting…",
     "对方不在线，这条发不出去": "They are offline — this will not get through",
+    "对方正在呼叫你": "They are calling you",
     "未送达": "Not delivered",
     "对方没有回执，可能已经离线": "No receipt came back — they may be offline",
     "这里没有别人看得到": "Nobody else can read this"
@@ -3206,6 +3207,13 @@ function dmPeerState(peer) {
 function dmSubPaint() {
   var peer = DM.cur;
   if (!peer) return;
+  /* 响铃时别说"这条发不出去"：invite 都到了，说明刚才还通着。一边叫人点接听、
+     一边宣告对方离线，只会让人以为必失败而不敢点。 */
+  if (typeof CALL !== 'undefined' && CALL.st === 'ringing' && CALL.uid === peer) {
+    var rt = TR('对方正在呼叫你');
+    if (dmSubEl.textContent !== rt) dmSubEl.textContent = rt;
+    return;
+  }
   var st = dmPeerState(peer);
   var txt = st === 'on' ? TR('已连接 · 端到端加密')
     : st === 'wait' ? TR('正在重新连接…')

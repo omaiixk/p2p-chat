@@ -86,12 +86,13 @@ function callMediaHint(e) {
   }
   if (n === 'OverconstrainedError') return '摄像头不支持需要的分辨率';
   if (n === 'SecurityError') return '页面不是安全连接（https），浏览器禁止访问摄像头';
-  /* WebKit 源码：getUserMedia 抛 InvalidStateError 的唯一原因是 document 不是 fully active
-     （页面还在后台/从 bfcache 恢复）。这不是权限问题，重试取流也没用。 */
+  if (n === 'Aborted') return '通话已经结束了';
+  /* iOS 从后台切回的过渡期 Page 还没 resume，WebKit 这时抛 InvalidStateError（无 message）。
+     它不是权限问题、也不是页面坏了，过一两秒自己就好，所以别让人去改设置或刷新。 */
   if (n === 'InvalidStateError') {
     return ios
-      ? '页面还没完全回到前台。请先切回这个页面，再点接听；如果一直不行，下拉刷新后再试'
-      : '页面状态异常，请刷新页面后重试';
+      ? '摄像头还没被系统放开。等一两秒再点一次接听就好，不用刷新页面'
+      : '页面状态异常，请稍等一秒再点一次';
   }
   return '打不开摄像头/麦克风：' + (n || (e && e.message) || '未知原因');
 }
@@ -128,50 +129,33 @@ function callMedia() {
   });
 }
 
-/* WebKit 源码(r251746)：getUserMedia 抛 InvalidStateError 的唯一原因是
-   document is not fully active（页面还在后台 / 从 bfcache 恢复中）。
-   这不是"媒体没就绪"，靠 setTimeout 干等重试没用——document 没激活时取几次都是这个错。
-   requestAnimationFrame 只在页面可见且真正激活时才回调，是"document fully active"
-   最可靠的信号。所以正确做法是：先等 rAF 确认页面活着，再取流；万一还是撞上
-   InvalidStateError（恢复竞态），再等一次 rAF 取一次。iOS 上反复 getUserMedia 会让
-   旧流失效(quickmeet#18)，所以最多两次，不做 3 连击。 */
-function callWhenActive() {
-  return new Promise(function (resolve) {
-    var settled = false;
-    function cleanup() {
-      document.removeEventListener('visibilitychange', chk);
-      window.removeEventListener('pageshow', chk);
-    }
-    /* 两帧 rAF：第一帧确保 document 激活、第二帧确保渲染稳定，再放行取流 */
-    function fire() {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () { resolve(); });
-      });
-    }
-    function chk() {
-      if (document.visibilityState === 'visible' && !document.hidden) fire();
-    }
-    document.addEventListener('visibilitychange', chk);
-    window.addEventListener('pageshow', chk);
-    chk();               /* 已在前台就立刻走 rAF，尽量保住用户手势 */
-    setTimeout(fire, 2500); /* 兜底：rAF 一直不来也放行，让 getUserMedia 给出真实结果 */
-  });
-}
+/* iOS 取设备的真实难点：从别的 App / 后台切回 Safari 的那一小段，WebKit 的 Page 还在
+   suspended，这期间 getUserMedia 一律抛 InvalidStateError（没有 message，与权限无关）。
+   麻烦在于这个阶段 rAF 也不回调——所以"先等两帧再取流"在真正的恢复竞态里等于空转，
+   而固定 2.5s 的兜底又必然撞在还没恢复的时刻上；两次尝试甚至只隔 30 毫秒，等于没重试。
 
+   实测这段过渡是几百毫秒量级，所以改成时间退避：0 / 350 / 900ms 各试一次，总耗时
+   1.25s 以内，用户感知不到卡顿。只有 InvalidStateError 值得重试——权限拒绝、没设备、
+   设备被占用试几次都是同样的结果，直接交给 callFail 说人话。 */
 function callMediaRetry() {
-  return callWhenActive().then(function () {
-    return callMedia();
-  }).catch(function (e) {
-    var n = (e && e.name) || '';
-    /* 只有 document 激活竞态导致的 InvalidStateError 值得再等一次；
-       权限拒绝/没设备/不支持重试也没用，交给 callFail 说人话 */
-    if (n !== 'InvalidStateError' || CALL.st === 'idle') throw e;
-    console.warn('[call] document 恢复竞态导致 InvalidStateError，等页面完全激活后再取一次');
-    return callWhenActive().then(function () { return callMedia(); });
-  });
+  var waits = [0, 350, 900];
+  var i = 0;
+  function attempt() {
+    if (CALL.st === 'idle') {
+      var abort = new Error('通话已结束');
+      abort.name = 'Aborted';
+      return Promise.reject(abort);
+    }
+    return callMedia().catch(function (e) {
+      if ((e && e.name) !== 'InvalidStateError') throw e;
+      i++;
+      if (i >= waits.length) throw e;
+      var w = waits[i];
+      console.warn('[call] 页面还在从后台恢复，' + w + 'ms 后重试取流');
+      return new Promise(function (r) { setTimeout(r, w); }).then(attempt);
+    });
+  }
+  return attempt();
 }
 
 function callPush() {
@@ -223,7 +207,8 @@ function callStart() {
 
 function callAccept() {
   if (CALL.st !== 'ringing' || CALL.accepting) return;
-  CALL.accepting = true;   /* 取设备可能要重试几百毫秒，期间连点只算一次 */
+  CALL.accepting = true;   /* 取设备可能要重试 1 秒多，期间连点只算一次 */
+  callStateEl.textContent = TR('正在打开摄像头…');
   callMediaRetry().then(function (st) {
     CALL.accepting = false;
     if (CALL.st !== 'ringing') { /* 等待期间被挂断/切后台：设备别留着 */
@@ -248,6 +233,10 @@ function callAccept() {
   }).catch(function (e) {
     CALL.accepting = false;
     callFail('被叫取设备失败', e);
+    /* 不结束通话。iOS 上这个错十有八九是"页面刚切回来"，过一两秒再点接听就过了；
+       结束掉的话提示里那句"再点一次接听"根本没有按钮可点，只能干等对方重拨。
+       通话面板留着，45 秒的响铃超时照样生效，不会一直挂着。 */
+    if (CALL.st === 'ringing') return;
     callEnd('', true);
   });
 }

@@ -1547,3 +1547,32 @@ src/ui/editor.js    458 行  裁剪 + 马赛克，单张与相册共用
 | 纯装饰元素 | `.cbtn` 按钮、`.htag` 房主标、`.av` 头像壳 | CSS 类就是契约，手写 `<button class="cbtn">` 即可 |
 
 `bubbleImg` 的价值就在第一类：`loading` / `decoding` / `playsinline` / `x5-*` 这些属性容易漏——私聊那一份当时就漏了 `decoding`，群聊漏了 `async`，抽成一份之后两个 bug 一起没了。
+
+## iOS 接听通话的 InvalidStateError（2026-12-17）
+
+**现场**：iPhone 上收到呼叫，点接听后弹「页面还没完全回到前台…(InvalidStateError)」，同时顶栏还写着「对方不在线，这条发不出去」——一边叫人点接听，一边宣告对方离线，自相矛盾。
+
+**之前修错了方向**。旧代码认为这个错来自 `document is not fully active`，于是"等两帧 rAF 再取流"，加 2.5 秒兜底强推。三个问题：
+
+1. **rAF 在 Page suspended 时根本不回调**，所以"等两帧"在真正的恢复竞态里是空转，随后的 2.5 秒兜底必然撞在还没恢复的时刻上。
+2. **两次尝试只隔 32 毫秒**（两帧），等于没有重试。iOS 从别的 App 切回来，Page 恢复要几百毫秒。
+3. **失败就 `callEnd`**，可提示里写的是"再点接听"——按钮已经没了，只能干等对方重拨。
+
+**改法**：
+
+- `callMediaRetry` 改成时间退避 **0 / 350 / 900ms**，总耗时 1.25 秒以内；只有 `InvalidStateError` 重试，权限/设备类错误一次就交给 `callFail`。
+- **被叫取流失败不结束通话**，保留 `ringing` 与接听按钮，45 秒响铃超时仍然生效。用户过一两秒再点一次就走新手势、新时机，成功率远高于任何自动重试。
+- 提示文案改成「摄像头还没被系统放开。等一两秒再点一次接听就好，不用刷新页面」——原来说"下拉刷新"会让人丢掉整个房间状态。
+- `dmSubPaint` 在响铃且对端正是来电人时显示「对方正在呼叫你」，不再显示"这条发不出去"。
+
+**验证**（`_lab/call_retry.py`，headless 里 monkey-patch `getUserMedia` 模拟 WebKit 的失败序列）：
+
+| 场景 | 结果 |
+|---|---|
+| 前 2 次抛 InvalidStateError | 第 3 次成功，间隔实测 351ms，双端进 active 且拿到远端流 |
+| 一直失败 | 保留 ringing、面板与接听键都在、错误写进 `#callErr`、取流正好 3 次 |
+| 全失败后再点一次接听 | 第 4 次成功，双端 active |
+
+`_lab/final.py`、`_lab/dm3.py` 全过，零 pageerror。
+
+**没有真机验收**。这个错只在 iOS WebKit 上出现，headless Chromium 复现不了，上面测的是重试与状态机，不是 WebKit 本身的行为。真机上如果还是失败，下一步要抓的是 `[call] 页面还在从后台恢复` 这几条 console，看三次尝试分别落在什么时刻。

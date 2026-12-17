@@ -1576,3 +1576,18 @@ src/ui/editor.js    458 行  裁剪 + 马赛克，单张与相册共用
 `_lab/final.py`、`_lab/dm3.py` 全过，零 pageerror。
 
 **没有真机验收**。这个错只在 iOS WebKit 上出现，headless Chromium 复现不了，上面测的是重试与状态机，不是 WebKit 本身的行为。真机上如果还是失败，下一步要抓的是 `[call] 页面还在从后台恢复` 这几条 console，看三次尝试分别落在什么时刻。
+
+## iOS 录音抢不到麦克风：AudioSession category 冲突（2026-12-17）
+
+**现场**：刚结束一通视频通话，回到大厅按麦克风，弹「无法获取麦克风：AudioSession category is not compatible with audio capture.」
+
+**根因**：iOS 的 `AVAudioSession` 是进程级单例，全页共用一个 category。通话时 WebRTC 设成 `PlayAndRecord`，播放语音/视频时是 `Playback`，而 `Playback` 下不允许录音。通话刚挂断、或者页面上还有声音在放的时候去取麦克风，WebKit 就会抛这个错。不是权限、不是设备被占、也不是浏览器不支持——等一两百毫秒会话切回来就能录。
+
+**改法**（`src/ui/recorder.js`）：
+
+- 新增 `recQuietAudio()`：取流前先暂停 `curAudio` 与页面上所有 `video/audio`，把会话让出来。
+- 新增 `recGrab()`：麦克风改成 **0 / 300 / 800ms** 退避重试，只对匹配 `/audio ?session|audio capture|category/i` 的错误重试（权限拒绝之类一次就够）。
+- 三次都失败时文案换成「麦克风还被上一个声音占着，等一两秒再按一次」——原来是把 WebKit 的英文原文糊在用户脸上，既看不懂也不知道下一步干什么。
+- 群聊麦克风的 `canStart` 加通话拦截：`CALL.st !== 'idle'` 时直接提示「通话中不能录语音，先挂断」，不去做无谓的取流。
+
+**验证**（`_lab/rec_retry.py`）：第 1 次冲突 → 300ms 重试成功、正常进入录音态；一直冲突 → 不进录音态、提示换成新文案、取流正好 3 次；零 pageerror。`_lab/final.py` 全过。

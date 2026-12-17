@@ -22,6 +22,48 @@
    push 直接 TypeError）。声明留在顶层（var 提升），初始化推迟到第一次 mount。 */
 var RECORDERS;
 
+/* ---------- 让出音频会话 ----------
+   iOS 的 AVAudioSession 是进程级单例，全页共用一个 category：通话时 WebRTC 把它设成
+   PlayAndRecord，播放语音/视频时是 Playback，而 Playback 下不允许录音。所以"刚挂完
+   视频通话"或者"页面上还有声音在放"的时候按麦克风，WebKit 会抛
+   AudioSession category is not compatible with audio capture。
+   这不是权限问题，也不是设备被占，等一两百毫秒让会话切回来就能录——所以先停掉本页
+   所有播放，再退避重试。 */
+function recQuietAudio() {
+  try { if (typeof curAudio !== 'undefined' && curAudio && !curAudio.paused) curAudio.pause(); } catch (e) {}
+  try {
+    var vs = document.querySelectorAll('video, audio');
+    for (var i = 0; i < vs.length; i++) {
+      if (!vs[i].paused) { try { vs[i].pause(); } catch (e) {} }
+    }
+  } catch (e) {}
+}
+
+function recAudioBusy(e) {
+  var m = (e && e.message) || '';
+  return /audio ?session|audio capture|category/i.test(m);
+}
+
+/* 取麦克风：先让出会话，失败按 0 / 300 / 800ms 退避。只有音频会话冲突值得重试，
+   权限拒绝之类一次就够。 */
+function recGrab() {
+  var waits = [0, 300, 800];
+  var i = 0;
+  function attempt() {
+    recQuietAudio();
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      .catch(function (e) {
+        if (!recAudioBusy(e)) throw e;
+        i++;
+        if (i >= waits.length) throw e;
+        var w = waits[i];
+        console.warn('[rec] iOS 音频会话还没切回来，' + w + 'ms 后重试');
+        return new Promise(function (res) { setTimeout(res, w); }).then(attempt);
+      });
+  }
+  return attempt();
+}
+
 function mountRecorder(spec) {
   var r = {
     spec: spec,
@@ -79,7 +121,7 @@ function mountRecorder(spec) {
       return toast(TR('这个浏览器不能录音'));
     }
     r.busy = true;
-    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+    recGrab()
       .then(function (stream) {
         r.busy = false;
         /* mp4/aac 在 iOS、安卓两端都能直接解，webm 只是兜底 */
@@ -118,7 +160,11 @@ function mountRecorder(spec) {
       })
       .catch(function (e) {
         r.busy = false;
-        toast(TR('无法获取麦克风') + '：' + (e && e.name === 'NotAllowedError' ? TR('权限被拒绝') : ((e && e.message) || e)));
+        /* 三次都还是"会话没切回来"，说明是上一个音频把 category 占住了（通话刚结束、
+           视频还在播）。这不是权限问题，别让人去改设置，等一秒再按一次就好。 */
+        if (recAudioBusy(e)) return toast(TR('麦克风还被上一个声音占着，等一两秒再按一次'));
+        var n = (e && e.name) || '';
+        toast(TR('无法获取麦克风') + '：' + (n === 'NotAllowedError' ? TR('权限被拒绝') : ((e && e.message) || e)));
       });
   };
 

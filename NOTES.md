@@ -1603,3 +1603,46 @@ src/ui/editor.js    458 行  裁剪 + 马赛克，单张与相册共用
 **另外核对了清单里说对的部分（本项目早已具备，不用改）**：`#callRemote` / `#callLocal` 都带 `playsinline webkit-playsinline autoplay`，本地预览 `muted`；`bubble.js` 动态创建的 video 补了 `playsinline/webkit-playsinline/x5-playsinline`；`callEnd` 与录音 `onstop` 都 stop 了 track。
 
 **顺带记一个容易误判的设计**：`visibilitychange` 里 `document.hidden` 会主动 `callEnd`（隐私 + 省电）。所以"切到别的 App 再切回来"时通话已经结束、"对方不在线"多半是真的——这不是 bug，但会让人以为是。
+
+## 真正的根因：我们自己把音频会话钉成了 playback（2026-12-17）
+
+**证据来自 `?diag` 自检页**（iPhone，iOS 18.7，Safari 604.1）：单项 `getUserMedia({audio:true})` 就失败，报 `InvalidStateError · AudioSession category is not compatible with audio capture`。两个推论：
+
+1. 错误名是 `InvalidStateError` —— 和我前两轮认定的"页面没从后台恢复"撞名了；
+2. **单项、且不涉及通话就失败**，说明这不是"恢复竞态"那种瞬态，而是持久状态。
+
+**根因在源码第 1197 行**（平台识别那一节）：
+
+```js
+/* iOS 17+：把音频会话切到媒体通道，静音键拨下也能出声 */
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+```
+
+`AVAudioSession` 的 category 是**进程级单例**。`playback` 的语义是"媒体播放"，**不允许录音**。页面一加载就把它钉死，之后：
+
+- `getUserMedia({audio:true})` → InvalidStateError
+- 接听视频通话 → InvalidStateError
+- 点麦克风录语音 → "AudioSession category is not compatible with audio capture"
+
+也就是说，前两轮修的"退避重试"和"先停播放再取流"都是对症但不是对根——状态是**我们自己在启动时写死的**，等多久都不会自己恢复。
+
+**改法**：按用途临时切，用完还回 `auto`。
+
+- 删掉启动时的全局 `playback`，换成 `audioSessionType(t)`（`index.src.html`，平台识别处）。
+- 语音播放：`play()` 前切 `playback`，`onended` 还 `auto`。`onpause` **不动**——手动暂停后往往马上接着播下一条，来回切反而容易撞上取流时机，还会和静音暂停产生竞态。
+- 取麦克风前（`callMedia` / `recGrab`）：切 `play-and-record`。这一步是决定性的，有它之后那三个报错都不会再出现。
+- 通话结束（`callEnd`）、录音结束（`onstop`）与录音失败：还 `auto`，免得状态栏一直挂着麦克风/录音指示。
+- `?diag` 自检页多一行「音频会话类型」，是 `playback` 就标红——下次再有人报"没权限"，一眼能排除这一层；`probe()` 取流前同样先切 `play-and-record`。
+
+**验证**（`_lab/audio_session.py`、`_lab/call_session.py`、`_lab/diag_probe.py`，注入 `navigator.audioSession` 垫片，因为 Chromium 没有这个接口）：
+
+| 场景 | 结果 |
+|---|---|
+| 页面加载后 | 类型 `auto`，不再是 `playback` |
+| 手动压成 `playback` 后录音 | 自动切到 `play-and-record`，录音成功；停止后回 `auto` |
+| 手动压成 `playback` 后接听通话 | 自动切到 `play-and-record`，双端 active 并拿到远端流；挂断后回 `auto` |
+| 手动压成 `playback` 后跑自检页 | audio 项成功，没有 InvalidStateError |
+
+`final.py`、`rec_retry.py` 全过。
+
+**留给后面的教训**：任何"全局改一次、到处受益"的平台开关（音频会话、屏幕方向、媒体播放策略）都要先问一句"它关上了什么能力"。这里用一整类功能（麦克风 + 视频通话）换"静音键下也能听语音"，不值得。

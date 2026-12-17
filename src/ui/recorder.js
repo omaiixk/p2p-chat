@@ -51,6 +51,9 @@ function recGrab() {
   var i = 0;
   function attempt() {
     recQuietAudio();
+    /* 关键的一步：把音频会话切成"可录音"。如果它被 playback 占着（播过语音、或者旧版本
+       全局钉死过），下面这行会直接抛 InvalidStateError，重试多少次都没意义。 */
+    if (typeof audioSessionType === 'function') audioSessionType('play-and-record');
     return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       .catch(function (e) {
         if (!recAudioBusy(e)) throw e;
@@ -148,6 +151,8 @@ function mountRecorder(spec) {
           var blob = new Blob(r.chunks, { type: type });
           r.chunks = []; r.rec = null; r.stream = null;
           r.state(false);
+          /* 麦克风放开了，会话还回自动，别让状态栏一直挂着录音指示 */
+          if (typeof audioSessionType === 'function') audioSessionType('auto');
           if (ms < 600 || blob.size < 800) return toast(TR('录音太短'));
           r.spec.onDone(new File([blob], 'voice', { type: type }), ms);
         };
@@ -162,6 +167,7 @@ function mountRecorder(spec) {
         r.busy = false;
         /* 三次都还是"会话没切回来"，说明是上一个音频把 category 占住了（通话刚结束、
            视频还在播）。这不是权限问题，别让人去改设置，等一秒再按一次就好。 */
+        if (typeof audioSessionType === 'function') audioSessionType('auto');
         if (recAudioBusy(e)) return toast(TR('麦克风还被上一个声音占着，等一两秒再按一次'));
         var n = (e && e.name) || '';
         toast(TR('无法获取麦克风') + '：' + (n === 'NotAllowedError' ? TR('权限被拒绝') : ((e && e.message) || e)));

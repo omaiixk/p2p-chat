@@ -87,12 +87,13 @@ function callMediaHint(e) {
   if (n === 'OverconstrainedError') return '摄像头不支持需要的分辨率';
   if (n === 'SecurityError') return '页面不是安全连接（https），浏览器禁止访问摄像头';
   if (n === 'Aborted') return '通话已经结束了';
-  /* iOS 从后台切回的过渡期 Page 还没 resume，WebKit 这时抛 InvalidStateError（无 message）。
-     它不是权限问题、也不是页面坏了，过一两秒自己就好，所以别让人去改设置或刷新。 */
+  /* 这个错名的真实来源有两类：一是页面刚从后台恢复，二是音频会话停在 playback
+     （以前全局钉过的那一档）。前者等一下就过，后者现在已经由 audioSessionType 主动切开，
+     所以这里只留一句"再点一次"，不让人去翻设置。 */
   if (n === 'InvalidStateError') {
     return ios
-      ? '摄像头还没被系统放开。等一两秒再点一次接听就好，不用刷新页面'
-      : '页面状态异常，请稍等一秒再点一次';
+      ? '系统的音频通道没放开，再点一次就好；连续失败就下拉刷新页面'
+      : '音频通道被占用，请稍等一秒再点一次';
   }
   return '打不开摄像头/麦克风：' + (n || (e && e.message) || '未知原因');
 }
@@ -123,6 +124,9 @@ function callMedia() {
   var videoConstraint = IS_IOS
     ? { facingMode: { ideal: CALL.facing } }
     : { facingMode: { ideal: CALL.facing }, width: { ideal: 640 }, height: { ideal: 360 } };
+  /* 先把音频会话切到"可录音"：如果是 playback 残留（播过语音、或旧版本全局钉死过），
+     下面这行会直接抛 InvalidStateError，重试多少次都一样 */
+  if (typeof audioSessionType === 'function') audioSessionType('play-and-record');
   return navigator.mediaDevices.getUserMedia({
     video: videoConstraint,
     audio: IS_IOS ? true : { echoCancellation: true, noiseSuppression: true }
@@ -255,6 +259,8 @@ function callEnd(note, notify) {
   callLocalEl.srcObject = null; callRemoteEl.srcObject = null;
   CALL.st = 'idle'; CALL.uid = ''; CALL.role = ''; CALL.since = 0; CALL.gotRemote = false;
   CALL.muted = false; CALL.accepting = false; CALL.flipping = false;
+  /* 麦克风用完就还回 auto，别让 play-and-record 一直挂着（状态栏会有麦克风指示） */
+  if (typeof audioSessionType === 'function') audioSessionType('auto');
   callMuteBtn.classList.remove('off');
   callUI();
   callPaneEl.classList.remove('on');
@@ -554,6 +560,12 @@ function callDiagOpen() {
   envRow('被嵌在 iframe 里', framed ? '是' : '否', framed ? 'bad' : null);
   envRow('MediaRecorder', window.MediaRecorder ? '存在' : '不存在', window.MediaRecorder ? 'good' : null);
   envRow('UA', navigator.userAgent);
+  /* 这一行是这次排查的关键：AVAudioSession category 一旦停在 playback，麦克风和通话
+     全都拿不到设备，而报错长得像权限问题。把它摆在最上面，一眼就能看出来。 */
+  var asType = '不支持该接口';
+  try { if (navigator.audioSession) asType = navigator.audioSession.type; } catch (e) {}
+  envRow('音频会话类型', asType,
+    asType === 'playback' ? 'bad' : asType === 'play-and-record' ? 'good' : null);
 
   var go = document.createElement('button');
   go.type = 'button';
@@ -573,6 +585,10 @@ function callDiagOpen() {
     }).join(', ');
   }
   function probe(rowFn, label, constraints) {
+    /* 取流前先把会话切成可录音：停留在 playback 时会直接抛
+       "AudioSession category is not compatible with audio capture"，
+       而这一项最容易被误读成权限问题。 */
+    if (typeof audioSessionType === 'function') audioSessionType('play-and-record');
     return navigator.mediaDevices.getUserMedia(constraints).then(function (st) {
       var d = desc(st);
       st.getTracks().forEach(function (t) { t.stop(); });

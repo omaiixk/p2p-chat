@@ -1193,8 +1193,20 @@ function buzz(p) {
   try { navigator.vibrate(p); } catch (e) {}
 }
 
-/* iOS 17+：把音频会话切到媒体通道，静音键拨下也能出声 */
-try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+/* iOS 的音频会话类型（AVAudioSession category）是**进程级单例**，选错一次，别的功能就废了：
+   - playback       静音键拨下也能放语音，但**不允许录音**。一旦挂上去，
+                    getUserMedia({audio}) 会一直抛
+                    "AudioSession category is not compatible with audio capture"
+                    （错误名是 InvalidStateError），而且它自己不会恢复，等多久都没用。
+   - play-and-record 能录音、能通话，但遵守静音键。
+   所以不能像早先那样全局钉一个 playback —— 那省下的只是"静音时也能听语音"，
+   代价是麦克风和视频通话彻底不能用。改成按用途临时切，用完还回 auto。 */
+function audioSessionType(t) {
+  try {
+    if (!navigator.audioSession) return;
+    if (navigator.audioSession.type !== t) navigator.audioSession.type = t;
+  } catch (e) {}
+}
 
 /* ================= 视口（键盘 / 地址栏） ================= */
 /* 原则：键盘期只有底部那一条在动，而且动的是 transform，不是布局。
@@ -5393,14 +5405,21 @@ function voicePlayer(url, dur) {
     if (audio.paused) {
       if (curAudio && curAudio !== audio) { try { curAudio.pause(); } catch (x) {} }
       curAudio = audio;
+      /* 播放期间才切到 playback：静音键拨下也能听见，播完立刻还回去 */
+      audioSessionType('playback');
       audio.play().catch(function () { toast('播放失败'); });
     } else {
       audio.pause();
     }
   };
   audio.onplay = function () { btn.innerHTML = ic('pause', 'ic-fill'); wrap.classList.add('playing'); };
+  /* 暂停时不动会话类型：手动暂停后往往马上接着播下一条，来回切反而更容易撞上取流的时机。
+     真正还回去的是 onended，以及通话/录音结束。 */
   audio.onpause = function () { btn.innerHTML = ic('play', 'ic-fill'); wrap.classList.remove('playing'); };
-  audio.onended = function () { btn.innerHTML = ic('play', 'ic-fill'); wrap.classList.remove('playing'); };
+  audio.onended = function () {
+    btn.innerHTML = ic('play', 'ic-fill'); wrap.classList.remove('playing');
+    audioSessionType('auto');
+  };
   audio.onloadedmetadata = function () {
     if (isFinite(audio.duration) && audio.duration > 0) {
       wrap.querySelector('.vdur').textContent = fmtDur(audio.duration * 1000);

@@ -1436,3 +1436,33 @@ DOM 也跟着改成同一套：`.dm-in` 里加 `<div class="cin">` 包住输入�
 **第二次踩同一个坑**：模块顶层 `var RECORDERS = []` 的赋值在 `@app` 处，而 `REC_G = mountRecorder()` 在 7065 行就执行了，`RECORDERS.push` 直接 TypeError，页面功能全挂。改成顶层只声明、首次 mount 时初始化（和 `COMPOSERS` 那次一样）。以后往 `@app` 加模块，**顶层立即求值的变量一律推迟到 mount 里初始化**，或者干脆确认宿主更早处没有调用点。
 
 **验证**：`/tmp/rec2.py` 逐项比对——群聊和私聊开录后录音条都是 `{on:true, time:'0:01', dot:true, end:true}`、键红，2 秒后计时走到 `0:03`；点「结束」条收起、键去红；群聊语音气泡出现、私聊语音气泡出现且对方 `voice prog:1`；托盘格子和左键录音态双向同步，从左键停后格子文案回「语音」。`_lab/dm3.py`（图片/语音/视频送达）、`_lab/final.py`、`_lab/dmmulti2.py`、`/tmp/cx.py` 回归通过。
+
+## 语音气泡时长消失 + 私聊图片接裁剪编辑器（2026-12-17）
+
+**时长消失的根因**：`.vdur` 在 437 行是给**视频封面**用的角标——`position:absolute;right:6px;bottom:6px` + 半透明黑底。语音气泡里也用了同一个类名，`.voice .vdur` 那条只覆盖了 `font-size` / `color`，**没覆盖 `position`**。于是语音里的时长沿用了绝对定位，而 `.voice` 本身没有 `position:relative`，一路往上找不到定位祖先，直接相对视口落在右下角——所以在群聊和私聊里都表现为"气泡里没有时长，右下角莫名其妙多一个 `0:02`"。
+
+修法：`.voice .vdur{position:static}`，`color` 从 `var(--dim)` 改成 `inherit + opacity:.62`（绿气泡上灰蓝字看不清）。顺手给绿气泡的播放键压深一档（`rgba(0,0,0,.16)`），白波形上不那么糊。
+
+**私聊图片/闪照没接编辑器**：群聊单张图必走 `openEditor()`（裁剪 + 马赛克），私聊 `#dmFile` 的 onchange 直接 `dmSendMedia('image', f)`，用户明明要求过"所有图片入口都要能裁能打码"。改成同一条路：
+
+```js
+if (k === 'video') return dmSendMedia('video', f);
+var peer0 = DM.cur, once = dmWantKind === 'flash' ? 1 : 0;
+openEditor(f, once ? 'flash' : 'image', function (out) {
+  if (DM.cur !== peer0) return toast(TR('会话已经关了'));
+  dmSendMedia('image', out, { once: once });
+});
+```
+
+`#editor` 的 z-index 是 92、`#dmPane` 是 60，编辑器盖得住，不用改层级。回调里比对 `DM.cur`：编辑器开着的时候面板有可能被关掉，不能让图发到下一个人那儿去。取消 = 什么都不发（和群聊一致）。
+
+**顺便核对的几处**（结论：已经统一，不用动）
+
+- 语音气泡：远端已经把 `bubbleVoice()` 转发到群聊的 `voicePlayer()`，私聊没有原生 `<audio>` 了；`dur` 也一路带到了 `dm-file` 帧里（`opts.dur → meta.dur → d.dur`），发送端 2.2s 的语音收到就是 `0:02`，不用等 metadata。
+- 媒体尺寸：`.pic` / `.vid` 一套类管两边，实测群聊和私聊横图都是 312×208、`body` 320，一致。
+- 闪照：私聊直接复用 `.flashcard`（124×124），只是点按行为不同（群聊 `flashBubbleHTML`、私聊 `dmFlashOpen`）。
+- 文件卡 `bubbleFile()`、图片/视频节点 `bubbleImg/bubbleVideo`：`src/ui/bubble.js` 一份。
+
+**仍然不一样、但这轮没动的**：群聊视频是"封面 + 点开才拉"（`videoBubble` + `wantVideo`），私聊是整份传完直接 `bubbleVideo` 内联播放；传输态占位群聊用 `.vtip` 文字、私聊用 `.prog` 进度条；群聊相册能一次选 9 张（`sendAlbum`），私聊 `#dmFile` 没有 `multiple`。这几处是功能差异，不是同一段代码抄了两份，要合得改协议或交互，先留着。
+
+**验证**：`/tmp/shot_voice.py` 截群聊 + 私聊语音气泡，两边都是"播放键 + 16 根波形 + `0:0X`"；`/tmp/dmedit.py`——私聊点「图片」弹出编辑器（有马赛克工具）、点完成发出且 `prog:1`、点取消不产生新气泡；`_lab/dm3.py`、`_lab/final.py` 回归通过。

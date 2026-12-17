@@ -472,7 +472,10 @@ header::before{
 .voice .wave i:nth-child(3n){height:94%}
 .voice .wave i:nth-child(5n){height:44%}
 @keyframes wv{from{transform:scaleY(.52)}to{transform:scaleY(1.12)}}
-.voice .vdur{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;flex:0 0 auto}
+.voice .vdur{position:static;font-size:12px;color:inherit;opacity:.62;
+  font-variant-numeric:tabular-nums;flex:0 0 auto}
+/* 绿气泡（自己发的）波形用深一档，白字上别糊成一片 */
+.dm-m.me .voice .vbtn,.msg.mine .voice .vbtn{background:rgba(0,0,0,.16)}
 
 /* 闪照方形占位气泡：群聊和私聊共用（私聊的文案更长，会折成两行，所以居中） */
 .flashcard{width:124px;height:124px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;
@@ -4717,12 +4720,18 @@ function dmTraySet(on) { CX_D.trayOpen(on); }
     /* 「文件」和「闪照」是明确意图，不按类型猜：选了个 .png 也还是文件，
        选了张图也还是闪照 */
     if (dmWantKind === 'file') return dmSendMedia('file', f);
-    if (dmWantKind === 'flash') return dmSendMedia('image', f, { once: 1 });
     /* 以文件真实类型为准；有些系统给不出 type，再按扩展名兜一次 */
     var k = f.type.indexOf('video/') === 0 ? 'video'
       : (f.type.indexOf('image/') === 0 ? 'image'
         : (/\.(mp4|mov|webm|m4v|avi|mkv|3gp)$/i.test(f.name || '') ? 'video' : dmWantKind));
-    dmSendMedia(k, f);
+    if (k === 'video') return dmSendMedia('video', f);
+    /* 图片和闪照和群聊同一条路：先过裁剪/马赛克编辑器，取消就不发。
+       编辑器层级比私聊面板高（92 > 60），面板不会被盖住。 */
+    var peer0 = DM.cur, once = dmWantKind === 'flash' ? 1 : 0;
+    openEditor(f, once ? 'flash' : 'image', function (out) {
+      if (DM.cur !== peer0) return toast(TR('会话已经关了'));
+      dmSendMedia('image', out, { once: once });
+    });
   };
 })();
 

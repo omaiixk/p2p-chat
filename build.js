@@ -55,6 +55,12 @@ function strip(html, tag) {
  * 为什么不引 esbuild：这个项目到现在是零依赖（没有 package.json），
  * 一个 37 万字符、不需要 tree shaking、也不压缩的产物，不值得为此引入构建链。
  */
+/* 把文件头的 @module 声明连同它后面那一个换行剥掉 */
+function stripHeader(code) {
+  const m = /^\s*\/\*\s*@module\s+[\w/-]+(?:\s+@deps\s+[^*\n]*)?\*\/\r?\n?/.exec(code);
+  return m ? code.slice(m[0].length) : code;
+}
+
 function collectModules() {
   const dir = path.join(ROOT, 'src');
   if (!fs.existsSync(dir)) return new Map();
@@ -85,8 +91,8 @@ function collectModules() {
   return mods;
 }
 
-function assembleSrc() {
-  const mods = collectModules();
+function assembleSrc(mods, skip) {
+  skip = skip || new Set();
   if (!mods.size) return '';
 
   /* 入口是 boot；boot 不存在时按字母序全量拼接，至少不会漏模块 */
@@ -98,6 +104,7 @@ function assembleSrc() {
   /* 写成具名函数表达式再持有引用：直接 (function emit(){...})(entry) 的话
      emit 只在自身内部可见，后面补扫未引用模块时拿不到（踩过）。 */
   const emit = function emit(name) {
+    if (skip.has(name)) return;          /* 已经用 @include 钉在源码原位了 */
     if (seen.has(name)) return;
     if (stack.has(name)) throw new Error('模块循环依赖：' + [...stack, name].join(' → '));
     const m = mods.get(name);
@@ -149,14 +156,13 @@ function collectCss() {
       const p = path.join(d, f);
       if (fs.statSync(p).isDirectory()) { walk(p); continue; }
       if (!f.endsWith('.css')) continue;
-      const code = fs.readFileSync(p, 'utf8');
+      const raw = fs.readFileSync(p, 'utf8');
       const rel = path.relative(ROOT, p);
-      /* 头部声明连同它后面那一个换行一起剥掉，产物里不留构建痕迹 */
-      const m = /^\s*\/\*\s*@module\s+([\w/-]+)(?:\s+@deps\s+([^*\n]*))?\*\/\r?\n?/.exec(code);
+      const m = /^\s*\/\*\s*@module\s+([\w/-]+)/.exec(raw);
       if (!m) throw new Error(`${rel} 缺少 @module 声明（须在文件最开头，单行）`);
       const name = m[1];
       if (mods.has(name)) throw new Error(`CSS 模块重名：${name}（${rel} 与 ${mods.get(name).file}）`);
-      mods.set(name, { code: code.slice(m[0].length), file: rel });
+      mods.set(name, { code: stripHeader(raw), file: rel });
     }
   })(dir);
   return mods;
@@ -171,6 +177,35 @@ function assembleCss() {
   if (absent.length) throw new Error('CSS_ORDER 里的模块找不到文件：' + absent.join(', '));
   /* 不 trim、不重排：每段之间补回原来的那一个换行 */
   return CSS_ORDER.map((k) => mods.get(k).code).join('\n');
+}
+
+/* ================= @include：把模块钉在源码原位 =================
+ * @app 是"统一拼到一个位置"，适合没有顺序要求的纯工具/组件；
+ * 但业务块（通话、预览器、编辑器）依赖 var 的赋值时机——挪位置就等于挪初始化
+ * 顺序，中间那段代码可能读到 undefined。这类模块用 @include 钉在原位：
+ *
+ *     /* @include ui/call *\/
+ *
+ * 构建时整行换成模块正文（@module 头剥掉），顺序与拆分前逐字节相同。
+ * 同一个模块被 @include 两次直接报错；被 @include 的模块不会再进 @app。
+ */
+function includedNames(html) {
+  const set = new Set();
+  const re = /\/\* @include ([\w/-]+) \*\//g;
+  let m;
+  while ((m = re.exec(html))) {
+    if (set.has(m[1])) throw new Error('@include 重复引用同一个模块：' + m[1]);
+    set.add(m[1]);
+  }
+  return set;
+}
+
+function applyIncludes(html, mods) {
+  return html.replace(/\/\* @include ([\w/-]+) \*\//g, (all, name) => {
+    const mod = mods.get(name);
+    if (!mod) throw new Error('@include 找不到模块：' + name);
+    return stripHeader(mod.code).replace(/\n+$/, '');
+  });
 }
 
 /* 内联进 <script> 前必须转义闭合标签，否则 JS 里一个 </script 字符串就能把页面截断 */
@@ -188,7 +223,10 @@ function build(mode) {
   if (!html.includes('/* @app */')) {
     throw new Error('index.src.html 里找不到 /* @app */ 占位');
   }
-  html = html.replace('/* @app */', () => safeInline(assembleSrc()));
+  const mods = collectModules();
+  const pinned = includedNames(html);
+  html = applyIncludes(html, mods);
+  html = html.replace('/* @app */', () => safeInline(assembleSrc(mods, pinned)));
 
   if (!html.includes('/* @style */')) {
     throw new Error('index.src.html 里找不到 /* @style */ 占位');

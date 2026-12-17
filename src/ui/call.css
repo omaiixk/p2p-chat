@@ -17,8 +17,26 @@
 #callLocal{position:absolute;right:14px;top:calc(var(--sat) + 18px);width:104px;height:150px;object-fit:cover;
   border-radius:14px;background:#111;z-index:3;box-shadow:0 6px 24px rgba(0,0,0,.5);border:1px solid var(--line)}
 #callLocal[hidden]{display:none}
+/* 关摄像头这一路要"看得懂"：自己小窗和对端画面都换成身份牌，而不是一块黑。
+   只给黑屏的话，人分不清是"他关了"还是"网断了"。 */
+#callSelfOff{position:absolute;right:14px;top:calc(var(--sat) + 18px);width:104px;height:150px;z-index:3;
+  border-radius:14px;background:#11151b;border:1px solid var(--line);display:flex;align-items:center;
+  justify-content:center;color:rgba(255,255,255,.5);box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#callSelfOff .ic{width:26px;height:26px}
+#callRemoteOff{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:12px;background:radial-gradient(80% 60% at 50% 38%,rgba(52,211,176,.08),rgba(0,0,0,0) 70%),#05070a;
+  color:rgba(255,255,255,.62);font-size:13px;animation:callFade .18s ease-out}
+#callRemoteOff .cr-av{width:92px;height:92px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:31px;font-weight:600;color:#fff;background:hsl(170 42% 32%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+/* 对方闭麦只挂一个角标，不盖画面：静音是"听不见不是断了"，用遮挡表达太重 */
+#callPeerFlag{position:absolute;left:14px;top:calc(var(--sat) + 14px);z-index:2;display:flex;align-items:center;
+  gap:5px;max-width:62%;padding:5px 10px 5px 8px;border-radius:999px;background:rgba(0,0,0,.55);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);
+  color:#ffb0a4;font-size:11.5px;line-height:1.2}
+#callPeerFlag .ic{width:13px;height:13px}
+@keyframes callFade{from{opacity:0}to{opacity:1}}
 #callCtrl{position:absolute;left:0;right:0;bottom:calc(26px + var(--sab));z-index:4;
-  display:flex;align-items:center;justify-content:center;gap:26px}
+  display:flex;align-items:center;justify-content:center;gap:18px}
 #callCtrl button{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--txt)}
 /* 必须跟在上面那条之后：它的特异性高过 UA 的 [hidden]，不加这条的话
    "接听/静音/翻转"在该隐藏时照样占位显示，通话中多出一颗按钮。 */

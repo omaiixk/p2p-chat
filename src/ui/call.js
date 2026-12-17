@@ -7,14 +7,39 @@
 var CALL = {
   st: 'idle',            /* idle | calling | ringing | active */
   uid: '', role: '', stream: null,
-  muted: false, facing: 'user', since: 0, gotRemote: false, flipping: false,
+  muted: false, camOff: false, facing: 'user', since: 0, gotRemote: false, flipping: false,
+  peerMuted: false, peerCamOff: false,   /* 对方报过来的状态，只用来画 UI */
   timer: null, tick: null
 };
 var callPaneEl = $('#callPane'), callRemoteEl = $('#callRemote'), callLocalEl = $('#callLocal'),
     callWaitEl = $('#callWait'), callStateEl = $('#callState'), callErrEl = $('#callErr'), callTimeEl = $('#callTime'),
     callWhoEl = $('#callWho'), callAvatarEl = $('#callAvatar'),
-    callMuteBtn = $('#callMute'), callFlipBtn = $('#callFlip'),
-    callAcceptBtn = $('#callAccept'), callHangTxt = $('#callHangTxt');
+    callMuteBtn = $('#callMute'), callCamBtn = $('#callCam'), callFlipBtn = $('#callFlip'),
+    callAcceptBtn = $('#callAccept'), callHangTxt = $('#callHangTxt'),
+    callSelfOffEl = $('#callSelfOff'), callRemoteOffEl = $('#callRemoteOff'),
+    callRemAvEl = $('#callRemAv'), callPeerFlagEl = $('#callPeerFlag');
+
+/* 按钮的图标和字跟着状态走，别在 onclick 里各写一份——挂断后忘了复位，
+   下次通话就会带着上一轮的"已静音"字样进場。 */
+function callBtnIcon(btn, id) {
+  var u = btn.querySelector('use');
+  if (!u) return;
+  u.setAttribute('href', id);
+  /* 老 WebKit 只认 xlink:href，两个都写一遍不冲突 */
+  try { u.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', id); } catch (e) {}
+}
+function callBtnText(btn, txt) {
+  var s = btn.querySelector('span[data-dyn]');
+  if (s) s.textContent = TR(txt);
+}
+function callPaintBtns() {
+  callMuteBtn.classList.toggle('off', CALL.muted);
+  callBtnIcon(callMuteBtn, CALL.muted ? '#i-mic-off' : '#i-mic');
+  callBtnText(callMuteBtn, CALL.muted ? '已静音' : '静音');
+  callCamBtn.classList.toggle('off', CALL.camOff);
+  callBtnIcon(callCamBtn, CALL.camOff ? '#i-video-off' : '#i-video');
+  callBtnText(callCamBtn, CALL.camOff ? '已关闭' : '摄像头');
+}
 
 function callName(uid) {
   var nm = '';
@@ -25,6 +50,11 @@ function callName(uid) {
 function callUI() {
   var on = CALL.st !== 'idle';
   callPaneEl.classList.toggle('on', on);
+  /* 先把三个状态件全收起来，再按当前状态逐个开——省得每条分支都记得复位 */
+  callPaintBtns();
+  callSelfOffEl.hidden = true;
+  callRemoteOffEl.hidden = true;
+  callPeerFlagEl.hidden = true;
   if (!on) {
     callErrEl.hidden = true;
     callErrEl.textContent = '';
@@ -36,6 +66,7 @@ function callUI() {
   var ringing = CALL.st === 'ringing', active = CALL.st === 'active';
   callAcceptBtn.hidden = !ringing;
   callMuteBtn.hidden = !active;
+  callCamBtn.hidden = !active;
   callFlipBtn.hidden = !active;
   callHangTxt.textContent = TR(active ? '挂断' : ringing ? '拒绝' : '取消');
   callStateEl.textContent = active ? TR('通话中') :
@@ -43,8 +74,20 @@ function callUI() {
   /* 只有真的拿到对方画面才撤掉等待层，否则一直显示状态，不留黑屏 */
   callWaitEl.hidden = active && CALL.gotRemote;
   callTimeEl.hidden = !active;
-  callLocalEl.hidden = !CALL.stream;
+  /* 自己关了摄像头：小窗换成牌子，别留一块证明不了任何事的黑 */
+  callLocalEl.hidden = !CALL.stream || CALL.camOff;
+  callSelfOffEl.hidden = !(CALL.stream && CALL.camOff);
   callLocalEl.style.transform = CALL.facing === 'user' ? 'scaleX(-1)' : '';
+  /* 对方关了摄像头：整块画面换成身份牌。要等真有流才换，
+     否则会和"还没连上画面"的等待层抢同一块地方 */
+  var peerOff = active && CALL.gotRemote && CALL.peerCamOff;
+  if (peerOff) {
+    callRemAvEl.textContent = nm.slice(0, 1);
+    callRemAvEl.style.background = '';
+  }
+  callRemoteOffEl.hidden = !peerOff;
+  /* 静音只挂角标：画面还在，用遮挡表达"听不见"是过重的信号 */
+  callPeerFlagEl.hidden = !(active && CALL.peerMuted);
   $('#callTop').hidden = !active;
   $('#callTopWho').textContent = nm;
 }
@@ -182,6 +225,9 @@ function callActive() {
     $('#callTopTime').textContent = txt;
   }, 1000);
   callUI();
+  /* 接通后互报一次媒体状态：两边都发、都收，先关摄像头再接通的情况也能对上。
+     之后只在切换时发差量，丢一条不要紧，下一次切换会把全量再带过去。 */
+  callSig(CALL.uid, { a: 'media', mute: !!CALL.muted, cam: !CALL.camOff });
 }
 
 function callStart() {
@@ -189,7 +235,8 @@ function callStart() {
   if (!uid || CALL.st !== 'idle') return;
   if (!S.room || !S.room.addStream) return toast(TR('当前浏览器不支持通话'));
   CALL.uid = uid; CALL.role = 'caller'; CALL.st = 'calling'; CALL.gotRemote = false;
-  CALL.muted = false; CALL.facing = 'user';
+  CALL.muted = false; CALL.camOff = false; CALL.facing = 'user';
+  CALL.peerMuted = false; CALL.peerCamOff = false;
   callUI();
   callMediaRetry().then(function (st) {
     CALL.stream = st;
@@ -258,10 +305,10 @@ function callEnd(note, notify) {
   CALL.stream = null;
   callLocalEl.srcObject = null; callRemoteEl.srcObject = null;
   CALL.st = 'idle'; CALL.uid = ''; CALL.role = ''; CALL.since = 0; CALL.gotRemote = false;
-  CALL.muted = false; CALL.accepting = false; CALL.flipping = false;
+  CALL.muted = false; CALL.camOff = false; CALL.accepting = false; CALL.flipping = false;
+  CALL.peerMuted = false; CALL.peerCamOff = false;
   /* 麦克风用完就还回 auto，别让 play-and-record 一直挂着（状态栏会有麦克风指示） */
   if (typeof audioSessionType === 'function') audioSessionType('auto');
-  callMuteBtn.classList.remove('off');
   callUI();
   callPaneEl.classList.remove('on');
   /* 通话记录留在私聊线程里，只在本机，不存视频 */
@@ -291,7 +338,8 @@ function callOnSig(d, tries) {
     if (a === 'invite') {
       if (CALL.st !== 'idle') { callSig(from, { a: 'busy' }); return; }
       CALL.st = 'ringing'; CALL.uid = from; CALL.role = 'callee'; CALL.gotRemote = false;
-      CALL.muted = false; CALL.facing = 'user';
+      CALL.muted = false; CALL.camOff = false; CALL.facing = 'user';
+  CALL.peerMuted = false; CALL.peerCamOff = false;
       dmOpen(from);
       callUI();
       buzz([60, 80, 60]);
@@ -309,6 +357,13 @@ function callOnSig(d, tries) {
           callWaitEl.hidden = false;
         }
       }, 12000);
+    } else if (a === 'media') {
+      /* 媒体开关是状态不是事件：带全量、可重复收，丢一条也能被下一条纠正。
+         通话还没到 active 也先记下，等 active 时 callUI 自然会画出来。 */
+      if (CALL.uid !== from) return;
+      CALL.peerMuted = !!sig.mute;
+      CALL.peerCamOff = !sig.cam;
+      if (CALL.st === 'active') callUI();
     } else if (a === 'busy') {
       if (CALL.uid !== from) return;
       callEnd(TR('对方正在通话中'), false);
@@ -361,15 +416,31 @@ callRemoteEl.addEventListener('click', function () {
 $('#dmCall').onclick = function () { callBindRoom(); callStart(); };
 $('#callAccept').onclick = function () { callBindRoom(); callAccept(); };
 $('#callHang').onclick = function () { callEnd('', true); };
-callMuteBtn.onclick = function () {
+/* 静音和关摄像头都是"本地停轨道、连接不动"：track.enabled=false 只是让我们不再发
+   声音 / 画面，SDP 和连接一条都不用重来——这是全行业的通行做法，切换是瞬时的，
+   反复按也不会掉线、不会重新协商。 */
+function callSetMute(on) {
   if (!CALL.stream) return;
-  CALL.muted = !CALL.muted;
+  CALL.muted = !!on;
   CALL.stream.getAudioTracks().forEach(function (t) { t.enabled = !CALL.muted; });
-  callMuteBtn.classList.toggle('off', CALL.muted);
-  callMuteBtn.querySelector('span[data-dyn]').textContent = TR(CALL.muted ? '已静音' : '静音');
-};
+  callPaintBtns();
+  callSig(CALL.uid, { a: 'media', mute: CALL.muted, cam: !CALL.camOff });
+}
+function callSetCam(off) {
+  if (!CALL.stream) return;
+  var vt = CALL.stream.getVideoTracks();
+  if (!vt.length) return;
+  CALL.camOff = !!off;
+  vt.forEach(function (t) { t.enabled = !CALL.camOff; });
+  callUI();
+  callSig(CALL.uid, { a: 'media', mute: CALL.muted, cam: !CALL.camOff });
+}
+callMuteBtn.onclick = function () { callSetMute(!CALL.muted); };
+callCamBtn.onclick = function () { callSetCam(!CALL.camOff); };
 callFlipBtn.onclick = function () {
   if (!CALL.stream || CALL.flipping) return;
+  /* 摄像头关着还去翻转，会真把硬件点亮一次（取流就开机），既费电又违背"我关了" */
+  if (CALL.camOff) return toast(TR('先打开摄像头再翻转'));
   CALL.facing = CALL.facing === 'user' ? 'environment' : 'user';
   var old = CALL.stream;
   CALL.flipping = true;
@@ -387,8 +458,12 @@ callFlipBtn.onclick = function () {
       CALL.flipping = false;
       if (CALL.st === 'idle') { try { st.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
       CALL.stream = st;
+      /* 新流的轨道默认是开的：静音 / 关摄像头的状态必须重新压到新流上，
+         否则会出现"按钮写着已静音、对面照样听得见"这种假状态 */
+      st.getAudioTracks().forEach(function (t) { t.enabled = !CALL.muted; });
+      st.getVideoTracks().forEach(function (t) { t.enabled = !CALL.camOff; });
       callLocalEl.srcObject = st;
-      callLocalEl.style.transform = CALL.facing === 'user' ? 'scaleX(-1)' : '';
+      callUI();
       return callPush();
     }).catch(function () {
       CALL.flipping = false;
